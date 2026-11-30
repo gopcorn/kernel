@@ -1,0 +1,93 @@
+// kernel/catalog.go
+
+package kernel
+
+import (
+	"net/http"
+	"reflect"
+	"sort"
+	"strings"
+)
+
+type fieldInfo struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+type opInfo struct {
+	Name     string      `json:"name"`
+	Access   string      `json:"access"`
+	Request  []fieldInfo `json:"request,omitempty"`
+	Response []fieldInfo `json:"response,omitempty"`
+}
+
+type spaceInfo struct {
+	Name       string `json:"name"`
+	TTLSeconds int64  `json:"ttl_seconds"`
+	Persistent bool   `json:"persistent"`
+}
+
+type featureCatalog struct {
+	Name      string      `json:"name"`
+	Enabled   bool        `json:"enabled"`
+	Ops       []opInfo    `json:"ops"`
+	KeySpaces []spaceInfo `json:"key_spaces,omitempty"`
+}
+
+// GET /admin/catalog: every feature and operation, with the fields each accepts.
+func (k *Kernel) catalog(w http.ResponseWriter, r *http.Request) {
+	out := make([]featureCatalog, 0, len(k.features))
+	for name, e := range k.features {
+		fc := featureCatalog{Name: name, Enabled: k.enabled(name), Ops: []opInfo{}}
+		for _, op := range e.ops {
+			fc.Ops = append(fc.Ops, opInfo{
+				Name:     op.Name,
+				Access:   op.Access.String(),
+				Request:  describe(op.Request),
+				Response: describe(op.Response),
+			})
+		}
+		for _, sp := range e.spaces {
+			fc.KeySpaces = append(fc.KeySpaces, spaceInfo{Name: sp.Name, TTLSeconds: int64(sp.TTL.Seconds()), Persistent: sp.Persistent})
+		}
+		sort.Slice(fc.KeySpaces, func(i, j int) bool { return fc.KeySpaces[i].Name < fc.KeySpaces[j].Name })
+		sort.Slice(fc.Ops, func(i, j int) bool { return fc.Ops[i].Name < fc.Ops[j].Name })
+		out = append(out, fc)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	writeJSON(w, http.StatusOK, out)
+}
+
+// describe lists the exported fields of an example value, using the names
+// the JSON encoder would use. It returns nil for anything that is not a struct.
+func describe(example any) []fieldInfo {
+	if example == nil {
+		return nil
+	}
+	t := reflect.TypeOf(example)
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	var out []fieldInfo
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		name := f.Name
+		if tag, ok := f.Tag.Lookup("json"); ok {
+			tagName, _, _ := strings.Cut(tag, ",")
+			if tagName == "-" {
+				continue
+			}
+			if tagName != "" {
+				name = tagName
+			}
+		}
+		out = append(out, fieldInfo{Name: name, Type: f.Type.String()})
+	}
+	return out
+}

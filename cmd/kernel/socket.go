@@ -1,0 +1,136 @@
+// cmd/kernel/socket.go
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"sync/atomic"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+
+	"github.com/gopcorn/kernel/kernel"
+	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/proto/peercred"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+// socketServer is the kernel's side of the socket.
+type socketServer struct {
+	kernelv1.UnimplementedKernelServer
+	k       *kernel.Kernel
+	hellos  chan remoteFeature
+	started atomic.Bool // true once Start has run; later hellos are refused
+}
+
+// Hello records a feature that wants to join. Start has not run yet, so main
+// adds it with k.Use after enough hellos have arrived.
+func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*kernelv1.HelloReply, error) {
+	if s.started.Load() {
+		return nil, status.Error(codes.FailedPrecondition, "the kernel has already started; restart the features process after the kernel")
+	}
+	// NewClient does not connect yet; the first Invoke does.
+	conn, err := grpc.NewClient("unix://"+in.GetFeaturesSocket(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	select {
+	case s.hellos <- remoteFeature{name: in.GetFeature(), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn)}:
+		return &kernelv1.HelloReply{}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// Call runs an operation for a remote feature, through Dispatch, so a call from
+// another process gets exactly the checks a call from inside the kernel gets.
+func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*kernelv1.Reply, error) {
+	res := s.k.Dispatch(ctx, sdk.Request{
+		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
+		Caller: sdk.Caller{Kind: sdk.FromFeature, Feature: in.GetFromFeature()},
+	})
+	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
+}
+
+// remoteFeature is a feature that lives in another process. To the kernel it is
+// an ordinary sdk.Feature whose operations forward to that process.
+type remoteFeature struct {
+	name     string
+	ops      []*kernelv1.OpInfo
+	features kernelv1.FeaturesClient
+}
+
+func (f remoteFeature) Name() string { return f.name }
+
+func (f remoteFeature) Init(h sdk.Host) error {
+	for _, o := range f.ops {
+		h.Handle(sdk.Op{
+			Name:   o.GetName(),
+			Access: sdk.Access(o.GetAccess()),
+			Handle: f.forward(o.GetName()),
+		})
+	}
+	return nil
+}
+
+func (f remoteFeature) forward(op string) sdk.Handler {
+	return func(ctx context.Context, r sdk.Request) sdk.Response {
+		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
+			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,
+			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature,
+		})
+		if err != nil {
+			// The other process is down, or the connection broke. Say so plainly.
+			return sdk.Fail(503, "unavailable", "the feature process is not reachable")
+		}
+		return sdk.Response{Status: int(reply.GetStatus()), Body: reply.GetBody()}
+	}
+}
+
+// listenSocket starts the kernel's gRPC server on a Unix socket.
+func listenSocket(path string, s *socketServer, log *slog.Logger) (*grpc.Server, error) {
+	_ = os.Remove(path) // a leftover file from a run that crashed
+	lis, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		lis.Close()
+		return nil, err
+	}
+	gs := grpc.NewServer(grpc.Creds(peercred.New()))
+	kernelv1.RegisterKernelServer(gs, s)
+	go func() {
+		if err := gs.Serve(lis); err != nil {
+			log.Error("socket server", "err", err)
+		}
+	}()
+	return gs, nil
+}
+
+// awaitFeatures waits until n features have said hello, adds each to the
+// kernel, and then refuses further hellos.
+func awaitFeatures(ctx context.Context, k *kernel.Kernel, s *socketServer, n int, wait time.Duration) error {
+	timeout := time.After(wait)
+	for i := 0; i < n; i++ {
+		select {
+		case rf := <-s.hellos:
+			if err := k.Use(rf); err != nil {
+				return err
+			}
+		case <-timeout:
+			return fmt.Errorf("only %d of %d features said hello within %s", i, n, wait)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	s.started.Store(true)
+	return nil
+}

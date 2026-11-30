@@ -24,4 +24,12 @@ type Host interface {
 	Bus() Bus
 	// the kernel will return a slog.Logger that already prints the feature name.
 	Log() *slog.Logger
+
+	// Schema hands the kernel the feature's SQL migrations. Call it from Init.
+	Schema(s Schema) // NEW
+	// Keys declares the cache key spaces the feature uses. Call it from Init.
+	Keys(spaces ...KeySpace) // NEW
+	// Key returns a handle on one declared space. It panics if the space was
+	// not declared, which Init turns into a startup error.
+	Key(space string) KeyHandle // NEW
 }
