@@ -21,3 +21,36 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  kernel-binary:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.kernel_released == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release-please.outputs.kernel_tag }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.kernel_tag }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: kernel/go.mod
+      - name: Test before publishing
+        run: |
+          go work init && go work use -r .
+          for m in sdk kernel proto adapters conformance testfeatures client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
+          for m in sdk kernel conformance; do (cd $m && go test -race ./...); done
+      - name: Build
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch CGO_ENABLED=0 \
+              go build -trimpath -ldflags "-s -w -X main.version=$TAG" \
+              -o dist/kernel-linux-$arch ./cmd/kernel
+          done
+          (cd dist && sha256sum * > checksums.txt)
+      - name: Attach to the release
+        run: gh release upload "$TAG" dist/* --clobber

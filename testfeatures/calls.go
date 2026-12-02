@@ -1,0 +1,36 @@
+// testfeatures/calls.go
+
+package testfeatures
+
+import (
+	"context"
+
+	"github.com/gopcorn/kernel/sdk"
+)
+
+// Secret has one Internal operation, "ping". Only another feature may call it.
+func Secret() sdk.Feature {
+	return base{"secret", func(h sdk.Host) error {
+		h.Handle(sdk.Op{Name: "ping", Access: sdk.Internal,
+			Handle: func(context.Context, sdk.Request) sdk.Response {
+				return sdk.Response{Status: 200, Body: []byte(`{"pong":true}`)}
+			}})
+		return nil
+	}}
+}
+
+// Relay has one Public operation, "forward", that calls secret.ping through
+// the host and returns what it got. It proves features can call each other.
+func Relay() sdk.Feature {
+	return base{"relay", func(h sdk.Host) error {
+		h.Handle(sdk.Op{Name: "forward", Access: sdk.Public,
+			Handle: func(ctx context.Context, _ sdk.Request) sdk.Response {
+				res, err := h.Call(ctx, "secret", "ping", "", nil)
+				if err != nil {
+					return sdk.Fail(502, "call_failed", err.Error())
+				}
+				return res
+			}})
+		return nil
+	}}
+}

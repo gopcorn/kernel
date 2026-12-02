@@ -1,0 +1,198 @@
+// kernel/kernel.go
+
+// Package kernel routes every call to a feature operation, in a fixed order of checks.
+package kernel
+
+import (
+	"context"
+	"fmt"
+	"io/fs" // NEW
+	"log/slog"
+	"net/http"
+	"reflect"
+	"sync"
+	"time"
+
+	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/sdk/memory"
+)
+
+// entry is what the kernel keeps about one feature.
+type entry struct {
+	ops        map[string]sdk.Op       // filled during startup, never changed afterwards
+	spaces     map[string]sdk.KeySpace // NEW: the cache key spaces the feature declared
+	migrations fs.FS                   // the feature's SQL files; nil if it has none
+}
+
+// Kernel holds the loaded features and the limits Dispatch applies.
+type Kernel struct {
+	features map[string]*entry
+	timeout  time.Duration
+	maxBody  int
+	enabled  func(feature string) bool // New points this at the flag store; tests may replace it
+	log      *slog.Logger
+
+	flags      FlagStore       // where flags are saved
+	flagMu     sync.RWMutex    // guards flagState
+	flagState  map[string]bool // feature name -> on or off; a feature with no entry is on
+	adminToken string          // the bearer token for /admin; empty means the admin API refuses everyone
+	authn      Authenticate    // NEW: decides who is calling; the default says "anonymous"
+	mux        *http.ServeMux
+
+	// Until phases 8 and 9, every feature shares these in-memory adapters.
+	storage Storage   // NEW (was: store *memory.Store)
+	cache   sdk.Cache // NEW (was: cache *memory.Cache)
+	bus     sdk.Bus   // NEW (was: bus *memory.Bus)
+
+	providers map[reflect.Type]provider  // NEW: typed services, by interface type
+	edges     map[string]map[string]bool // NEW: consumer feature -> features it requires
+
+	metrics  *metrics      // NEW: call counts, see metrics.go
+	inFlight chan struct{} // NEW: nil means no limit; see WithMaxInFlight
+
+	sealed bool // true once Start has loaded every feature
+}
+
+// Option changes one setting of a new Kernel.
+type Option func(*Kernel)
+
+// WithTimeout sets how long one handler may run.
+func WithTimeout(d time.Duration) Option { return func(k *Kernel) { k.timeout = d } }
+
+// WithMaxBody sets the largest request body, in bytes.
+func WithMaxBody(n int) Option { return func(k *Kernel) { k.maxBody = n } }
+
+// WithLogger sets the logger. The default is slog.Default().
+func WithLogger(l *slog.Logger) Option { return func(k *Kernel) { k.log = l } }
+
+// WithFlagStore sets where feature flags are saved. The default is in memory.
+func WithFlagStore(s FlagStore) Option { return func(k *Kernel) { k.flags = s } }
+
+// WithAdminToken sets the bearer token that protects /admin. Without one the admin API refuses everybody.
+func WithAdminToken(t string) Option { return func(k *Kernel) { k.adminToken = t } }
+
+// WithAuthenticate sets the function that works out who is calling.
+func WithAuthenticate(a Authenticate) Option { return func(k *Kernel) { k.authn = a } }
+
+// WithMaxInFlight limits how many HTTP requests run at once. Beyond that the
+// kernel answers 503 straight away instead of queueing without end.
+func WithMaxInFlight(n int) Option {
+	return func(k *Kernel) { k.inFlight = make(chan struct{}, n) }
+}
+
+// New builds a Kernel. Defaults: 10 second timeout, 1 MiB body, every feature on.
+func New(opts ...Option) *Kernel {
+	k := &Kernel{
+		features:  map[string]*entry{},
+		metrics:   newMetrics(),                 // NEW
+		providers: map[reflect.Type]provider{},  // NEW
+		edges:     map[string]map[string]bool{}, // NEW
+		timeout:   10 * time.Second,
+		maxBody:   1 << 20,
+		log:       slog.Default(),
+		storage:   memoryStorage{memory.NewStore()}, // NEW (was: store: memory.NewStore())
+		cache:     memory.NewCache(time.Now),
+		bus:       memory.NewBus(),
+
+		flags:     NewMemoryFlags(),
+		flagState: map[string]bool{},
+		authn:     func(*http.Request) sdk.Caller { return sdk.Caller{} }, // NEW
+		mux:       http.NewServeMux(),
+	}
+	k.enabled = k.flagEnabled
+	for _, opt := range opts {
+		opt(k)
+	}
+	k.log = slog.New(requestIDHandler{k.log.Handler()}) // NEW: every log line carries the request ID
+	k.routes()
+	return k
+}
+
+// Handler is the kernel's HTTP surface. Phase 5 puts the admin API on it.
+func (k *Kernel) Handler() http.Handler { return k.mux }
+
+// routes registers every URL the kernel answers.
+func (k *Kernel) routes() {
+	k.mux.HandleFunc("GET /admin/features", k.adminOnly(k.listFeatures))
+	k.mux.HandleFunc("PUT /admin/features/{name}", k.adminOnly(k.setFeature))
+	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly(k.catalog))
+	k.mux.HandleFunc("POST /v1/{feature}/{op}", k.serveOp)             // NEW
+	k.mux.HandleFunc("GET /admin/metrics", k.adminOnly(k.showMetrics)) // NEW
+}
+
+// Use loads one feature. Tests call it directly; Start loads every registered
+// feature together. Any mistake becomes an error that names the feature.
+func (k *Kernel) Use(f sdk.Feature) error {
+	if k.sealed {
+		return fmt.Errorf("feature %s: cannot load after Start", f.Name())
+	}
+	return k.load(f)
+}
+
+// Start loads every feature that registered itself with sdk.Register, in name
+// order, then seals the kernel: after this nothing writes to k.features again.
+func (k *Kernel) Start() error {
+	if err := k.LoadFlags(context.Background()); err != nil {
+		return fmt.Errorf("load flags: %w", err)
+	}
+	if err := k.load(sdk.Registered()...); err != nil {
+		return err
+	}
+	if err := k.prepareStorage(context.Background()); err != nil { // NEW
+		return err
+	}
+	k.sealed = true
+	return nil
+}
+
+// load runs the two passes. Pass one lets every feature say what it provides.
+// Pass two calls Init, so a Require inside any Init finds its provider
+// whatever the name order. If anything fails, none of these features stay loaded.
+func (k *Kernel) load(fs ...sdk.Feature) (err error) {
+	hosts := make([]*scopedHost, 0, len(fs))
+	defer func() {
+		if err != nil {
+			for _, h := range hosts {
+				k.forget(h.name)
+			}
+		}
+	}()
+
+	for _, f := range fs {
+		name := f.Name()
+		if _, dup := k.features[name]; dup {
+			return fmt.Errorf("feature %s: loaded twice", name)
+		}
+		e := &entry{ops: map[string]sdk.Op{}, spaces: map[string]sdk.KeySpace{}} // NEW: spaces
+		k.features[name] = e
+		h := newScopedHost(k, name, e)
+		hosts = append(hosts, h)
+
+		if p, ok := f.(sdk.Provides); ok {
+			if err := guarded(name, "provide", func() error { return p.Provide(h) }); err != nil {
+				return err
+			}
+		}
+	}
+	for i, f := range fs {
+		h := hosts[i]
+		if err := guarded(h.name, "init", func() error { return f.Init(h) }); err != nil {
+			return err
+		}
+	}
+	return k.checkCycles()
+}
+
+// guarded runs fn. A panic (a duplicate operation, a Require nobody
+// provides) becomes an ordinary error naming the feature and the step.
+func guarded(feature, step string, fn func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("feature %s: %s: %v", feature, step, p)
+		}
+	}()
+	if err := fn(); err != nil {
+		return fmt.Errorf("feature %s: %s: %w", feature, step, err)
+	}
+	return nil
+}

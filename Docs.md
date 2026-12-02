@@ -1,0 +1,564 @@
+# Using the kernel in your own projects
+
+The kernel is a Go host for independent **features** (deposits, wallet, withdrawals and so on). You write a feature as a normal Go package that implements `sdk.Feature`. The kernel routes every call to it through one function, `Dispatch`, applies the same checks to every call, and lets you switch features on and off at runtime from an admin API.
+
+- [1. Concepts](#1-concepts)
+- [2. Modules and installation](#2-modules-and-installation)
+- [3. Write a feature](#3-write-a-feature)
+- [4. Run the kernel](#4-run-the-kernel)
+- [5. Call it over HTTP](#5-call-it-over-http)
+- [6. Storage, cache and events](#6-storage-cache-and-events)
+- [7. Features calling features](#7-features-calling-features)
+- [8. Run features in a separate process](#8-run-features-in-a-separate-process)
+- [9. Admin API](#9-admin-api)
+- [10. Test your feature](#10-test-your-feature)
+- [11. Reference](#11-reference)
+
+---
+
+## 1. Concepts
+
+| Term | Meaning |
+| --- | --- |
+| Feature | A Go value with `Name()` and `Init(h sdk.Host)`. It declares operations in `Init`. |
+| Operation (`sdk.Op`) | One callable thing: a name, an access level and a handler. |
+| Host (`sdk.Host`) | Everything a feature may use: store, cache, bus, logger, calls to other features. A feature cannot reach anything not on this list. |
+| Access | `Public` (anyone), `User` (signed-in user or operator), `Admin` (operator only), `Internal` (other features only). |
+| Caller | Who is calling: `Anonymous`, `EndUser`, `Operator` or `FromFeature`. You supply the code that works this out. |
+
+Request and response bodies are **opaque bytes**. The kernel never parses them; each feature validates its own input.
+
+### What happens on every call
+
+`Dispatch` runs these checks in a fixed order. The first one that fails decides the answer.
+
+| # | Check | Status |
+| --- | --- | --- |
+| 1 | Feature exists | 404 `unknown_feature` |
+| 2 | Operation exists (an `Internal` op called from outside also gives 404) | 404 `unknown_op` |
+| 3 | Feature is switched on | 503 `feature_disabled` |
+| 4 | Caller is allowed | 401 `unauthorized` / 403 `forbidden` |
+| 5 | Body within the size limit | 413 `too_large` |
+| 6 | Handler runs with a timeout and panic recovery | 504 `timeout`, 500 `internal`, or the handler's own status |
+
+A handler that returns status `0` is treated as `200`. An operation with no `Access` set (zero value) is refused: it fails closed.
+
+---
+
+## 2. Modules and installation
+
+This repository holds several Go modules, each versioned and released separately:
+
+| Module | Import path | You use it for |
+| --- | --- | --- |
+| `sdk` | `github.com/gopcorn/kernel/sdk` | Writing features. **Features import only this.** |
+| `kernel` | `github.com/gopcorn/kernel/kernel` | Building a kernel in your own `main`. |
+| `adapters` | `github.com/gopcorn/kernel/adapters` | Postgres and Redis implementations. |
+| `client` | `github.com/gopcorn/kernel/client` | Running features in a separate process over a Unix socket. |
+| `conformance` | `github.com/gopcorn/kernel/conformance` | Test suite any kernel build must pass. |
+| `testfeatures` | `github.com/gopcorn/kernel/testfeatures` | Tiny features used in tests. |
+
+Install what you need at a released version:
+
+```sh
+go get github.com/gopcorn/kernel/sdk@latest        # in a feature repo
+go get github.com/gopcorn/kernel/kernel@latest     # in the repo that builds the kernel
+go get github.com/gopcorn/kernel/adapters@latest   # if you use Postgres or Redis
+```
+
+Only `sdk/v0.1.0` is released at the time of writing. Check `git tag` for the others. Until a module has a release, develop against the repository with a `go.work` file (see [Developing the kernel itself](#developing-the-kernel-itself)).
+
+Rules to keep in mind:
+
+- `sdk` imports nothing else from this repository, and `kernel` imports only `sdk`. `make isolation MODPATH=github.com/gopcorn/kernel` checks this.
+- Your feature module should import `sdk` and, for typed calls, the other feature's small `api` module. It should never import the `kernel` module.
+
+---
+
+## 3. Write a feature
+
+A minimal feature:
+
+```go
+package hello
+
+import (
+	"context"
+
+	"github.com/gopcorn/kernel/sdk"
+)
+
+type Feature struct{}
+
+func (Feature) Name() string { return "hello" }
+
+type sayReq struct {
+	Name string `json:"name"`
+}
+type sayResp struct {
+	Message string `json:"message"`
+}
+
+func (Feature) Init(h sdk.Host) error {
+	h.Handle(sdk.Op{
+		Name:     "say",
+		Access:   sdk.Public,
+		Request:  sayReq{},  // used by the catalog only
+		Response: sayResp{}, // used by the catalog only
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in sayReq) (sayResp, error) {
+			if in.Name == "" {
+				return sayResp{}, sdk.Err(400, "bad_request", "name is required")
+			}
+			return sayResp{Message: "hello " + in.Name}, nil
+		}),
+	})
+	return nil
+}
+```
+
+Key points:
+
+- `Name()` must be unique and non-empty. `Init` is called once at startup and is where you call `h.Handle` for each operation.
+- Always set `Access`. Forgetting it means every caller gets 403.
+- `sdk.JSON` wraps a typed function as a `Handler`: it decodes the body into your request type, calls you, and encodes the response. Return `sdk.Err(status, code, msg)` for an error with a status, or `sdk.Response{Status: ..., Body: ...}` from a hand-written `Handler` if you want full control. `sdk.Fail(status, code, msg)` builds an error response.
+- `sdk.Request` gives you `Feature`, `Op`, `Key` (the idempotency key from the `Idempotency-Key` header), `Body` and `Caller`.
+- Your handler receives a context that is cancelled when the timeout expires. Pass it to everything that can block, because Go cannot stop a function from outside.
+
+### Registering
+
+Either let the kernel's `main` call `k.Use(feature)` for each one, or register from your package so the kernel can load every linked feature at once:
+
+```go
+func init() { sdk.Register(Feature{}) }
+```
+
+`k.Start()` loads everything registered with `sdk.Register`, in name order. A blank import in your `main` pulls the package in:
+
+```go
+import _ "github.com/you/hello"
+```
+
+`sdk.Register` panics on an empty or repeated name.
+
+---
+
+## 4. Run the kernel
+
+The simplest kernel is your own `main`:
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/gopcorn/kernel/kernel"
+	"github.com/gopcorn/kernel/sdk"
+	_ "github.com/you/hello"
+)
+
+func main() {
+	k := kernel.New(
+		kernel.WithAdminToken(os.Getenv("KERNEL_ADMIN_TOKEN")),
+		kernel.WithAuthenticate(authenticate),
+		kernel.WithTimeout(5*time.Second),
+		kernel.WithMaxBody(1<<20),
+		kernel.WithMaxInFlight(500),
+	)
+	if err := k.Start(); err != nil { // loads sdk.Register'ed features, then seals the kernel
+		log.Fatal(err)
+	}
+	srv := k.Server(":8080")
+	go srv.ListenAndServe()
+
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	<-stop.Done()
+	ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
+	defer done()
+	_ = srv.Shutdown(ctx)
+}
+
+// authenticate turns an HTTP request into a Caller. You write this: the
+// kernel never checks passwords or tokens itself.
+func authenticate(r *http.Request) sdk.Caller {
+	// validate r.Header.Get("Authorization") against your own auth system
+	return sdk.Caller{Kind: sdk.EndUser, Subject: "user-123"}
+	// return sdk.Caller{} for anonymous; Kind: sdk.Operator for staff
+}
+```
+
+Notes:
+
+- `k.Use(f)` loads one feature explicitly (before `Start`). After `Start` the kernel is sealed and `Use` returns an error.
+- `k.Handler()` returns an `http.Handler` if you want to mount the kernel inside your own server instead of using `k.Server`.
+- Without `WithAdminToken` the admin API refuses everybody.
+- `WithAuthenticate` defaults to "everyone is anonymous".
+
+### Options
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `WithTimeout(d)` | 10s | Maximum run time of one handler. |
+| `WithMaxBody(n)` | 1 MiB | Largest request body in bytes. |
+| `WithLogger(l)` | `slog.Default()` | Logger. Each line carries the request ID. |
+| `WithFlagStore(s)` | in memory | Where on/off switches are saved. Implement `kernel.FlagStore` (`Load`, `Save`) to persist them. |
+| `WithAdminToken(t)` | none | Bearer token for `/admin`. |
+| `WithAuthenticate(f)` | anonymous | Works out the `Caller` for each HTTP request. |
+| `WithMaxInFlight(n)` | unlimited | Beyond `n` concurrent HTTP requests the kernel answers 503 at once. |
+| `WithStorage(s)` | in memory | Database backend (see section 6). |
+| `WithBus(b)` | in memory | Event bus. |
+| `WithCache(c)` | in memory | Cache backend. |
+
+### The ready-made binary
+
+`cmd/kernel` is a ready-made `main` that wires everything above from the environment. Build and run it:
+
+```sh
+go build -ldflags "-X main.version=v0.1.0" -o kernel ./cmd/kernel
+KERNEL_ADMIN_TOKEN=secret \
+KERNEL_USER_TOKEN=usertoken \
+DATABASE_URL=postgres://user:pass@localhost:5432/db \
+REDIS_URL=redis://localhost:6379 \
+./kernel -addr :8080
+```
+
+| Flag / variable | Meaning |
+| --- | --- |
+| `-addr` | Listen address (default `:8080`). |
+| `-socket` | Unix socket for a separate features process (see section 8). |
+| `-expect`, `-wait` | How many features must connect on the socket, and for how long to wait. |
+| `-version` | Print the version and exit. |
+| `KERNEL_ADMIN_TOKEN` | Admin bearer token. |
+| `KERNEL_USER_TOKEN` | A placeholder: one shared token means "an end user". Replace `authenticate` in `main.go` with real sign-in before production. |
+| `DATABASE_URL` | Enables Postgres storage and the outbox. |
+| `REDIS_URL` | Enables Redis cache. |
+
+---
+
+## 5. Call it over HTTP
+
+Every operation is `POST /v1/{feature}/{op}`:
+
+```sh
+curl -X POST localhost:8080/v1/hello/say \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer usertoken' \
+  -H 'Idempotency-Key: 7f3c...' \
+  -d '{"name":"Sam"}'
+```
+
+- The body and the `Idempotency-Key` header are passed to the feature unchanged.
+- The response status and body are exactly what the handler returned.
+- Send `X-Request-ID` (up to 64 characters) to correlate logs; the kernel generates one if you do not, and echoes it in the response.
+- Errors from the kernel and from `sdk.Err` are JSON: `{"error":{"code":"...","message":"..."}}`.
+
+---
+
+## 6. Storage, cache and events
+
+### Store (key/value, per feature)
+
+```go
+err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+	cur, err := sdk.GetJSON[Balance](ctx, tx, "balance:alice")
+	if err != nil && !errors.Is(err, sdk.ErrNotFound) {
+		return err
+	}
+	cur.Amount += 100
+	return sdk.PutJSON(ctx, tx, "balance:alice", cur)
+})
+```
+
+`InTx` commits all writes or none. `Get` returns `sdk.ErrNotFound` for a missing key.
+
+### Postgres: schema, migrations, transactions
+
+Give the kernel a Postgres storage and each feature gets its **own schema and database role**. A feature ships SQL migrations and hands them over in `Init`:
+
+```go
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+func (f Feature) Init(h sdk.Host) error {
+	sub, _ := fs.Sub(migrations, "migrations")
+	h.Schema(sdk.Schema{Migrations: sub})
+	// ...
+}
+```
+
+- Files are named `NNNN_name.sql` (for example `0001_create_wallets.sql`). They are applied once each, in name order, forward only, under an advisory lock, with checksums that detect edited files.
+- The kernel runs **one transaction per request**: it opens it before the handler and commits it if the handler succeeds.
+- Wire it in your `main` (the `cmd/kernel` `main.go` shows the full version):
+
+```go
+pool, _ := postgres.Open(ctx, os.Getenv("DATABASE_URL"), 10)
+store := postgres.New(pool)
+_ = store.SetupOutbox(ctx)
+outbox := postgres.NewOutbox(store, slog.Default())
+go outbox.Run(ctx, time.Second)
+k := kernel.New(kernel.WithStorage(store), kernel.WithBus(outbox))
+```
+
+### Cache key spaces
+
+A feature declares every cache key space it uses, with a TTL:
+
+```go
+h.Keys(sdk.KeySpace{Name: "session", TTL: 15 * time.Minute})
+sessions := h.Key("session")
+
+_ = sessions.Set(ctx, "u1", []byte("..."))
+v, ok, err := sessions.Get(ctx, "u1")
+```
+
+A space needs either a positive `TTL` or `Persistent: true` (never both, never neither). `h.Key` panics for an undeclared space, which becomes a startup error. For Redis use `redis.New(rdb)` from `adapters/redis` and pass it with `kernel.WithCache`.
+
+### Events (bus)
+
+```go
+// publish
+_ = h.Bus().Publish(ctx, sdk.Event{Topic: "deposit.confirmed", Payload: body})
+
+// subscribe, from Init
+h.Bus().Subscribe("deposit.confirmed", func(ctx context.Context, e sdk.Event) error {
+	return credit(ctx, e.Payload)
+})
+```
+
+With Postgres, events go through an **outbox** written in the same transaction as your data. Delivery is **at least once**: a handler may run more than once for the same event, so make handlers idempotent (for example, store the event ID and skip repeats). A switched-off feature's events wait in the outbox; they are not dropped. See `DESIGN.md`.
+
+---
+
+## 7. Features calling features
+
+### Untyped call
+
+```go
+res, err := h.Call(ctx, "wallet", "balance", "", body)
+```
+
+Calls go back through `Dispatch`, so flags, timeouts and recovery apply. `FromFeature` callers may use `Internal` operations. `sdk.CallJSON[Req, Resp](ctx, h, feature, op, key, in)` is the typed-JSON version.
+
+### Typed call (recommended)
+
+A feature that offers a service defines a small interface in its own `api` module, implements `sdk.Provides`, and publishes it with `sdk.Provide`:
+
+```go
+// wallet/api (its own module)
+type Wallet interface {
+	Balance(ctx context.Context, userID string) (int64, error)
+}
+
+// in the wallet feature
+func (f *Feature) Provide(h sdk.Host) error {
+	sdk.Provide[api.Wallet](h, f.impl, func(get func() api.Wallet, gate sdk.Gate) api.Wallet {
+		return guardedWallet{get: get, gate: gate} // calls gate() first, then get().Balance(...)
+	})
+	return nil
+}
+```
+
+Another feature asks for it in `Init`:
+
+```go
+wallet := sdk.Require[api.Wallet](h)
+bal, err := wallet.Balance(ctx, "u1")
+```
+
+The kernel calls `Provide` on every feature before any `Init`, and the value you get from `Require` checks the provider's flag on every call: if the provider is switched off, the call returns a clear error instead of running. Dependency cycles between features are rejected at startup.
+
+---
+
+## 8. Run features in a separate process
+
+You can run the kernel and your features as two binaries talking over a Unix domain socket (gRPC, mode 0600, peer credentials checked).
+
+Features process:
+
+```go
+package main
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/gopcorn/kernel/client"
+	"github.com/you/hello"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	err := client.Run(ctx, client.Config{
+		KernelSocket: "/run/kernel/kernel.sock",
+		OwnSocket:    "/run/kernel/features.sock",
+	}, hello.Feature{})
+	if err != nil {
+		os.Exit(1)
+	}
+}
+```
+
+Kernel process:
+
+```sh
+./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 1 -wait 30s
+```
+
+The kernel waits until `-expect` features have said hello, then starts. A feature in the separate process can use `Handle`, `Call` and `Log`. **`Store`, `Cache`, `Bus`, `Schema`, `Keys` and `Key` are not supported there yet** and panic with a message that says so. Features that need storage should run in-process for now.
+
+Try it with the example feature:
+
+```sh
+./kernel -socket /tmp/k.sock &
+go run ./client/example -socket /tmp/k.sock -own /tmp/f.sock &
+curl -X POST localhost:8080/v1/echo/say -d 'hi'
+```
+
+---
+
+## 9. Admin API
+
+All admin routes need `Authorization: Bearer <admin token>`.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /admin/features` | List features: name, enabled, operation count. |
+| `PUT /admin/features/{name}` | Switch a feature on or off. Body: `{"enabled": false}`. |
+| `GET /admin/catalog` | Operations with their access level and request/response shape. |
+| `GET /admin/metrics` | Counters for calls, statuses and in-flight requests. |
+
+```sh
+curl -X PUT localhost:8080/admin/features/hello \
+  -H 'Authorization: Bearer secret' -d '{"enabled": false}'
+# now POST /v1/hello/say returns 503 feature_disabled
+```
+
+Switches live in the flag store. The default is in memory (lost on restart), so implement `kernel.FlagStore` and pass `kernel.WithFlagStore` to persist them.
+
+---
+
+## 10. Test your feature
+
+### Unit test with the in-memory host
+
+`sdk/sdktest` provides a fake host backed by the memory adapters, so a feature can be tested without a kernel or a database. For a test that goes through the real checks, build a kernel in-process:
+
+```go
+k := kernel.New(kernel.WithTimeout(time.Second))
+if err := k.Use(hello.Feature{}); err != nil { t.Fatal(err) }
+if err := k.Start(); err != nil { t.Fatal(err) }
+
+res := k.Dispatch(context.Background(), sdk.Request{
+	Feature: "hello", Op: "say", Body: []byte(`{"name":"Sam"}`),
+	Caller: sdk.Caller{Kind: sdk.EndUser, Subject: "u1"},
+})
+// res.Status == 200
+```
+
+Always run tests with `-race`.
+
+### Conformance suite
+
+`conformance.Run` checks that a kernel answers the documented statuses over HTTP. Run it against your own build:
+
+```go
+func TestConformance(t *testing.T) {
+	conformance.Run(t, func(t *testing.T, features ...sdk.Feature) http.Handler {
+		k := kernel.New(
+			kernel.WithTimeout(conformance.Timeout),
+			kernel.WithMaxBody(conformance.MaxBody),
+			kernel.WithAdminToken(conformance.AdminToken),
+			kernel.WithAuthenticate(conformance.Authenticate),
+		)
+		for _, f := range features {
+			if err := k.Use(f); err != nil { t.Fatal(err) }
+		}
+		if err := k.Start(); err != nil { t.Fatal(err) }
+		return k.Handler()
+	})
+}
+```
+
+---
+
+## 11. Reference
+
+### `sdk` essentials
+
+```go
+type Feature interface {
+	Name() string
+	Init(h Host) error
+}
+
+type Host interface {
+	Handle(op Op)
+	Call(ctx context.Context, feature, op, key string, body []byte) (Response, error)
+	Store() Store
+	Cache() Cache
+	Bus() Bus
+	Log() *slog.Logger
+	Schema(s Schema)
+	Keys(spaces ...KeySpace)
+	Key(space string) KeyHandle
+}
+
+type Op struct {
+	Name     string
+	Access   Access // Public | User | Admin | Internal
+	Request  any    // sample value, for the catalog
+	Response any    // sample value, for the catalog
+	Handle   Handler
+}
+
+type Handler func(ctx context.Context, req Request) Response
+```
+
+Helpers: `sdk.JSON`, `sdk.CallJSON`, `sdk.GetJSON`, `sdk.PutJSON`, `sdk.Err`, `sdk.Fail`, `sdk.Register`, `sdk.Provide`, `sdk.Require`, `sdk.ErrNotFound`.
+
+### Status codes you will see
+
+| Status | Code | Cause |
+| --- | --- | --- |
+| 401 | `unauthorized` | Operation needs a signed-in caller. |
+| 403 | `forbidden` | Signed in but not allowed (or no access level set). |
+| 404 | `unknown_feature` / `unknown_op` | Missing, or `Internal` called from outside. |
+| 413 | `too_large` | Body over `WithMaxBody`. |
+| 500 | `internal` | The handler panicked. Details are in the log, not the response. |
+| 503 | `feature_disabled` / `overloaded` | Switched off, or over `WithMaxInFlight`. |
+| 504 | `timeout` | The handler ran past `WithTimeout`. |
+
+### Developing the kernel itself
+
+```sh
+make init                                        # creates go.work (gitignored)
+make vet test
+make isolation MODPATH=github.com/gopcorn/kernel
+```
+
+The modules require each other at placeholder version `v0.0.0`, which only resolves inside a workspace. If Go tries to download `sdk@v0.0.0` while building a module that has third-party dependencies, add replace lines to your local `go.work`:
+
+```sh
+for m in sdk kernel proto adapters conformance testfeatures client; do
+  go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+done
+```
+
+Postgres integration tests need a database:
+
+```sh
+export TEST_DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres
+(cd adapters && go test -race -tags integration ./...)
+```
+
+Commit conventions: Conventional Commits scoped to a module, such as `feat(sdk): add Request type`. Never commit `go.work`, `go.work.sum` or any token.

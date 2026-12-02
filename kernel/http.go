@@ -1,0 +1,81 @@
+// kernel/http.go
+
+package kernel
+
+import (
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/gopcorn/kernel/sdk"
+)
+
+// Authenticate works out who is calling. You supply it: the kernel never
+// checks passwords or tokens itself. Return the zero Caller (anonymous) when
+// the request carries no valid credentials.
+type Authenticate func(r *http.Request) sdk.Caller
+
+// serveOp handles POST /v1/{feature}/{op}.
+func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
+	// NEW from here
+	// Take a slot, or refuse at once. A kernel that queues without end
+	// answers everyone slowly instead of some people quickly.
+	if k.inFlight != nil {
+		select {
+		case k.inFlight <- struct{}{}:
+			defer func() { <-k.inFlight }()
+		default:
+			w.Header().Set("Retry-After", "1")
+			writeResponse(w, sdk.Fail(503, "overloaded", "too many requests in progress"))
+			return
+		}
+	}
+
+	id := r.Header.Get("X-Request-ID")
+	if id == "" || len(id) > 64 {
+		id = newRequestID()
+	}
+	w.Header().Set("X-Request-ID", id)
+	ctx := withRequestID(r.Context(), id)
+	// NEW until here
+
+	// Read at most maxBody+1 bytes. The extra byte lets Dispatch see that the
+	// body is too large, but only after the earlier checks have passed, so
+	// an unauthorised caller still gets 401 and not 413.
+	body, err := io.ReadAll(io.LimitReader(r.Body, int64(k.maxBody)+1))
+	if err != nil {
+		writeResponse(w, sdk.Fail(400, "bad_request", "could not read the request body"))
+		return
+	}
+	writeResponse(w, k.Dispatch(ctx, sdk.Request{ // was k.Dispatch(r.Context(), ...
+		Feature: r.PathValue("feature"),
+		Op:      r.PathValue("op"),
+		Key:     r.Header.Get("Idempotency-Key"), // passed through unchanged
+		Body:    body,                            // passed through unread
+		Caller:  k.authn(r),
+	}))
+}
+
+// writeResponse sends the status and body exactly as the feature gave them.
+func writeResponse(w http.ResponseWriter, res sdk.Response) {
+	if len(res.Body) > 0 {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.WriteHeader(res.Status)
+	_, _ = w.Write(res.Body)
+}
+
+// Server returns an http.Server with timeouts set. A server with no timeouts
+// lets one slow client hold a connection open for ever.
+func (k *Kernel) Server(addr string) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           k.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		// WriteTimeout must be longer than the handler timeout (default 10s),
+		// or the connection closes before a 504 can be written.
+		WriteTimeout: k.timeout + 10*time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
+}

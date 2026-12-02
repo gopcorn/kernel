@@ -10,14 +10,18 @@ jobs:
   workspace:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: sdk/go.mod
+          cache: false
       - name: Create a workspace
         run: |
           go work init
           go work use -r .
+          for m in sdk kernel proto adapters conformance testfeatures client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
       - run: make vet
       - run: make test
       - run: make isolation
@@ -27,12 +31,16 @@ jobs:
     env:
       GOWORK: "off"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: sdk/go.mod
+          cache: false
       - name: Test each module against released versions
         run: |
-          for m in sdk kernel client adapters conformance; do
+          # Only sdk has no unreleased dependencies. Add kernel, conformance,
+          # client and adapters once their require lines point at released
+          # versions (testfeatures is not a release package).
+          for m in sdk; do
             (cd $m && go test -race ./...)
           done

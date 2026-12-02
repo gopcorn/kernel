@@ -1,0 +1,130 @@
+// client/client.go
+
+// Package client runs sdk features in their own process and connects them to
+// a kernel over a Unix socket.
+package client
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+
+	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/proto/peercred"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+// Config says where the two sockets are.
+type Config struct {
+	KernelSocket string // the kernel's socket: where to say hello and make calls
+	OwnSocket    string // this process's socket: where the kernel sends Invoke
+	Log          *slog.Logger
+}
+
+// Run starts the features, serves Invoke, says hello for each feature, and
+// blocks until ctx is cancelled.
+func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
+	if cfg.Log == nil {
+		cfg.Log = slog.Default()
+	}
+	conn, err := grpc.NewClient("unix://"+cfg.KernelSocket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	kernel := kernelv1.NewKernelClient(conn)
+
+	// 1. Run each feature's Init against a remote host, so we learn its operations.
+	hosts := map[string]*host{}
+	for _, f := range features {
+		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}}
+		if err := initFeature(f, h); err != nil {
+			return err
+		}
+		hosts[f.Name()] = h
+	}
+
+	// 2. Serve Invoke on our own socket before anyone can send one.
+	_ = os.Remove(cfg.OwnSocket)
+	lis, err := net.Listen("unix", cfg.OwnSocket)
+	if err != nil {
+		return err
+	}
+	if err := os.Chmod(cfg.OwnSocket, 0o600); err != nil {
+		lis.Close()
+		return err
+	}
+	gs := grpc.NewServer(grpc.Creds(peercred.New()))
+	kernelv1.RegisterFeaturesServer(gs, &invoker{hosts: hosts})
+	go gs.Serve(lis)
+	defer gs.GracefulStop()
+
+	// 3. Say hello for each feature. WaitForReady waits until the kernel is up.
+	helloCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	for _, h := range hosts {
+		req := &kernelv1.HelloRequest{Feature: h.name, FeaturesSocket: cfg.OwnSocket}
+		for _, op := range h.ops {
+			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access)})
+		}
+		if _, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true)); err != nil {
+			return fmt.Errorf("hello for %s: %w", h.name, err)
+		}
+		cfg.Log.Info("feature joined the kernel", "feature", h.name, "ops", len(h.ops))
+	}
+
+	<-ctx.Done()
+	return nil
+}
+
+// initFeature runs Init and turns a panic (a feature using something that is
+// not available yet, say) into an error that names the feature.
+func initFeature(f sdk.Feature, h *host) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("feature %s: %v", f.Name(), p)
+		}
+	}()
+	return f.Init(h)
+}
+
+// invoker answers the kernel's Invoke calls.
+type invoker struct {
+	kernelv1.UnimplementedFeaturesServer
+	hosts map[string]*host
+}
+
+func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kernelv1.Reply, error) {
+	h, ok := s.hosts[in.GetFeature()]
+	if !ok {
+		return nil, status.Error(codes.NotFound, "no such feature in this process")
+	}
+	op, ok := h.ops[in.GetOp()]
+	if !ok {
+		return nil, status.Error(codes.NotFound, "no such operation")
+	}
+	res := safely(ctx, op, sdk.Request{
+		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
+		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature()},
+	})
+	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
+}
+
+// safely runs a handler and turns a panic into a 500, as the kernel does.
+func safely(ctx context.Context, op sdk.Op, r sdk.Request) (res sdk.Response) {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("handler panicked", "feature", r.Feature, "op", r.Op, "panic", p)
+			res = sdk.Fail(500, "internal", "internal error")
+		}
+	}()
+	return op.Handle(ctx, r)
+}
