@@ -39,6 +39,9 @@ jobs:
       - name: Test before publishing
         run: |
           go work init && go work use -r .
+          for m in sdk kernel proto adapters conformance testfeatures client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
           for m in sdk kernel conformance; do (cd $m && go test -race ./...); done
       - name: Build
         run: |

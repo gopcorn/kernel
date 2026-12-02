@@ -1,3 +1,4 @@
+MODPATH ?= github.com/gopcorn/kernel
 MODULES := $(shell go list -m -f '{{.Dir}}')
 
 .PHONY: init vet build test isolation
