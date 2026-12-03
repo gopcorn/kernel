@@ -2,6 +2,7 @@
 
 The kernel is a Go host for independent **features** (deposits, wallet, withdrawals and so on). You write a feature as a normal Go package that implements `sdk.Feature`. The kernel routes every call to it through one function, `Dispatch`, applies the same checks to every call, and lets you switch features on and off at runtime from an admin API.
 
+- [Quick start](#quick-start)
 - [1. Concepts](#1-concepts)
 - [2. Modules and installation](#2-modules-and-installation)
 - [3. Write a feature](#3-write-a-feature)
@@ -13,6 +14,38 @@ The kernel is a Go host for independent **features** (deposits, wallet, withdraw
 - [9. Admin API](#9-admin-api)
 - [10. Test your feature](#10-test-your-feature)
 - [11. Reference](#11-reference)
+
+---
+
+## Quick start
+
+Install the CLI, create a project and run it (about five minutes the first time):
+
+```sh
+go install github.com/gopcorn/kernel/cmd/kernelctl@latest
+
+kernelctl new project github.com/acme/shop     # creates ./shop with a "hello" feature
+cd shop
+kernelctl new feature orders                   # adds features/orders and wires it into cmd/server
+
+KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server
+curl -XPOST localhost:8080/v1/hello/say -d '{"name":"world"}'
+curl -XPOST localhost:8080/v1/orders/say -d '{"name":"Sam"}'
+```
+
+Then, in another terminal, control it while it runs:
+
+```sh
+export KERNEL_ADMIN_TOKEN=change-me-please-0123
+kernelctl features                          # list: state, version, rollout, tenant switches
+kernelctl features off orders               # now 503 feature_disabled
+kernelctl features percent hello 10         # only 10% of users get hello
+kernelctl features tenant hello acme off    # acme alone is switched off
+```
+
+The admin page is at `http://localhost:8080/admin/ui`. For a local database, cache and broker, run `make dev-up` in a checkout of the kernel repository (it prints the environment variables to export).
+
+To work on the kernel itself, `kernelctl new project <module> --kernel-path <checkout>` uses your local copy instead of released versions.
 
 ---
 
@@ -57,6 +90,7 @@ This repository holds several Go modules, each versioned and released separately
 | `sdk` | `github.com/gopcorn/kernel/sdk` | Writing features. **Features import only this.** |
 | `kernel` | `github.com/gopcorn/kernel/kernel` | Building a kernel in your own `main`. |
 | `adapters` | `github.com/gopcorn/kernel/adapters` | Postgres and Redis implementations. |
+| `cmd/kernelctl` | `github.com/gopcorn/kernel/cmd/kernelctl` | The CLI: scaffolds projects and features, and controls a running kernel. |
 | `client` | `github.com/gopcorn/kernel/client` | Running features in a separate process over a Unix socket. |
 | `conformance` | `github.com/gopcorn/kernel/conformance` | Test suite any kernel build must pass. |
 | `conformance/testfeatures` | `github.com/gopcorn/kernel/conformance/testfeatures` | Tiny features used in tests. |
@@ -239,7 +273,7 @@ REDIS_URL=redis://localhost:6379 \
 | `-expect`, `-wait` | How many features must connect on the socket, and for how long to wait. |
 | `-version` | Print the version and exit. |
 | `KERNEL_ADMIN_TOKEN` | Admin bearer token. |
-| `KERNEL_JWT_SECRET` | Turns on JWT sign-in (HS256, at least 32 bytes). A token must carry `sub` and `exp`; `"role":"operator"` makes the caller an operator, anything else an end user. Tokens with `alg` other than HS256, bad signatures, or no/past `exp` are anonymous. |
+| `KERNEL_JWT_SECRET` | Turns on JWT sign-in (HS256, at least 32 bytes). A token must carry `sub` and `exp`; `"role":"operator"` makes the caller an operator, anything else an end user. An optional `tenant` claim sets `Caller.Tenant`. Tokens with `alg` other than HS256, bad signatures, or no/past `exp` are anonymous. |
 | `KERNEL_JWT_ISSUER` | If set, the token's `iss` must match. |
 | `KERNEL_USER_TOKEN` | Older shortcut: one shared token means "an end user". Prefer JWT. |
 | `KERNEL_FLAGS_FILE` | Keep feature flags in this JSON file so they survive a restart (single kernel process). |
@@ -518,14 +552,17 @@ Scopes: `*` (everything), `read` (list features, catalog), `metrics`, `flags:wri
 
 ## 9. Admin API
 
-All admin routes need `Authorization: Bearer <admin token>`.
+All admin routes need `Authorization: Bearer <admin token>` (a token with the right scope, see Operations).
 
-| Route | Purpose |
-| --- | --- |
-| `GET /admin/features` | List features: name, enabled, operation count. |
-| `PUT /admin/features/{name}` | Switch a feature on or off. Body: `{"enabled": false}`. |
-| `GET /admin/catalog` | Operations with their access level and request/response shape. |
-| `GET /admin/metrics` | Counters for calls, statuses and in-flight requests. |
+| Route | Scope | Purpose |
+| --- | --- | --- |
+| `GET /admin/features` | `read` | Every feature: name, enabled, operations, version, rollout percent, tenant switches, circuit state. |
+| `PUT /admin/features/{name}` | `flags:write` | `{"enabled": false}` switches a feature for everyone. `{"percent": 10}` limits it to 10% of users (100 removes the limit). Either or both. |
+| `PUT /admin/features/{name}/tenants/{tenant}` | `flags:write` | `{"enabled": true\|false\|null}`: one tenant's own switch. `null` removes it. |
+| `GET /admin/catalog` | `read` | Operations with their access level, request and response shape, and each feature's version. |
+| `GET /admin/metrics` | `metrics` | Counters for calls and statuses, as JSON. |
+| `GET /metrics` | `metrics` | The same in the Prometheus text format. |
+| `GET /admin/ui` | none (the page); its calls need a token | A small web page for all of the above. |
 
 ```sh
 curl -X PUT localhost:8080/admin/features/hello \
@@ -533,7 +570,20 @@ curl -X PUT localhost:8080/admin/features/hello \
 # now POST /v1/hello/say returns 503 feature_disabled
 ```
 
-Switches live in the flag store. The default is in memory (lost on restart), so implement `kernel.FlagStore` and pass `kernel.WithFlagStore` to persist them.
+### Tenants, rollouts and versions
+
+**Tenants.** A `Caller` has a `Tenant` (a customer organisation). Your `authenticate` function sets it (the stock binary reads the `tenant` claim of a JWT). The kernel uses it for two things, and your feature uses it to keep each tenant's data apart (prefix storage keys with `caller.Tenant`):
+
+- *Per-tenant switches.* A tenant's own switch beats the global one **in both directions**: switch a feature off for one customer, or on for one customer while it is off for everybody else (a beta). Remove it with `null` and the tenant follows the global switch again.
+- *Per-tenant quotas.* `RateLimits.PerTenant` (and `Tenants` for exceptions) is one request-per-second budget shared by all of a tenant's users, across every operation.
+
+**Rollouts.** `{"percent": 10}` gives a feature to 10% of users. The same user always lands on the same side (a hash of the feature name and the user), so nobody flips between "has it" and "does not". Callers with no identity are placed at random, which gives the right share of traffic. Calls between features are not subject to a rollout, only the first call from outside. Raise the percent step by step (10, 50, 100) to roll out, set it to 0 to stop a bad release without redeploying.
+
+**Order of decisions** for an outside call: the tenant's own switch if it has one; else the global switch; else, if a rollout is set, whether this user falls inside it.
+
+**Versions.** A feature that has a `Version() string` method (see `sdk.Versioned`) shows it in `/admin/features`, the catalog and `kernelctl features`.
+
+Switches, tenant switches and rollouts live in the flag store. The stock binary keeps them in Postgres, MariaDB, SQLite or MongoDB, whichever you run, or in a file with `KERNEL_FLAGS_FILE`. With your own `kernel.FlagStore`, also implement `kernel.SettingStore` to support tenant switches and rollouts; without it those two answer 501.
 
 ---
 

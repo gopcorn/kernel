@@ -18,11 +18,35 @@ type FlagStore interface {
 
 // MemoryFlags is a FlagStore that forgets everything when the program stops.
 type MemoryFlags struct {
-	mu    sync.Mutex
-	flags map[string]bool
+	mu       sync.Mutex
+	flags    map[string]bool
+	settings map[string]string
 }
 
-func NewMemoryFlags() *MemoryFlags { return &MemoryFlags{flags: map[string]bool{}} }
+func NewMemoryFlags() *MemoryFlags {
+	return &MemoryFlags{flags: map[string]bool{}, settings: map[string]string{}}
+}
+
+func (m *MemoryFlags) LoadSettings(context.Context) (map[string]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]string, len(m.settings))
+	for k, v := range m.settings {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (m *MemoryFlags) SaveSetting(_ context.Context, key, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if value == "" {
+		delete(m.settings, key)
+	} else {
+		m.settings[key] = value
+	}
+	return nil
+}
 
 func (m *MemoryFlags) Load(context.Context) (map[string]bool, error) {
 	m.mu.Lock()
@@ -41,18 +65,19 @@ func (m *MemoryFlags) Save(_ context.Context, feature string, enabled bool) erro
 	return nil
 }
 
-// LoadFlags reads every saved flag into the kernel. Start calls it once.
+// LoadFlags reads every saved flag, and the saved tenant switches and rollout
+// percentages, into the kernel. Start calls it once.
 func (k *Kernel) LoadFlags(ctx context.Context) error {
 	saved, err := k.flags.Load(ctx)
 	if err != nil {
 		return err
 	}
 	k.flagMu.Lock()
-	defer k.flagMu.Unlock()
 	for name, on := range saved {
 		k.flagState[name] = on
 	}
-	return nil
+	k.flagMu.Unlock()
+	return k.loadSettings(ctx)
 }
 
 // flagEnabled is the lookup Dispatch uses. A feature nobody has switched is on.

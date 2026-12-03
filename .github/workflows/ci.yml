@@ -38,9 +38,9 @@ jobs:
           cache: false
       - name: Test each module against released versions
         run: |
-          # sdk, kernel and conformance require only released versions. Add
+          # sdk, kernel, conformance and kernelctl require only released versions. Add
           # client and adapters once their require lines point at released versions.
-          for m in sdk kernel conformance; do
+          for m in sdk kernel conformance cmd/kernelctl; do
             (cd $m && go test -race ./...)
           done
 
@@ -108,4 +108,5 @@ jobs:
           done
           sleep 3
       - name: Adapter tests against real servers
-        run: cd adapters && go test -tags integration -race -count=1 ./...
+        # -p 1: the packages share one Postgres outbox table, so they must not run at the same time
+        run: cd adapters && go test -p 1 -tags integration -race -count=1 ./...

@@ -1158,6 +1158,7 @@ type InvokeRequest struct {
 	CallerKind    int32                  `protobuf:"varint,5,opt,name=caller_kind,json=callerKind,proto3" json:"caller_kind,omitempty"`
 	CallerSubject string                 `protobuf:"bytes,6,opt,name=caller_subject,json=callerSubject,proto3" json:"caller_subject,omitempty"`
 	CallerFeature string                 `protobuf:"bytes,7,opt,name=caller_feature,json=callerFeature,proto3" json:"caller_feature,omitempty"`
+	CallerTenant  string                 `protobuf:"bytes,8,opt,name=caller_tenant,json=callerTenant,proto3" json:"caller_tenant,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1237,6 +1238,13 @@ func (x *InvokeRequest) GetCallerSubject() string {
 func (x *InvokeRequest) GetCallerFeature() string {
 	if x != nil {
 		return x.CallerFeature
+	}
+	return ""
+}
+
+func (x *InvokeRequest) GetCallerTenant() string {
+	if x != nil {
+		return x.CallerTenant
 	}
 	return ""
 }
@@ -1377,7 +1385,7 @@ const file_kernel_proto_rawDesc = "" +
 	"\afeature\x18\x02 \x01(\tR\afeature\x12\x0e\n" +
 	"\x02op\x18\x03 \x01(\tR\x02op\x12\x10\n" +
 	"\x03key\x18\x04 \x01(\tR\x03key\x12\x12\n" +
-	"\x04body\x18\x05 \x01(\fR\x04body\"\xce\x01\n" +
+	"\x04body\x18\x05 \x01(\fR\x04body\"\xf3\x01\n" +
 	"\rInvokeRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12\x0e\n" +
 	"\x02op\x18\x02 \x01(\tR\x02op\x12\x10\n" +
@@ -1386,7 +1394,8 @@ const file_kernel_proto_rawDesc = "" +
 	"\vcaller_kind\x18\x05 \x01(\x05R\n" +
 	"callerKind\x12%\n" +
 	"\x0ecaller_subject\x18\x06 \x01(\tR\rcallerSubject\x12%\n" +
-	"\x0ecaller_feature\x18\a \x01(\tR\rcallerFeature\"3\n" +
+	"\x0ecaller_feature\x18\a \x01(\tR\rcallerFeature\x12#\n" +
+	"\rcaller_tenant\x18\b \x01(\tR\fcallerTenant\"3\n" +
 	"\x05Reply\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\fR\x04body2\xb4\x04\n" +

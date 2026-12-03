@@ -80,3 +80,69 @@ func (f *FileFlags) Save(_ context.Context, feature string, enabled bool) error 
 	}
 	return os.Rename(tmp.Name(), f.path)
 }
+
+// settingsPath is where tenant switches and rollouts are kept: next to the flags file.
+func (f *FileFlags) settingsPath() string { return f.path + ".settings.json" }
+
+func (f *FileFlags) LoadSettings(context.Context) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return readJSONMap[string](f.settingsPath())
+}
+
+func (f *FileFlags) SaveSetting(_ context.Context, key, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m, err := readJSONMap[string](f.settingsPath())
+	if err != nil {
+		return err
+	}
+	if value == "" {
+		delete(m, key)
+	} else {
+		m[key] = value
+	}
+	return writeJSONAtomic(f.settingsPath(), m)
+}
+
+func readJSONMap[V any](path string) (map[string]V, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]V{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]V{}
+	if len(data) == 0 {
+		return m, nil
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return m, nil
+}
+
+func writeJSONAtomic(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".flags-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}

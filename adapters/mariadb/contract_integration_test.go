@@ -110,3 +110,28 @@ func TestFlagsPersist(t *testing.T) {
 		t.Fatalf("flag %s = %v, present %v", name, on, ok)
 	}
 }
+
+func TestSettingsPersist(t *testing.T) {
+	s := testStorage(t)
+	ctx := context.Background()
+	f := NewFlags(s)
+	if err := f.Setup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key := "rollout/feat" + sdkSuffix()
+	for _, v := range []string{"30", "40"} { // second is an upsert
+		if err := f.SaveSetting(ctx, key, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := NewFlags(s).LoadSettings(ctx)
+	if err != nil || got[key] != "40" {
+		t.Fatalf("%v %v", got[key], err)
+	}
+	if err := f.SaveSetting(ctx, key, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.LoadSettings(ctx); got[key] != "" {
+		t.Fatal("the setting was not removed")
+	}
+}

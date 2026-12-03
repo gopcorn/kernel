@@ -23,6 +23,7 @@ type entry struct {
 	ops        map[string]sdk.Op       // filled during startup, never changed afterwards
 	spaces     map[string]sdk.KeySpace // NEW: the cache key spaces the feature declared
 	migrations fs.FS                   // the feature's SQL files; nil if it has none
+	version    string                  // from sdk.Versioned, or ""
 }
 
 // Kernel holds the loaded features and the limits Dispatch applies.
@@ -54,6 +55,9 @@ type Kernel struct {
 	inFlight chan struct{} // NEW: nil means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
+
+	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
+	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
 
 	now      func() time.Time // the clock; tests replace it
 	limiter  *limiter         // nil means no rate limiting
@@ -105,12 +109,14 @@ func New(opts ...Option) *Kernel {
 		cache:     memory.NewCache(time.Now),
 		bus:       memory.NewBus(),
 
-		now:       time.Now,
-		tracer:    noopTracer{},
-		flags:     NewMemoryFlags(),
-		flagState: map[string]bool{},
-		authn:     func(*http.Request) sdk.Caller { return sdk.Caller{} }, // NEW
-		mux:       http.NewServeMux(),
+		now:         time.Now,
+		tracer:      noopTracer{},
+		tenantFlags: map[string]map[string]bool{},
+		rollout:     map[string]int{},
+		flags:       NewMemoryFlags(),
+		flagState:   map[string]bool{},
+		authn:       func(*http.Request) sdk.Caller { return sdk.Caller{} }, // NEW
+		mux:         http.NewServeMux(),
 	}
 	k.enabled = k.flagEnabled
 	for _, opt := range opts {
@@ -128,7 +134,11 @@ func (k *Kernel) Handler() http.Handler { return k.mux }
 func (k *Kernel) routes() {
 	k.mux.HandleFunc("GET /admin/features", k.adminOnly("read", k.listFeatures))
 	k.mux.HandleFunc("PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
+	k.mux.HandleFunc("PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
 	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly("read", k.catalog))
+	k.mux.HandleFunc("GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
+	k.mux.HandleFunc("GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
+	k.mux.HandleFunc("GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
 	k.mux.HandleFunc("GET /healthz", k.healthz)
 	k.mux.HandleFunc("GET /readyz", k.readyz)
 	k.mux.HandleFunc("GET /metrics", k.adminOnly("metrics", k.prometheus))
@@ -181,6 +191,9 @@ func (k *Kernel) load(fs ...sdk.Feature) (err error) {
 			return fmt.Errorf("feature %s: loaded twice", name)
 		}
 		e := &entry{ops: map[string]sdk.Op{}, spaces: map[string]sdk.KeySpace{}} // NEW: spaces
+		if v, ok := f.(sdk.Versioned); ok {
+			e.version = v.Version()
+		}
 		k.features[name] = e
 		h := newScopedHost(k, name, e)
 		hosts = append(hosts, h)

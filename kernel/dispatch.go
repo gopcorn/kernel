@@ -39,7 +39,7 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	}
 
 	// 3. The feature is switched on.
-	if !k.enabled(r.Feature) {
+	if !k.enabledFor(r.Feature, r) {
 		return sdk.Fail(503, "feature_disabled", r.Feature)
 	}
 

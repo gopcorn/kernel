@@ -29,7 +29,17 @@ The kernel hosts independent **features**. Each feature is a Go package implemen
 
 `go get github.com/gopcorn/kernel/<module>@latest`. If a module has no release yet, use a `go.work` for local development. Check tags with `git ls-remote --tags git@github.com:gopcorn/kernel.git`.
 
-## Workflow: create a new project
+## Fastest path: use kernelctl
+
+```sh
+kernelctl new project github.com/<org>/<name>   # runnable project with a hello feature (needs network for go get)
+cd <name> && kernelctl new feature <feature>    # adds features/<feature>, test, and wires it into cmd/server/main.go
+go test -race ./... && KERNEL_ADMIN_TOKEN=<16+ chars> go run ./cmd/server
+```
+
+Prefer this over writing the files by hand. Then edit the feature. To control a running kernel: `kernelctl features [on|off <name> | percent <name> <0-100> | tenant <name> <tenant> on|off|clear]` with `KERNEL_URL` and `KERNEL_ADMIN_TOKEN` set. Use `--kernel-path <checkout>` only when developing the kernel itself. Do not remove the `// kernelctl:imports` and `// kernelctl:features` marker comments from `cmd/server/main.go`.
+
+## Workflow: create a new project (by hand)
 
 Decide the layout first. Default (recommended): **one repository per concern, features separate from the binary.**
 
@@ -111,7 +121,7 @@ Handler conventions:
 - Return `sdk.Err(status, "snake_code", "message")` for refusals the caller should see. Any other error becomes a logged 500 `internal`.
 - A response type may implement `HTTPStatus() int` to return something other than 200.
 - Pass `ctx` to everything that blocks; it is cancelled at the timeout (504).
-- `r.Caller` has `Kind` (`Anonymous`, `EndUser`, `Operator`, `FromFeature`) and `Subject`. `r.Key` is the idempotency key.
+- `r.Caller` has `Kind` (`Anonymous`, `EndUser`, `Operator`, `FromFeature`), `Subject` and `Tenant`. In a multi-tenant feature, prefix every storage key with `r.Caller.Tenant` so tenants never see each other's data. `r.Key` is the idempotency key. Implement `Version() string` on the feature to report a version (`sdk.Versioned`).
 - Pick access by who may call: `Public` anyone, `User` signed-in user or operator, `Admin` operator only, `Internal` only other features via `h.Call`.
 
 ## Binary template

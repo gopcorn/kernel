@@ -50,11 +50,12 @@ func (c authConfig) authenticator() kernel.Authenticate {
 }
 
 type jwtClaims struct {
-	Sub  string `json:"sub"`
-	Iss  string `json:"iss"`
-	Role string `json:"role"` // "operator" or anything else (an end user)
-	Exp  int64  `json:"exp"`
-	Nbf  int64  `json:"nbf"`
+	Sub    string `json:"sub"`
+	Iss    string `json:"iss"`
+	Role   string `json:"role"` // "operator" or anything else (an end user)
+	Tenant string `json:"tenant"`
+	Exp    int64  `json:"exp"`
+	Nbf    int64  `json:"nbf"`
 }
 
 // verifyJWT checks an HS256 token: the header must name HS256 (so "alg":"none"
@@ -92,11 +93,14 @@ func (c authConfig) verifyJWT(token string) (sdk.Caller, bool) {
 	if c.Issuer != "" && cl.Iss != c.Issuer {
 		return sdk.Caller{}, false
 	}
+	if cl.Tenant != "" && !kernel.ValidTenant(cl.Tenant) {
+		return sdk.Caller{}, false // a malformed tenant would end up in keys and logs
+	}
 	kind := sdk.EndUser
 	if cl.Role == "operator" {
 		kind = sdk.Operator
 	}
-	return sdk.Caller{Kind: kind, Subject: cl.Sub}, true
+	return sdk.Caller{Kind: kind, Subject: cl.Sub, Tenant: cl.Tenant}, true
 }
 
 func decodePart(s string, v any) bool {

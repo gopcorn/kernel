@@ -1,0 +1,87 @@
+# A local stack for developing against the kernel. Nothing here is for production:
+# the passwords are fixed and the ports are open on your machine.
+#
+#   make dev-up                          Postgres + Valkey
+#   make dev-up PROFILES="kafka"         ... plus Redpanda (Kafka)
+#   make dev-env                         print the environment variables that point the kernel at them
+#   make dev-down                        stop and delete everything (including data)
+#
+# Profiles: kafka, rabbitmq, nats, mariadb, mongo.
+
+name: gopcorn-kernel-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: dev
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  valkey:
+    image: valkey/valkey:8
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redpanda:
+    profiles: ["kafka"]
+    image: docker.redpanda.com/redpandadata/redpanda:latest
+    command: >
+      redpanda start --smp 1 --memory 768M --overprovisioned --node-id 0 --check=false
+      --kafka-addr PLAINTEXT://0.0.0.0:9092 --advertise-kafka-addr PLAINTEXT://127.0.0.1:9092
+    ports: ["9092:9092"]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  rabbitmq:
+    profiles: ["rabbitmq"]
+    image: rabbitmq:3
+    ports: ["5672:5672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  nats:
+    profiles: ["nats"]
+    image: nats:2
+    command: ["-js"]
+    ports: ["4222:4222"]
+
+  mariadb:
+    profiles: ["mariadb"]
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: dev
+    ports: ["3306:3306"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mongo:
+    profiles: ["mongo"]
+    image: mongo:7
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    ports: ["27017:27017"]
+    healthcheck:
+      # initiates the single-node replica set the first time, then reports it healthy
+      test: >
+        mongosh --quiet --eval
+        "try{rs.status().ok}catch(e){rs.initiate({_id:'rs0',members:[{_id:0,host:'127.0.0.1:27017'}]}).ok}" | grep -q 1
+      interval: 5s
+      timeout: 10s
+      retries: 20

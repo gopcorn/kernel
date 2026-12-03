@@ -120,7 +120,7 @@ func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kern
 	}
 	res := safely(ctx, op, sdk.Request{
 		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
-		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature()},
+		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature(), Tenant: in.GetCallerTenant()},
 	})
 	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
 }

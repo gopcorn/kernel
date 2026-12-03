@@ -119,7 +119,7 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 	return func(ctx context.Context, r sdk.Request) sdk.Response {
 		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
 			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,
-			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature,
+			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature, CallerTenant: r.Caller.Tenant,
 		})
 		if err != nil {
 			// The other process is down, or the connection broke. Say so plainly.

@@ -41,7 +41,11 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 	caller := k.authn(r)
 	if k.limiter != nil {
 		feature, op := r.PathValue("feature"), r.PathValue("op")
-		if ok, wait := k.limiter.allow(feature+"."+op, callerKey(caller, remoteHost(r))); !ok {
+		ok, wait := k.limiter.allow(feature+"."+op, callerKey(caller, remoteHost(r)))
+		if ok && caller.Tenant != "" {
+			ok, wait = k.limiter.allowTenant(caller.Tenant)
+		}
+		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			res := sdk.Fail(429, "rate_limited", "too many requests; slow down")
 			key, f, o := k.metricKey(sdk.Request{Feature: feature, Op: op})

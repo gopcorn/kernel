@@ -33,3 +33,9 @@ type Host interface {
 	// not declared, which Init turns into a startup error.
 	Key(space string) KeyHandle // NEW
 }
+
+// Versioned is an optional interface a Feature can implement to report its
+// version. The kernel shows it in the admin API and the catalog.
+type Versioned interface {
+	Version() string
+}

@@ -1,0 +1,32 @@
+:root { --bg:#fff; --fg:#1b1f24; --muted:#5b6672; --line:#d8dee4; --accent:#0b5cad; --on:#1a7f37; --off:#b42318; --warn:#9a6700; --card:#f6f8fa; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0e1116; --fg:#e6edf3; --muted:#9aa7b4; --line:#2d333b; --accent:#58a6ff; --on:#3fb950; --off:#f85149; --warn:#d29922; --card:#161b22; }
+}
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+header { display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center; justify-content:space-between; padding:16px 20px; border-bottom:1px solid var(--line); }
+h1 { margin:0; font-size:20px; }
+h2 { font-size:17px; }
+main { padding:16px 20px 48px; max-width:1200px; margin:0 auto; }
+form { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+label { color:var(--muted); }
+input, button, select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+button { cursor:pointer; background:var(--card); }
+button:hover { border-color:var(--accent); }
+button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+input[type=number] { width:5.5em; }
+input.small { width:9em; }
+.hint, #status { color:var(--muted); }
+#status.error { color:var(--off); }
+table { width:100%; border-collapse:collapse; }
+th, td { text-align:left; vertical-align:top; padding:10px 8px; border-bottom:1px solid var(--line); }
+th { color:var(--muted); font-weight:600; font-size:13px; }
+.badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid currentColor; }
+.badge.on { color:var(--on); } .badge.off { color:var(--off); } .badge.warn { color:var(--warn); }
+.row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:2px 0; }
+.chip { display:inline-flex; gap:6px; align-items:center; padding:1px 8px; border:1px solid var(--line); border-radius:999px; background:var(--card); }
+.chip button { padding:0 6px; border:0; background:none; color:var(--muted); }
+details summary { cursor:pointer; color:var(--accent); }
+details ul { margin:6px 0 0; padding-left:18px; }
+code { font:13px ui-monospace, monospace; }
+@media (max-width: 720px) { th:nth-child(6), td:nth-child(6) { display:none; } }

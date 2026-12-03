@@ -23,6 +23,10 @@ func (f *Flags) Setup(ctx context.Context) error {
 			feature    text PRIMARY KEY,
 			enabled    boolean NOT NULL,
 			updated_at timestamptz NOT NULL DEFAULT now())`,
+		`CREATE TABLE IF NOT EXISTS kernel.settings (
+			key        text PRIMARY KEY,
+			value      text NOT NULL,
+			updated_at timestamptz NOT NULL DEFAULT now())`,
 	} {
 		if _, err := f.s.pool.Exec(ctx, q); err != nil {
 			return fmt.Errorf("flags setup: %w", err)
@@ -54,5 +58,35 @@ func (f *Flags) Save(ctx context.Context, feature string, enabled bool) error {
 		INSERT INTO kernel.flags (feature, enabled) VALUES ($1, $2)
 		ON CONFLICT (feature) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = now()`,
 		feature, enabled)
+	return err
+}
+
+// LoadSettings and SaveSetting make Flags a kernel.SettingStore: tenant
+// switches and rollout percentages live in kernel.settings.
+func (f *Flags) LoadSettings(ctx context.Context) (map[string]string, error) {
+	rows, err := f.s.pool.Query(ctx, `SELECT key, value FROM kernel.settings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
+func (f *Flags) SaveSetting(ctx context.Context, key, value string) error {
+	if value == "" {
+		_, err := f.s.pool.Exec(ctx, `DELETE FROM kernel.settings WHERE key = $1`, key)
+		return err
+	}
+	_, err := f.s.pool.Exec(ctx, `
+		INSERT INTO kernel.settings (key, value) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, key, value)
 	return err
 }

@@ -1,0 +1,123 @@
+// cmd/kernelctl/admin_test.go
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type seen struct{ method, path, auth, body string }
+
+func fakeKernel(t *testing.T, reply func(r *http.Request) (int, string)) (*httptest.Server, *[]seen) {
+	t.Helper()
+	var got []seen
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, seen{r.Method, r.URL.EscapedPath(), r.Header.Get("Authorization"), string(b)})
+		code, body := reply(r)
+		w.WriteHeader(code)
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("KERNEL_URL", srv.URL)
+	t.Setenv("KERNEL_ADMIN_TOKEN", "tok")
+	return srv, &got
+}
+
+func TestFeaturesListPrintsATable(t *testing.T) {
+	_, got := fakeKernel(t, func(*http.Request) (int, string) {
+		return 200, `[{"name":"echo","enabled":true,"ops":2,"version":"1.2.0"},
+		{"name":"pay","enabled":true,"ops":1,"percent":25,"tenants":{"acme":false,"zed":true}},
+		{"name":"old","enabled":false,"ops":1},
+		{"name":"flaky","enabled":true,"ops":1,"circuit":"open"}]`
+	})
+	var out bytes.Buffer
+	if err := run([]string{"features"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"echo", "1.2.0", "25% rollout", "acme=off,zed=on", "old", "circuit open"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if (*got)[0].auth != "Bearer tok" || (*got)[0].path != "/admin/features" {
+		t.Fatalf("%+v", (*got)[0])
+	}
+}
+
+func TestFeatureCommandsSendTheRightRequests(t *testing.T) {
+	_, got := fakeKernel(t, func(*http.Request) (int, string) { return 200, `{"name":"pay","enabled":true,"ops":1}` })
+	for _, args := range [][]string{
+		{"features", "off", "pay"},
+		{"features", "on", "pay"},
+		{"features", "percent", "pay", "10"},
+		{"features", "tenant", "pay", "acme", "off"},
+		{"features", "tenant", "pay", "acme", "clear"},
+	} {
+		if err := run(args, io.Discard); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	want := []struct{ path, body string }{
+		{"/admin/features/pay", `{"enabled":false}`},
+		{"/admin/features/pay", `{"enabled":true}`},
+		{"/admin/features/pay", `{"percent":10}`},
+		{"/admin/features/pay/tenants/acme", `{"enabled":false}`},
+		{"/admin/features/pay/tenants/acme", `{"enabled":null}`},
+	}
+	for i, w := range want {
+		g := (*got)[i]
+		var a, b any
+		json.Unmarshal([]byte(g.body), &a)
+		json.Unmarshal([]byte(w.body), &b)
+		if g.method != "PUT" || g.path != w.path || !equalJSON(a, b) {
+			t.Errorf("request %d: %+v, want PUT %s %s", i, g, w.path, w.body)
+		}
+	}
+}
+
+func equalJSON(a, b any) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return bytes.Equal(x, y)
+}
+
+func TestAdminErrorsAreReadable(t *testing.T) {
+	for code, want := range map[int]string{401: "did not accept the admin token", 403: "scope", 501: "cannot keep tenant", 404: "unknown feature"} {
+		code := code
+		fakeKernel(t, func(*http.Request) (int, string) { return code, `{"error":"unknown feature"}` })
+		err := run([]string{"features", "on", "x"}, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("status %d: %v, want it to mention %q", code, err, want)
+		}
+	}
+}
+
+func TestAdminNeedsAToken(t *testing.T) {
+	t.Setenv("KERNEL_ADMIN_TOKEN", "")
+	if err := run([]string{"features"}, io.Discard); err == nil || !strings.Contains(err.Error(), "KERNEL_ADMIN_TOKEN") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestBadArguments(t *testing.T) {
+	t.Setenv("KERNEL_ADMIN_TOKEN", "tok")
+	for _, args := range [][]string{
+		{}, {"nope"}, {"features", "percent", "x", "101"}, {"features", "percent", "x", "abc"},
+		{"features", "tenant", "x", "t", "maybe"}, {"features", "on"}, {"new"}, {"new", "thing"},
+	} {
+		if err := run(args, io.Discard); err == nil {
+			t.Errorf("%v should fail", args)
+		}
+	}
+	var out bytes.Buffer
+	if err := run([]string{"version"}, &out); err != nil || strings.TrimSpace(out.String()) != version {
+		t.Fatalf("%v %q", err, out.String())
+	}
+}

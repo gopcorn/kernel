@@ -67,3 +67,45 @@ func (f *StoreFlags) Save(ctx context.Context, feature string, enabled bool) err
 		return tx.Put(ctx, flagsKey, out)
 	})
 }
+
+const settingsKey = "settings"
+
+func (f *StoreFlags) LoadSettings(ctx context.Context) (map[string]string, error) {
+	v, err := f.store.Get(ctx, settingsKey)
+	if errors.Is(err, sdk.ErrNotFound) {
+		return map[string]string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]string{}
+	return m, json.Unmarshal(v, &m)
+}
+
+func (f *StoreFlags) SaveSetting(ctx context.Context, key, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.store.InTx(ctx, func(tx sdk.Tx) error {
+		m := map[string]string{}
+		v, err := tx.Get(ctx, settingsKey)
+		switch {
+		case errors.Is(err, sdk.ErrNotFound):
+		case err != nil:
+			return err
+		default:
+			if err := json.Unmarshal(v, &m); err != nil {
+				return err
+			}
+		}
+		if value == "" {
+			delete(m, key)
+		} else {
+			m[key] = value
+		}
+		out, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		return tx.Put(ctx, settingsKey, out)
+	})
+}

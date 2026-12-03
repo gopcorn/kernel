@@ -23,6 +23,12 @@ type Rule struct {
 type RateLimits struct {
 	Default Rule            // applies to every operation without its own rule
 	Ops     map[string]Rule // "feature.op" -> rule
+
+	// A tenant's quota: requests per second across every operation, shared by
+	// all of that tenant's users. PerTenant applies to every tenant without its
+	// own rule in Tenants. Only callers with a tenant are counted.
+	PerTenant Rule
+	Tenants   map[string]Rule
 }
 
 // WithRateLimits turns rate limiting on. A request over its limit gets 429
@@ -49,6 +55,15 @@ func newLimiter(l RateLimits, k *Kernel) *limiter {
 	return &limiter{k: k, limits: l, buckets: map[string]*bucket{}}
 }
 
+// allowTenant takes one token from the tenant's quota.
+func (l *limiter) allowTenant(tenant string) (bool, time.Duration) {
+	rule := l.limits.PerTenant
+	if r, ok := l.limits.Tenants[tenant]; ok {
+		rule = r
+	}
+	return l.take("\x00tenant", tenant, rule)
+}
+
 func (l *limiter) rule(op string) Rule {
 	if r, ok := l.limits.Ops[op]; ok {
 		return r
@@ -58,7 +73,10 @@ func (l *limiter) rule(op string) Rule {
 
 // allow takes one token for (op, who). When there is none it says how long to wait.
 func (l *limiter) allow(op, who string) (bool, time.Duration) {
-	rule := l.rule(op)
+	return l.take(op, who, l.rule(op))
+}
+
+func (l *limiter) take(op, who string, rule Rule) (bool, time.Duration) {
 	if rule.PerSecond <= 0 {
 		return true, 0
 	}

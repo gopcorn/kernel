@@ -26,6 +26,10 @@
     "proto": {
       "component": "proto",
       "release-as": "0.1.0"
+    },
+    "cmd/kernelctl": {
+      "component": "cmd/kernelctl",
+      "release-as": "0.1.0"
     }
   }
 }

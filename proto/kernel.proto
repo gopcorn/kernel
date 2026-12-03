@@ -145,6 +145,7 @@ message InvokeRequest {
   int32 caller_kind = 5;
   string caller_subject = 6;
   string caller_feature = 7;
+  string caller_tenant = 8;
 }
 
 message Reply {

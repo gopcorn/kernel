@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/gopcorn/kernel/conformance/adaptertest"
 	"github.com/gopcorn/kernel/sdk"
@@ -32,10 +33,12 @@ func TestBusContract(t *testing.T) {
 	}
 	adaptertest.Bus(t, func(t *testing.T) (sdk.Bus, func()) {
 		o := NewOutbox(s, slog.New(slog.NewTextHandler(io.Discard, nil)))
-		return o, func() {
-			if err := o.deliverBatch(ctx); err != nil {
-				t.Fatal(err)
-			}
-		}
+		// Run the relay the way the kernel binary does: it delivers new rows and
+		// retries rows whose handler failed, every round.
+		rctx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { o.Run(rctx, 20*time.Millisecond); close(done) }()
+		t.Cleanup(func() { cancel(); <-done })
+		return o, func() {}
 	})
 }
