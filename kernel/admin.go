@@ -3,33 +3,15 @@
 package kernel
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"sort"
-	"strings"
+	"strconv"
 )
 
 // adminOnly wraps a handler so it needs "Authorization: Bearer <token>".
-func (k *Kernel) adminOnly(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		got, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !found || k.adminToken == "" || !tokensEqual(got, k.adminToken) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-			return
-		}
-		next(w, r)
-	}
-}
-
 // tokensEqual compares in constant time. Hashing first makes both sides the
 // same length, because ConstantTimeCompare returns early on different lengths.
-func tokensEqual(a, b string) bool {
-	ha, hb := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-	return subtle.ConstantTimeCompare(ha[:], hb[:]) == 1
-}
-
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -67,11 +49,21 @@ func (k *Kernel) setFeature(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Save first: if it fails, the in-memory flag has not changed either.
+	who, _ := adminFrom(r.Context())
+	if !who.holds("flags:write") && !who.holds("flags:write:"+name) {
+		k.audit(r.Context(), r, AuditEvent{Action: "admin.denied", Feature: name, Outcome: "forbidden", Detail: map[string]string{"need": "flags:write:" + name}})
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+		return
+	}
+	was := k.enabled(name)
+	detail := map[string]string{"from": strconv.FormatBool(was), "to": strconv.FormatBool(*body.Enabled)}
 	if err := k.flags.Save(r.Context(), name, *body.Enabled); err != nil {
 		k.log.Error("could not save flag", "feature", name, "err", err)
+		k.audit(r.Context(), r, AuditEvent{Action: "flag.set", Feature: name, Outcome: "error", Detail: detail})
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save"})
 		return
 	}
 	k.setEnabled(name, *body.Enabled)
+	k.audit(r.Context(), r, AuditEvent{Action: "flag.set", Feature: name, Outcome: "ok", Detail: detail})
 	writeJSON(w, http.StatusOK, featureInfo{Name: name, Enabled: *body.Enabled, Ops: len(k.features[name].ops)})
 }

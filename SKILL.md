@@ -172,9 +172,9 @@ Calling a running kernel: `POST /v1/{feature}/{op}` with optional `Authorization
 
 ## Status codes
 
-401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.
+401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`/`circuit_open`, 429 `rate_limited`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.
 
-Order of checks: feature exists, op exists, feature on, caller allowed, body size, run. Do not assume a different order when writing tests.
+Order of checks: feature exists, op exists, feature on, caller allowed, body size, circuit closed, run (and, over HTTP only, rate limit first: 429). Do not assume a different order when writing tests.
 
 ## Capabilities (use only when needed)
 

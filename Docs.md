@@ -39,7 +39,10 @@ Request and response bodies are **opaque bytes**. The kernel never parses them; 
 | 3 | Feature is switched on | 503 `feature_disabled` |
 | 4 | Caller is allowed | 401 `unauthorized` / 403 `forbidden` |
 | 5 | Body within the size limit | 413 `too_large` |
-| 6 | Handler runs with a timeout and panic recovery | 504 `timeout`, 500 `internal`, or the handler's own status |
+| 6 | The feature's circuit is closed (only when circuit breakers are on) | 503 `circuit_open` |
+| 7 | Handler runs with a timeout and panic recovery | 504 `timeout`, 500 `internal`, or the handler's own status |
+
+Before step 1, over HTTP only, the rate limiter (when on) can answer 429 `rate_limited`.
 
 A handler that returns status `0` is treated as `200`. An operation with no `Access` set (zero value) is refused: it fails closed.
 
@@ -242,6 +245,13 @@ REDIS_URL=redis://localhost:6379 \
 | `KERNEL_FLAGS_FILE` | Keep feature flags in this JSON file so they survive a restart (single kernel process). |
 | `MARIADB_DSN` | Enables MariaDB/MySQL storage instead of Postgres, for example `user:pass@tcp(127.0.0.1:3306)/`. Set only one of `DATABASE_URL` and `MARIADB_DSN`. Same key-value store, per-feature database, migrations and request transactions; no per-feature role and no durable outbox yet. |
 | `REDIS_URL` / `VALKEY_URL` | Cache backend. `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs are accepted; Valkey uses the same adapter. Set only one. |
+| `KERNEL_ADMIN_TOKENS_FILE` | JSON file of scoped admin tokens (see Operations). `KERNEL_ADMIN_TOKEN` still works and has every scope. |
+| `KERNEL_AUDIT_LOG` | Append admin actions (flag changes, denied attempts) to this file as JSON lines. |
+| `KERNEL_RATE_LIMIT` | Limit every operation per caller, `50:100` = 50 requests/second, burst 100. |
+| `KERNEL_RATE_LIMIT_OPS` | Per-operation limits: `echo.say=5:10;wallet.pay=1:2`. |
+| `KERNEL_CIRCUIT_BREAKER` | Circuit breakers are on by default; `off` disables them. `KERNEL_BREAKER_COOLDOWN` (default `30s`) sets how long a circuit stays open. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Send traces to an OTLP/HTTP collector, for example `http://localhost:4318`. `OTEL_SERVICE_NAME` names the service (default `kernel`). |
+| `KERNEL_DRAIN_DELAY` | On shutdown, report not ready for this long before closing (default `5s`). |
 | `RABBITMQ_URL` | Send events through RabbitMQ, for example `amqp://user:pass@host:5672/`. Set only one broker. |
 | `KAFKA_BROKERS` | Send events through Kafka or Redpanda: `host1:9092,host2:9092`. Set only one broker. |
 | `KERNEL_EVENT_GROUP` | Consumer group for broker events (default `kernel`). Kernels in one group share the work; a different group gets its own copy. |
@@ -455,6 +465,32 @@ curl -X POST localhost:8080/v1/echo/say -d 'hi'
 ```
 
 ---
+
+### Operations: limits, breakers, health, metrics, traces, audit
+
+**Rate limiting.** `KERNEL_RATE_LIMIT` (or `kernel.WithRateLimits`) limits requests that arrive over HTTP with a token bucket per caller and per operation. A caller is the signed-in subject, or the remote address when nobody is signed in (behind a proxy that address is the proxy's, so limit by user or run the limiter at the proxy). Over the limit: `429 rate_limited` with `Retry-After`; the handler never runs. Calls between features are not limited.
+
+**Circuit breakers.** Each feature has a circuit. When at least 10 of its last 20 calls ran and half or more failed with status 500 or above, the circuit opens for 30 seconds: calls get `503 circuit_open` immediately (with `Retry-After`) and the feature is left alone. Then one probe is let through; success closes the circuit, failure reopens it. Only the kernel's view of 5xx counts, so a feature returning 4xx never trips it. Circuits are per feature, so one broken feature does not affect another. Tune with `kernel.WithCircuitBreaker`.
+
+**Health.** `GET /healthz` is liveness (the process is serving; checks nothing else). `GET /readyz` is readiness: 503 while starting, while draining, or while a dependency check fails (the stock binary checks Postgres or MariaDB, and the cache). Add your own with `kernel.WithReadinessCheck`.
+
+**Graceful shutdown.** On SIGTERM the stock binary calls `Drain` (so `/readyz` answers 503), waits `KERNEL_DRAIN_DELAY`, then lets running requests finish (up to 15 seconds).
+
+**Metrics.** `GET /metrics` (admin token with the `metrics` scope) is the Prometheus text format: `kernel_requests_total{feature,op,status}`, `kernel_request_duration_seconds` (histogram), `kernel_in_flight`, `kernel_circuit_state{feature}`. `GET /admin/metrics` is the same data as JSON.
+
+**Tracing.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` and every operation call becomes an OpenTelemetry span `feature.op`. A call from one feature to another is a child span, so a single trace follows a whole request, and an incoming `traceparent` header continues the caller's trace. In code: `kernel.WithTracer(otel.New(tracerProvider, nil))` from `adapters/otel`.
+
+**Scoped admin tokens and audit.** Put tokens in a JSON file (`KERNEL_ADMIN_TOKENS_FILE`), each at least 16 characters:
+
+```json
+[
+  {"name": "ops",    "token": "a-long-random-token-1", "scopes": ["read", "metrics", "flags:write"]},
+  {"name": "viewer", "token": "a-long-random-token-2", "scopes": ["read"]},
+  {"name": "echo-owner", "token": "a-long-random-token-3", "scopes": ["flags:write:echo"]}
+]
+```
+
+Scopes: `*` (everything), `read` (list features, catalog), `metrics`, `flags:write` (any feature), `flags:write:<feature>` (one feature). An unknown token is 401; a known token without the scope is 403. Every flag change and every denied admin request is written to the audit log (`KERNEL_AUDIT_LOG`, or the normal log with `audit=true`): who (the token's name, never the token), what, which feature, from and to, request ID and remote address.
 
 ## 9. Admin API
 

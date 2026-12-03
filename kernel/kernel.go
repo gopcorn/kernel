@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gopcorn/kernel/sdk"
@@ -32,12 +33,14 @@ type Kernel struct {
 	enabled  func(feature string) bool // New points this at the flag store; tests may replace it
 	log      *slog.Logger
 
-	flags      FlagStore       // where flags are saved
-	flagMu     sync.RWMutex    // guards flagState
-	flagState  map[string]bool // feature name -> on or off; a feature with no entry is on
-	adminToken string          // the bearer token for /admin; empty means the admin API refuses everyone
-	authn      Authenticate    // NEW: decides who is calling; the default says "anonymous"
-	mux        *http.ServeMux
+	flags       FlagStore       // where flags are saved
+	flagMu      sync.RWMutex    // guards flagState
+	flagState   map[string]bool // feature name -> on or off; a feature with no entry is on
+	adminToken  string          // the bearer token for /admin; empty means the admin API refuses everyone
+	adminTokens []AdminToken    // scoped admin credentials (see WithAdminTokens)
+	auditSink   AuditSink       // nil means "write to the log"
+	authn       Authenticate    // NEW: decides who is calling; the default says "anonymous"
+	mux         *http.ServeMux
 
 	// Until phases 8 and 9, every feature shares these in-memory adapters.
 	storage Storage   // NEW (was: store *memory.Store)
@@ -51,6 +54,14 @@ type Kernel struct {
 	inFlight chan struct{} // NEW: nil means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
+
+	now      func() time.Time // the clock; tests replace it
+	limiter  *limiter         // nil means no rate limiting
+	breakers *breakerSet      // nil means no circuit breakers
+	tracer   Tracer           // never nil: a no-op unless WithTracer
+	checks   []namedCheck     // readiness checks
+	ready    atomic.Bool      // true once Start has finished
+	draining atomic.Bool      // true after Drain
 }
 
 // Option changes one setting of a new Kernel.
@@ -94,6 +105,8 @@ func New(opts ...Option) *Kernel {
 		cache:     memory.NewCache(time.Now),
 		bus:       memory.NewBus(),
 
+		now:       time.Now,
+		tracer:    noopTracer{},
 		flags:     NewMemoryFlags(),
 		flagState: map[string]bool{},
 		authn:     func(*http.Request) sdk.Caller { return sdk.Caller{} }, // NEW
@@ -113,11 +126,14 @@ func (k *Kernel) Handler() http.Handler { return k.mux }
 
 // routes registers every URL the kernel answers.
 func (k *Kernel) routes() {
-	k.mux.HandleFunc("GET /admin/features", k.adminOnly(k.listFeatures))
-	k.mux.HandleFunc("PUT /admin/features/{name}", k.adminOnly(k.setFeature))
-	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly(k.catalog))
-	k.mux.HandleFunc("POST /v1/{feature}/{op}", k.serveOp)             // NEW
-	k.mux.HandleFunc("GET /admin/metrics", k.adminOnly(k.showMetrics)) // NEW
+	k.mux.HandleFunc("GET /admin/features", k.adminOnly("read", k.listFeatures))
+	k.mux.HandleFunc("PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
+	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly("read", k.catalog))
+	k.mux.HandleFunc("GET /healthz", k.healthz)
+	k.mux.HandleFunc("GET /readyz", k.readyz)
+	k.mux.HandleFunc("GET /metrics", k.adminOnly("metrics", k.prometheus))
+	k.mux.HandleFunc("POST /v1/{feature}/{op}", k.serveOp)                        // NEW
+	k.mux.HandleFunc("GET /admin/metrics", k.adminOnly("metrics", k.showMetrics)) // NEW
 }
 
 // Use loads one feature. Tests call it directly; Start loads every registered
@@ -142,6 +158,7 @@ func (k *Kernel) Start() error {
 		return err
 	}
 	k.sealed = true
+	k.ready.Store(true)
 	return nil
 }
 

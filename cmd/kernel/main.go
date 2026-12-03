@@ -69,6 +69,12 @@ func run(args []string) error {
 	if len(os.Getenv("KERNEL_JWT_SECRET")) > 0 && len(os.Getenv("KERNEL_JWT_SECRET")) < 32 {
 		return errors.New("KERNEL_JWT_SECRET must be at least 32 bytes")
 	}
+	opsOpts, closeOps, err := operations(ctx, log, adminToken)
+	if err != nil {
+		return err
+	}
+	defer closeOps()
+	opts = append(opts, opsOpts...)
 	flagsFile := os.Getenv("KERNEL_FLAGS_FILE")
 	if flagsFile != "" {
 		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
@@ -84,7 +90,8 @@ func run(args []string) error {
 		}
 		defer db.Close()
 		store := mariadb.New(db)
-		opts = append(opts, kernel.WithStorage(store))
+		opts = append(opts, kernel.WithStorage(store),
+			kernel.WithReadinessCheck("mariadb", func(ctx context.Context) error { return db.PingContext(ctx) }))
 		if flagsFile == "" {
 			flags := mariadb.NewFlags(store)
 			if err := flags.Setup(ctx); err != nil {
@@ -105,7 +112,8 @@ func run(args []string) error {
 			return err
 		}
 		outbox = postgres.NewOutbox(store, slog.Default())
-		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox))
+		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox),
+			kernel.WithReadinessCheck("postgres", func(ctx context.Context) error { return pool.Ping(ctx) }))
 		if flagsFile == "" { // shared, durable flags are the default with a database
 			flags := postgres.NewFlags(store)
 			if err := flags.Setup(ctx); err != nil {
@@ -128,6 +136,7 @@ func run(args []string) error {
 			return fmt.Errorf("cache: %w", err)
 		}
 		defer rdb.Close()
+		opts = append(opts, kernel.WithReadinessCheck("cache", func(ctx context.Context) error { return rdb.Ping(ctx).Err() }))
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
 	}
 	if err := setupEvents(ctx, log, outbox, &opts); err != nil {
@@ -166,6 +175,20 @@ func run(args []string) error {
 		return err
 	case <-stop.Done():
 	}
+	// Drain: report not ready so the load balancer stops sending new work, wait
+	// for it to notice, then stop accepting and let running requests finish.
+	k.Drain()
+	delay := 5 * time.Second
+	if v := os.Getenv("KERNEL_DRAIN_DELAY"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 {
+			log.Warn("KERNEL_DRAIN_DELAY is not a duration; using 5s", "value", v)
+		} else {
+			delay = d
+		}
+	}
+	log.Info("draining", "delay", delay)
+	time.Sleep(delay)
 	ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
 	defer done()
 	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
