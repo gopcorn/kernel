@@ -242,6 +242,9 @@ REDIS_URL=redis://localhost:6379 \
 | `KERNEL_FLAGS_FILE` | Keep feature flags in this JSON file so they survive a restart (single kernel process). |
 | `MARIADB_DSN` | Enables MariaDB/MySQL storage instead of Postgres, for example `user:pass@tcp(127.0.0.1:3306)/`. Set only one of `DATABASE_URL` and `MARIADB_DSN`. Same key-value store, per-feature database, migrations and request transactions; no per-feature role and no durable outbox yet. |
 | `REDIS_URL` / `VALKEY_URL` | Cache backend. `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs are accepted; Valkey uses the same adapter. Set only one. |
+| `RABBITMQ_URL` | Send events through RabbitMQ, for example `amqp://user:pass@host:5672/`. Set only one broker. |
+| `KAFKA_BROKERS` | Send events through Kafka or Redpanda: `host1:9092,host2:9092`. Set only one broker. |
+| `KERNEL_EVENT_GROUP` | Consumer group for broker events (default `kernel`). Kernels in one group share the work; a different group gets its own copy. |
 | `DATABASE_URL` | Enables Postgres storage and the outbox. Feature flags are then stored in Postgres (`kernel.flags`) unless `KERNEL_FLAGS_FILE` is set. |
 
 ---
@@ -339,6 +342,23 @@ h.Bus().Subscribe("deposit.confirmed", func(ctx context.Context, e sdk.Event) er
 With Postgres, events go through an **outbox** written in the same transaction as your data. Delivery is **at least once**: a handler may run more than once for the same event, so make handlers idempotent (for example, store the event ID and skip repeats). A switched-off feature's events wait in the outbox; they are not dropped. See `DESIGN.md`.
 
 ---
+
+### Message brokers (RabbitMQ, Kafka)
+
+Set `RABBITMQ_URL` or `KAFKA_BROKERS` and the kernel relays events through the broker instead of delivering them inside one process. Your feature code does not change: it still calls `h.Bus().Publish` and `Subscribe`.
+
+```text
+Publish (in a request)  ->  outbox row (same transaction as your data)
+                        ->  relay publishes to the broker and waits for its confirmation
+                        ->  broker  ->  handlers (retry, then dead-letter)
+```
+
+- **No event is lost.** The outbox row is marked sent only after the broker confirms it. If the broker is down, events wait in the outbox and go out when it returns. This is tested by stopping the real RabbitMQ and Redpanda containers mid-publish.
+- **At least once.** A relay that crashes between the confirmation and marking the row sent publishes it again. Make handlers idempotent.
+- **Retries and dead letters.** A handler that fails is retried up to 5 times with growing pauses (200ms, doubling to 10s). After that the event goes to `<topic>.dlq` and the kernel moves on. Other handlers of the same event are not affected. Fix the cause, then `broker.Replay` moves the dead letters back.
+- **A switched-off feature** does not run its handlers; its events are retried, then dead-lettered, so switch it back on and replay.
+- **Without Postgres** (MariaDB or no database), events go straight to the broker with no outbox, so an event can be lost if the process dies between a commit and its publish. The kernel logs a warning.
+- RabbitMQ uses one durable topic exchange (`kernel.events`) and one durable queue per group and topic. Kafka uses one topic per event topic, one partition by default, and commits an offset only after the handler succeeds.
 
 ## 7. Features calling features
 

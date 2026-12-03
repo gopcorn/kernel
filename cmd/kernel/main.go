@@ -73,6 +73,7 @@ func run(args []string) error {
 	if flagsFile != "" {
 		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
 	}
+	var outbox *postgres.Outbox // set when Postgres is the storage
 	if os.Getenv("DATABASE_URL") != "" && os.Getenv("MARIADB_DSN") != "" {
 		return errors.New("set only one of DATABASE_URL (Postgres) and MARIADB_DSN (MariaDB/MySQL)")
 	}
@@ -103,8 +104,7 @@ func run(args []string) error {
 		if err := store.SetupOutbox(ctx); err != nil {
 			return err
 		}
-		outbox := postgres.NewOutbox(store, slog.Default())
-		go outbox.Run(ctx, time.Second) // stops when ctx is cancelled
+		outbox = postgres.NewOutbox(store, slog.Default())
 		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox))
 		if flagsFile == "" { // shared, durable flags are the default with a database
 			flags := postgres.NewFlags(store)
@@ -129,6 +129,9 @@ func run(args []string) error {
 		}
 		defer rdb.Close()
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
+	}
+	if err := setupEvents(ctx, log, outbox, &opts); err != nil {
+		return err
 	}
 	k := kernel.New(opts...)
 	// Features are added here, with k.Use(...), or arrive over the socket.

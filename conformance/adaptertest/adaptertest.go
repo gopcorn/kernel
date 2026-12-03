@@ -223,69 +223,129 @@ func Cache(t *testing.T, newCache func(t *testing.T) (c sdk.Cache, advance func(
 	})
 }
 
-// Bus checks an sdk.Bus. flush waits until everything published so far has
-// been delivered (a no-op for a bus that delivers inside Publish).
+// Bus checks an sdk.Bus. flush is called after publishing; a bus that delivers
+// inside Publish passes a no-op. Delivery may be asynchronous, so the checks
+// wait (up to 20 seconds) for what they expect instead of looking once.
 func Bus(t *testing.T, newBus func(t *testing.T) (b sdk.Bus, flush func())) {
 	ctx := context.Background()
 
 	t.Run("delivers to every subscriber of the topic", func(t *testing.T) {
 		b, flush := newBus(t)
+		topic := uniqueTopic("every")
 		var mu sync.Mutex
 		got := map[string]string{}
 		for _, who := range []string{"one", "two"} {
 			who := who
-			b.Subscribe("t", func(_ context.Context, e sdk.Event) error {
+			b.Subscribe(topic, func(_ context.Context, e sdk.Event) error {
 				mu.Lock()
 				defer mu.Unlock()
 				got[who] = string(e.Payload)
 				return nil
 			})
 		}
-		must(t, b.Publish(ctx, sdk.Event{Topic: "t", Payload: []byte("hi")}))
+		must(t, b.Publish(ctx, sdk.Event{Topic: topic, Payload: []byte("hi")}))
 		flush()
-		mu.Lock()
-		defer mu.Unlock()
-		if got["one"] != "hi" || got["two"] != "hi" {
-			t.Fatalf("got %v", got)
-		}
+		eventually(t, "both subscribers receive the event", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return got["one"] == "hi" && got["two"] == "hi"
+		})
 	})
 	t.Run("other topics are not delivered", func(t *testing.T) {
 		b, flush := newBus(t)
+		a, other := uniqueTopic("a"), uniqueTopic("b")
 		var mu sync.Mutex
-		n := 0
-		b.Subscribe("a", func(context.Context, sdk.Event) error {
+		var seen []string
+		b.Subscribe(a, func(_ context.Context, e sdk.Event) error {
 			mu.Lock()
-			n++
+			seen = append(seen, string(e.Payload))
 			mu.Unlock()
 			return nil
 		})
-		must(t, b.Publish(ctx, sdk.Event{Topic: "b", Payload: []byte("x")}))
+		must(t, b.Publish(ctx, sdk.Event{Topic: other, Payload: []byte("wrong")}))
+		must(t, b.Publish(ctx, sdk.Event{Topic: a, Payload: []byte("right")}))
 		flush()
+		eventually(t, "the event for topic a arrives", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(seen) > 0
+		})
+		time.Sleep(200 * time.Millisecond) // give a wrong delivery time to show up
 		mu.Lock()
 		defer mu.Unlock()
-		if n != 0 {
-			t.Fatalf("a subscriber of topic a received %d events for topic b", n)
+		for _, p := range seen {
+			if p != "right" {
+				t.Fatalf("a subscriber of topic a received %q", p)
+			}
 		}
 	})
 	t.Run("payload bytes are preserved and topic is set", func(t *testing.T) {
 		b, flush := newBus(t)
+		topic := uniqueTopic("p")
 		want := []byte{0, 1, 0xff, '\n'}
 		var mu sync.Mutex
 		var got sdk.Event
-		b.Subscribe("p", func(_ context.Context, e sdk.Event) error {
+		b.Subscribe(topic, func(_ context.Context, e sdk.Event) error {
 			mu.Lock()
 			got = e
 			mu.Unlock()
 			return nil
 		})
-		must(t, b.Publish(ctx, sdk.Event{Topic: "p", Payload: want}))
+		must(t, b.Publish(ctx, sdk.Event{Topic: topic, Payload: want}))
 		flush()
+		eventually(t, "the event arrives", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return got.Topic != ""
+		})
 		mu.Lock()
 		defer mu.Unlock()
-		if got.Topic != "p" || !bytes.Equal(got.Payload, want) {
+		if got.Topic != topic || !bytes.Equal(got.Payload, want) {
 			t.Fatalf("got %+v", got)
 		}
 	})
+	t.Run("a failing handler is retried or reported, never lost", func(t *testing.T) {
+		b, flush := newBus(t)
+		topic := uniqueTopic("retry")
+		var mu sync.Mutex
+		calls := 0
+		b.Subscribe(topic, func(context.Context, sdk.Event) error {
+			mu.Lock()
+			defer mu.Unlock()
+			calls++
+			if calls < 3 {
+				return errors.New("not yet")
+			}
+			return nil
+		})
+		if err := b.Publish(ctx, sdk.Event{Topic: topic, Payload: []byte("x")}); err != nil {
+			// A bus that runs handlers inside Publish may report the failure to
+			// the publisher instead of retrying. That is allowed: it is not lost.
+			return
+		}
+		flush()
+		eventually(t, "the handler is called again after failing", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return calls >= 3
+		})
+	})
+}
+
+func uniqueTopic(prefix string) string {
+	return fmt.Sprintf("contract.%s.%d", prefix, time.Now().UnixNano())
+}
+
+// eventually polls cond until it is true or 20 seconds pass.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for: %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func must(t *testing.T, err error) {

@@ -38,6 +38,16 @@ type Outbox struct {
 
 	mu   sync.RWMutex
 	subs map[string][]sdk.EventHandler
+	sink func(ctx context.Context, topic string, payload []byte) error
+}
+
+// SetSink sends each stored event to a message broker instead of to this
+// process's own subscribers. A row is marked sent only when the sink returns
+// nil, so a broker outage delays events but never loses them. Call it before Run.
+func (o *Outbox) SetSink(sink func(ctx context.Context, topic string, payload []byte) error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.sink = sink
 }
 
 func NewOutbox(s *Storage, log *slog.Logger) *Outbox {
@@ -135,7 +145,11 @@ func (o *Outbox) deliverBatch(ctx context.Context) error {
 func (o *Outbox) deliver(ctx context.Context, r row) error {
 	o.mu.RLock()
 	handlers := append([]sdk.EventHandler(nil), o.subs[r.topic]...)
+	sink := o.sink
 	o.mu.RUnlock()
+	if sink != nil {
+		return sink(ctx, r.topic, r.payload)
+	}
 	for _, h := range handlers {
 		if err := h(ctx, sdk.Event{Topic: r.topic, Payload: r.payload}); err != nil {
 			return err
