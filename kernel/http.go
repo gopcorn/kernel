@@ -3,8 +3,11 @@
 package kernel
 
 import (
+	"bytes"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gopcorn/kernel/sdk"
@@ -31,12 +34,26 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	id := r.Header.Get("X-Request-ID")
-	if id == "" || len(id) > 64 {
-		id = newRequestID()
-	}
+	id := requestIDFor(r)
 	w.Header().Set("X-Request-ID", id)
-	ctx := withRequestID(r.Context(), id)
+	ctx := withRequestID(k.tracer.Extract(r.Context(), r.Header), id)
+
+	caller := k.authn(r)
+	if k.limiter != nil {
+		feature, op := r.PathValue("feature"), r.PathValue("op")
+		ok, wait := k.limiter.allow(feature+"."+op, callerKey(caller, remoteHost(r)))
+		if ok && caller.Tenant != "" {
+			ok, wait = k.limiter.allowTenant(caller.Tenant)
+		}
+		if !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+			res := sdk.Fail(429, "rate_limited", "too many requests; slow down")
+			key, f, o := k.metricKey(sdk.Request{Feature: feature, Op: op})
+			k.metrics.record(key, f, o, res.Status, 0)
+			writeResponse(w, res)
+			return
+		}
+	}
 	// NEW until here
 
 	// Read at most maxBody+1 bytes. The extra byte lets Dispatch see that the
@@ -47,13 +64,17 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 		writeResponse(w, sdk.Fail(400, "bad_request", "could not read the request body"))
 		return
 	}
-	writeResponse(w, k.Dispatch(ctx, sdk.Request{ // was k.Dispatch(r.Context(), ...
+	res := k.Dispatch(ctx, sdk.Request{ // was k.Dispatch(r.Context(), ...
 		Feature: r.PathValue("feature"),
 		Op:      r.PathValue("op"),
 		Key:     r.Header.Get("Idempotency-Key"), // passed through unchanged
 		Body:    body,                            // passed through unread
-		Caller:  k.authn(r),
-	}))
+		Caller:  caller,
+	})
+	if res.Status == http.StatusServiceUnavailable && k.breakers != nil && bytes.Contains(res.Body, []byte(`"circuit_open"`)) {
+		w.Header().Set("Retry-After", strconv.Itoa(int(k.breakers.cfg.Cooldown.Seconds())+1))
+	}
+	writeResponse(w, res)
 }
 
 // writeResponse sends the status and body exactly as the feature gave them.

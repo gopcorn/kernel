@@ -1,6 +1,6 @@
-// kernel/conformance_test.go
+// cmd/kernel/conformance_test.go
 
-package kernel_test
+package main
 
 import (
 	"net/http"

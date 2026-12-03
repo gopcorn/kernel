@@ -3,33 +3,15 @@
 package kernel
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"sort"
-	"strings"
+	"strconv"
 )
 
 // adminOnly wraps a handler so it needs "Authorization: Bearer <token>".
-func (k *Kernel) adminOnly(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		got, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !found || k.adminToken == "" || !tokensEqual(got, k.adminToken) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
-			return
-		}
-		next(w, r)
-	}
-}
-
 // tokensEqual compares in constant time. Hashing first makes both sides the
 // same length, because ConstantTimeCompare returns early on different lengths.
-func tokensEqual(a, b string) bool {
-	ha, hb := sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b))
-	return subtle.ConstantTimeCompare(ha[:], hb[:]) == 1
-}
-
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -37,22 +19,53 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 type featureInfo struct {
-	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
-	Ops     int    `json:"ops"`
+	Name    string          `json:"name"`
+	Enabled bool            `json:"enabled"`
+	Ops     int             `json:"ops"`
+	Version string          `json:"version,omitempty"`
+	Percent *int            `json:"percent,omitempty"` // a rollout: the share of callers who get the feature
+	Tenants map[string]bool `json:"tenants,omitempty"` // per-tenant switches that override the global one
+	Circuit string          `json:"circuit,omitempty"` // "closed", "open" or "half-open", when breakers are on
+}
+
+func (k *Kernel) infoOf(name string) featureInfo {
+	e := k.features[name]
+	fi := featureInfo{Name: name, Enabled: k.enabled(name), Ops: len(e.ops), Version: e.version, Tenants: k.tenantsOf(name)}
+	if p, ok := k.rolloutOf(name); ok {
+		fi.Percent = &p
+	}
+	if k.breakers != nil {
+		fi.Circuit = k.breakers.states()[name].String()
+	}
+	return fi
 }
 
 // GET /admin/features
 func (k *Kernel) listFeatures(w http.ResponseWriter, r *http.Request) {
 	out := make([]featureInfo, 0, len(k.features))
-	for name, e := range k.features {
-		out = append(out, featureInfo{Name: name, Enabled: k.enabled(name), Ops: len(e.ops)})
+	for name := range k.features {
+		out = append(out, k.infoOf(name))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	writeJSON(w, http.StatusOK, out)
 }
 
-// PUT /admin/features/{name}   body: {"enabled": true}
+// canWriteFlag checks the caller may change this feature, and audits a refusal.
+func (k *Kernel) canWriteFlag(w http.ResponseWriter, r *http.Request, feature string) bool {
+	who, _ := adminFrom(r.Context())
+	if who.holds("flags:write") || who.holds("flags:write:"+feature) {
+		return true
+	}
+	k.audit(r.Context(), r, AuditEvent{Action: "admin.denied", Feature: feature, Outcome: "forbidden", Detail: map[string]string{"need": "flags:write:" + feature}})
+	writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+	return false
+}
+
+// PUT /admin/features/{name}   body: {"enabled": true} and/or {"percent": 10}
+//
+// "enabled" switches the feature on or off for everyone (a tenant's own switch
+// still wins). "percent" (0-99) limits an enabled feature to that share of
+// callers, the same callers every time; 100 removes the limit.
 func (k *Kernel) setFeature(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if k.features[name] == nil {
@@ -61,17 +74,87 @@ func (k *Kernel) setFeature(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Enabled *bool `json:"enabled"`
+		Percent *int  `json:"percent"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil || body.Enabled == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `body must be {"enabled": true|false}`})
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil ||
+		(body.Enabled == nil && body.Percent == nil) || (body.Percent != nil && (*body.Percent < 0 || *body.Percent > 100)) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `body must be {"enabled": true|false} and/or {"percent": 0-100}`})
 		return
 	}
-	// Save first: if it fails, the in-memory flag has not changed either.
-	if err := k.flags.Save(r.Context(), name, *body.Enabled); err != nil {
-		k.log.Error("could not save flag", "feature", name, "err", err)
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save"})
+	if !k.canWriteFlag(w, r, name) {
 		return
 	}
-	k.setEnabled(name, *body.Enabled)
-	writeJSON(w, http.StatusOK, featureInfo{Name: name, Enabled: *body.Enabled, Ops: len(k.features[name].ops)})
+	if body.Enabled != nil {
+		was := k.enabled(name)
+		detail := map[string]string{"from": strconv.FormatBool(was), "to": strconv.FormatBool(*body.Enabled)}
+		// Save first: if it fails, the in-memory flag has not changed either.
+		if err := k.flags.Save(r.Context(), name, *body.Enabled); err != nil {
+			k.log.Error("could not save flag", "feature", name, "err", err)
+			k.audit(r.Context(), r, AuditEvent{Action: "flag.set", Feature: name, Outcome: "error", Detail: detail})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save"})
+			return
+		}
+		k.setEnabled(name, *body.Enabled)
+		k.audit(r.Context(), r, AuditEvent{Action: "flag.set", Feature: name, Outcome: "ok", Detail: detail})
+	}
+	if body.Percent != nil {
+		old, _ := k.rolloutOf(name)
+		detail := map[string]string{"from": strconv.Itoa(old), "to": strconv.Itoa(*body.Percent)}
+		if err := k.setRollout(r.Context(), name, *body.Percent); err != nil {
+			status := http.StatusInternalServerError
+			if err == errNoSettings {
+				status = http.StatusNotImplemented
+			}
+			k.audit(r.Context(), r, AuditEvent{Action: "rollout.set", Feature: name, Outcome: "error", Detail: detail})
+			writeJSON(w, status, map[string]string{"error": err.Error()})
+			return
+		}
+		k.audit(r.Context(), r, AuditEvent{Action: "rollout.set", Feature: name, Outcome: "ok", Detail: detail})
+	}
+	writeJSON(w, http.StatusOK, k.infoOf(name))
+}
+
+// PUT /admin/features/{name}/tenants/{tenant}   body: {"enabled": true|false|null}
+//
+// A tenant's own switch overrides the global one in both directions: it can
+// turn a feature off for one customer, or turn a globally-off (beta) feature
+// on for one. null removes the override.
+func (k *Kernel) setTenantFlag(w http.ResponseWriter, r *http.Request) {
+	name, tenant := r.PathValue("name"), r.PathValue("tenant")
+	if k.features[name] == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown feature"})
+		return
+	}
+	if !ValidTenant(tenant) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "tenant must be 1-64 letters, digits, _ . or -"})
+		return
+	}
+	var body map[string]*bool
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `body must be {"enabled": true|false|null}`})
+		return
+	}
+	on, present := body["enabled"]
+	if !present {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `body must be {"enabled": true|false|null}`})
+		return
+	}
+	if !k.canWriteFlag(w, r, name) {
+		return
+	}
+	detail := map[string]string{"tenant": tenant, "to": "inherit"}
+	if on != nil {
+		detail["to"] = strconv.FormatBool(*on)
+	}
+	if err := k.setTenant(r.Context(), name, tenant, on); err != nil {
+		status := http.StatusInternalServerError
+		if err == errNoSettings {
+			status = http.StatusNotImplemented
+		}
+		k.audit(r.Context(), r, AuditEvent{Action: "tenant_flag.set", Feature: name, Outcome: "error", Detail: detail})
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	k.audit(r.Context(), r, AuditEvent{Action: "tenant_flag.set", Feature: name, Outcome: "ok", Detail: detail})
+	writeJSON(w, http.StatusOK, k.infoOf(name))
 }

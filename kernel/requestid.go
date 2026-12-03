@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log/slog"
+	"net/http"
 )
 
 type requestIDKey struct{}
@@ -45,4 +46,14 @@ func (h requestIDHandler) WithAttrs(a []slog.Attr) slog.Handler {
 }
 func (h requestIDHandler) WithGroup(name string) slog.Handler {
 	return requestIDHandler{h.Handler.WithGroup(name)}
+}
+
+// requestIDFor returns the caller's X-Request-ID, or makes one. An over-long
+// value is replaced, so a caller cannot flood the logs with it.
+func requestIDFor(r *http.Request) string {
+	id := r.Header.Get("X-Request-ID")
+	if id == "" || len(id) > 64 {
+		return newRequestID()
+	}
+	return id
 }

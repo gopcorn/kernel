@@ -45,7 +45,8 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	// 1. Run each feature's Init against a remote host, so we learn its operations.
 	hosts := map[string]*host{}
 	for _, f := range features {
-		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}}
+		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{},
+			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}}
 		if err := initFeature(f, h); err != nil {
 			return err
 		}
@@ -71,7 +72,13 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	helloCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for _, h := range hosts {
-		req := &kernelv1.HelloRequest{Feature: h.name, FeaturesSocket: cfg.OwnSocket}
+		req := &kernelv1.HelloRequest{
+			Feature: h.name, FeaturesSocket: cfg.OwnSocket,
+			KeySpaces: h.spaces, Migrations: h.migrations,
+		}
+		for topic := range h.subs {
+			req.Subscriptions = append(req.Subscriptions, topic)
+		}
 		for _, op := range h.ops {
 			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access)})
 		}
@@ -113,9 +120,24 @@ func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kern
 	}
 	res := safely(ctx, op, sdk.Request{
 		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
-		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature()},
+		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature(), Tenant: in.GetCallerTenant()},
 	})
 	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
+}
+
+// Event delivers a bus event to the feature's handlers for that topic. Any
+// handler error is returned, so the kernel's bus can retry.
+func (s *invoker) Event(ctx context.Context, in *kernelv1.EventRequest) (*kernelv1.Empty, error) {
+	h, ok := s.hosts[in.GetFeature()]
+	if !ok {
+		return nil, status.Error(codes.NotFound, "no such feature in this process")
+	}
+	for _, fn := range h.subs[in.GetTopic()] {
+		if err := fn(ctx, sdk.Event{Topic: in.GetTopic(), Payload: in.GetPayload()}); err != nil {
+			return nil, status.Error(codes.Unknown, err.Error())
+		}
+	}
+	return &kernelv1.Empty{}, nil
 }
 
 // safely runs a handler and turns a panic into a 500, as the kernel does.

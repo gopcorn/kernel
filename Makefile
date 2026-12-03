@@ -1,7 +1,7 @@
 MODPATH ?= github.com/gopcorn/kernel
 MODULES := $(shell go list -m -f '{{.Dir}}')
 
-.PHONY: init vet build test isolation
+.PHONY: init vet build test isolation dev-up dev-down dev-env
 
 init:
 	@rm -f go.work go.work.sum
@@ -28,3 +28,26 @@ isolation:
 	  | grep '^$(MODPATH)/' | grep -Ev '^$(MODPATH)/(sdk|kernel)(/|$$)' || true); \
 	[ -z "$$bad" ] || { echo "kernel imports forbidden repo packages:"; echo "$$bad"; exit 1; }
 	@echo "isolation ok"
+
+# A local stack: Postgres and Valkey, plus any compose profiles in PROFILES
+# (kafka rabbitmq nats mariadb mongo). See docker-compose.yml.
+PROFILES ?=
+dev-up:
+	docker compose $(foreach p,$(PROFILES),--profile $(p)) up -d --wait
+	@$(MAKE) --no-print-directory dev-env PROFILES="$(PROFILES)"
+
+dev-down:
+	docker compose --profile kafka --profile rabbitmq --profile nats --profile mariadb --profile mongo down -v
+
+# The environment variables that point the kernel binary at the dev stack.
+dev-env:
+	@echo "export DATABASE_URL='postgres://postgres:dev@127.0.0.1:5432/postgres?sslmode=disable'"
+	@echo "export VALKEY_URL='valkey://127.0.0.1:6379'"
+	@echo "export KERNEL_ADMIN_TOKEN='dev-admin-token-0123456789'"
+	@for p in $(PROFILES); do case $$p in \
+	  kafka)    echo "export KAFKA_BROKERS='127.0.0.1:9092'" ;; \
+	  rabbitmq) echo "export RABBITMQ_URL='amqp://guest:guest@127.0.0.1:5672/'" ;; \
+	  nats)     echo "export NATS_URL='nats://127.0.0.1:4222'" ;; \
+	  mariadb)  echo "# MariaDB instead of Postgres: unset DATABASE_URL, then"; echo "export MARIADB_DSN='root:dev@tcp(127.0.0.1:3306)/'" ;; \
+	  mongo)    echo "# MongoDB instead of Postgres: unset DATABASE_URL, then"; echo "export MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'" ;; \
+	esac; done

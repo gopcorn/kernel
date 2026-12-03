@@ -1,0 +1,221 @@
+// client/remote.go
+
+package client
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+// fromStatus turns a gRPC error back into the error a feature expects.
+func fromStatus(err error) error {
+	if status.Code(err) == codes.NotFound {
+		return sdk.ErrNotFound
+	}
+	if s, ok := status.FromError(err); ok && s.Code() == codes.Unknown {
+		return errors.New(s.Message())
+	}
+	return err
+}
+
+// remoteStore is an sdk.Store that asks the kernel to do the work. Each call
+// is its own transaction on the kernel; group several with InTx.
+type remoteStore struct {
+	feature string
+	kernel  kernelv1.KernelClient
+}
+
+func (s remoteStore) Get(ctx context.Context, key string) ([]byte, error) {
+	r, err := s.kernel.StoreGet(ctx, &kernelv1.StoreKey{Feature: s.feature, Key: key})
+	if err != nil {
+		return nil, fromStatus(err)
+	}
+	return r.GetValue(), nil
+}
+
+func (s remoteStore) Put(ctx context.Context, key string, value []byte) error {
+	_, err := s.kernel.StorePut(ctx, &kernelv1.StorePutRequest{Feature: s.feature, Key: key, Value: value})
+	return fromStatus(err)
+}
+
+func (s remoteStore) Delete(ctx context.Context, key string) error {
+	_, err := s.kernel.StoreDelete(ctx, &kernelv1.StoreKey{Feature: s.feature, Key: key})
+	return fromStatus(err)
+}
+
+// InTx opens one transaction on the kernel and runs fn against it. If fn
+// returns an error, or panics, the transaction is rolled back.
+func (s remoteStore) InTx(ctx context.Context, fn func(sdk.Tx) error) (err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // closing the stream also rolls back on the kernel
+	stream, err := s.kernel.StoreTx(ctx)
+	if err != nil {
+		return fromStatus(err)
+	}
+	if err := stream.Send(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Begin{Begin: s.feature}}); err != nil {
+		return fromStatus(err)
+	}
+	tx := &remoteTx{stream: stream}
+	committed := false
+	defer func() {
+		if p := recover(); p != nil {
+			_ = stream.Send(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Rollback{Rollback: true}})
+			panic(p)
+		}
+		if !committed && err != nil {
+			_ = stream.Send(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Rollback{Rollback: true}})
+		}
+	}()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := stream.Send(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Commit{Commit: true}}); err != nil {
+		return fromStatus(err)
+	}
+	final, err := stream.Recv()
+	if err != nil {
+		return fromStatus(err)
+	}
+	if !final.GetDone() {
+		return fmt.Errorf("unexpected reply while committing")
+	}
+	if final.GetDoneError() != "" {
+		return errors.New(final.GetDoneError())
+	}
+	committed = true
+	_ = stream.CloseSend()
+	return nil
+}
+
+type remoteTx struct {
+	stream kernelv1.Kernel_StoreTxClient
+}
+
+func (t *remoteTx) step(req *kernelv1.TxRequest) (*kernelv1.TxReply, error) {
+	if err := t.stream.Send(req); err != nil {
+		if errors.Is(err, io.EOF) { // the kernel ended the transaction
+			if final, rerr := t.stream.Recv(); rerr == nil && final.GetDoneError() != "" {
+				return nil, errors.New(final.GetDoneError())
+			}
+		}
+		return nil, fromStatus(err)
+	}
+	r, err := t.stream.Recv()
+	if err != nil {
+		return nil, fromStatus(err)
+	}
+	if r.GetDone() {
+		return nil, errors.New(r.GetDoneError())
+	}
+	if r.GetError() != "" {
+		return nil, errors.New(r.GetError())
+	}
+	return r, nil
+}
+
+func (t *remoteTx) Get(_ context.Context, key string) ([]byte, error) {
+	r, err := t.step(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Get{Get: key}})
+	if err != nil {
+		return nil, err
+	}
+	if r.GetNotFound() {
+		return nil, sdk.ErrNotFound
+	}
+	return r.GetValue(), nil
+}
+
+func (t *remoteTx) Put(_ context.Context, key string, value []byte) error {
+	_, err := t.step(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Put{Put: &kernelv1.TxPut{Key: key, Value: value}}})
+	return err
+}
+
+func (t *remoteTx) Delete(_ context.Context, key string) error {
+	_, err := t.step(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Delete{Delete: key}})
+	return err
+}
+
+// remoteKeys is the sdk.KeyHandle for one declared space.
+type remoteKeys struct {
+	feature, space string
+	kernel         kernelv1.KernelClient
+}
+
+func (k remoteKeys) Get(ctx context.Context, key string) ([]byte, bool, error) {
+	r, err := k.kernel.CacheGet(ctx, &kernelv1.CacheKey{Feature: k.feature, Space: k.space, Key: key})
+	if err != nil {
+		return nil, false, fromStatus(err)
+	}
+	return r.GetValue(), r.GetOk(), nil
+}
+
+func (k remoteKeys) Set(ctx context.Context, key string, value []byte) error {
+	_, err := k.kernel.CacheSet(ctx, &kernelv1.CacheSetRequest{Feature: k.feature, Space: k.space, Key: key, Value: value})
+	return fromStatus(err)
+}
+
+func (k remoteKeys) Delete(ctx context.Context, key string) error {
+	_, err := k.kernel.CacheDelete(ctx, &kernelv1.CacheKey{Feature: k.feature, Space: k.space, Key: key})
+	return fromStatus(err)
+}
+
+// remoteCache is the raw sdk.Cache. A feature normally uses Keys/Key instead.
+type remoteCache struct {
+	feature string
+	kernel  kernelv1.KernelClient
+}
+
+func (c remoteCache) Get(ctx context.Context, space, key string) ([]byte, bool, error) {
+	return remoteKeys{c.feature, space, c.kernel}.Get(ctx, key)
+}
+func (c remoteCache) Set(ctx context.Context, space, key string, v []byte) error {
+	return remoteKeys{c.feature, space, c.kernel}.Set(ctx, key, v)
+}
+func (c remoteCache) Delete(ctx context.Context, space, key string) error {
+	return remoteKeys{c.feature, space, c.kernel}.Delete(ctx, key)
+}
+
+// remoteBus publishes through the kernel. Subscribe records the topic and the
+// handler; the topics go to the kernel in Hello and events come back as Event.
+type remoteBus struct {
+	h *host
+}
+
+func (b remoteBus) Publish(ctx context.Context, e sdk.Event) error {
+	_, err := b.h.kernel.Publish(ctx, &kernelv1.PublishRequest{Feature: b.h.name, Topic: e.Topic, Payload: e.Payload})
+	return fromStatus(err)
+}
+
+func (b remoteBus) Subscribe(topic string, fn sdk.EventHandler) {
+	b.h.subs[topic] = append(b.h.subs[topic], fn)
+}
+
+// readMigrations copies a feature's migration files so Hello can carry them.
+func readMigrations(fsys fs.FS) ([]*kernelv1.MigrationFile, error) {
+	var out []*kernelv1.MigrationFile
+	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			return err
+		}
+		out = append(out, &kernelv1.MigrationFile{Name: path, Content: data})
+		return nil
+	})
+	return out, err
+}
+
+func keySpaceInfo(s sdk.KeySpace) *kernelv1.KeySpaceInfo {
+	return &kernelv1.KeySpaceInfo{Name: s.Name, TtlNanos: int64(s.TTL / time.Nanosecond), Persistent: s.Persistent}
+}

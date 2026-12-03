@@ -19,7 +19,7 @@ jobs:
         run: |
           go work init
           go work use -r .
-          for m in sdk kernel proto adapters conformance testfeatures client; do
+          for m in sdk kernel proto adapters conformance client; do
             go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
           done
       - run: make vet
@@ -38,9 +38,75 @@ jobs:
           cache: false
       - name: Test each module against released versions
         run: |
-          # Only sdk has no unreleased dependencies. Add kernel, conformance,
-          # client and adapters once their require lines point at released
-          # versions (testfeatures is not a release package).
-          for m in sdk; do
+          # sdk, kernel, conformance and kernelctl require only released versions. Add
+          # client and adapters once their require lines point at released versions.
+          for m in sdk kernel conformance cmd/kernelctl; do
             (cd $m && go test -race ./...)
           done
+
+  integration:
+    # Runs the adapter contract tests against real servers.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: pw
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+      rabbitmq:
+        image: rabbitmq:3
+        ports: ["5672:5672"]
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_running" --health-interval 5s --health-timeout 10s --health-retries 20
+      kafka:
+        image: apache/kafka:3.8.0
+        ports: ["9092:9092"]
+        options: >-
+          --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092" --health-interval 5s --health-timeout 10s --health-retries 20
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:pw@127.0.0.1:5432/postgres?sslmode=disable
+      TEST_MARIADB_DSN: root:pw@tcp(127.0.0.1:3306)/
+      TEST_CACHE_URL: valkey://127.0.0.1:6379
+      TEST_RABBITMQ_URL: amqp://guest:guest@127.0.0.1:5672/
+      TEST_NATS_URL: nats://127.0.0.1:4222
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
+      TEST_KAFKA_BROKERS: 127.0.0.1:9092
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go.mod
+          cache: false
+      - name: Create a workspace
+        run: |
+          go work init
+          go work use -r .
+          for m in sdk kernel proto adapters conformance client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
+      - name: Start NATS (JetStream) and MongoDB (single-node replica set)
+        run: |
+          docker run -d --name nats -p 4222:4222 nats:2 -js
+          docker run -d --name mongo -p 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 30); do
+            docker exec mongo mongosh --quiet --eval 'try{rs.status().ok}catch(e){rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]}).ok}' 2>/dev/null | tail -1 | grep -q 1 && break
+            sleep 2
+          done
+          sleep 3
+      - name: Adapter tests against real servers
+        # -p 1: the packages share one Postgres outbox table, so they must not run at the same time
+        run: cd adapters && go test -p 1 -tags integration -race -count=1 ./...

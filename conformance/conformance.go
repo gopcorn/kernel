@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gopcorn/kernel/conformance/testfeatures"
 	"github.com/gopcorn/kernel/sdk"
-	"github.com/gopcorn/kernel/testfeatures"
 )
 
 // The suite tells you how to configure the kernel it tests. The values are

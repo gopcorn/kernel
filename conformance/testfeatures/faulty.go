@@ -1,4 +1,4 @@
-// testfeatures/faulty.go
+// conformance/testfeatures/faulty.go
 
 package testfeatures
 

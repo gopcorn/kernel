@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kernel admin</title>
+<link rel="stylesheet" href="/admin/ui/style.css">
+</head>
+<body>
+<header>
+  <h1>Kernel admin</h1>
+  <form id="login" autocomplete="off">
+    <label for="token">Admin token</label>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="paste a token">
+    <button type="submit">Connect</button>
+    <button type="button" id="logout" hidden>Forget token</button>
+  </form>
+</header>
+<main>
+  <p id="status" role="status"></p>
+  <section id="features-section" hidden>
+    <h2>Features</h2>
+    <p class="hint">A tenant's own switch beats the global one. A rollout limits an enabled feature to a share of users (the same users every time).</p>
+    <table id="features">
+      <thead><tr><th>Feature</th><th>State</th><th>Global</th><th>Rollout</th><th>Tenants</th><th>Operations</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+</main>
+<script src="/admin/ui/app.js"></script>
+</body>
+</html>

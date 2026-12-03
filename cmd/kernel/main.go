@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,11 +16,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gopcorn/kernel/adapters/mariadb"
 	"github.com/gopcorn/kernel/adapters/postgres"
 	"github.com/gopcorn/kernel/adapters/redis"
 	"github.com/gopcorn/kernel/kernel"
-	"github.com/gopcorn/kernel/sdk"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v1.2.3".
@@ -62,7 +60,55 @@ func run(args []string) error {
 	opts := []kernel.Option{
 		kernel.WithLogger(log),
 		kernel.WithAdminToken(adminToken),
-		kernel.WithAuthenticate(authenticate(os.Getenv("KERNEL_USER_TOKEN"))),
+		kernel.WithAuthenticate(authConfig{
+			JWTSecret: []byte(os.Getenv("KERNEL_JWT_SECRET")),
+			Issuer:    os.Getenv("KERNEL_JWT_ISSUER"),
+			UserToken: os.Getenv("KERNEL_USER_TOKEN"),
+		}.authenticator()),
+	}
+	if len(os.Getenv("KERNEL_JWT_SECRET")) > 0 && len(os.Getenv("KERNEL_JWT_SECRET")) < 32 {
+		return errors.New("KERNEL_JWT_SECRET must be at least 32 bytes")
+	}
+	opsOpts, closeOps, err := operations(ctx, log, adminToken)
+	if err != nil {
+		return err
+	}
+	defer closeOps()
+	opts = append(opts, opsOpts...)
+	flagsFile := os.Getenv("KERNEL_FLAGS_FILE")
+	if flagsFile != "" {
+		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
+	}
+	var outbox *postgres.Outbox // set when Postgres is the storage
+	chosen := 0
+	for _, name := range []string{"DATABASE_URL", "MARIADB_DSN", "SQLITE_DIR", "MONGODB_URI"} {
+		if os.Getenv(name) != "" {
+			chosen++
+		}
+	}
+	if chosen > 1 {
+		return errors.New("set only one storage: DATABASE_URL (Postgres), MARIADB_DSN (MariaDB/MySQL), SQLITE_DIR (SQLite) or MONGODB_URI (MongoDB)")
+	}
+	if err := setupOtherStorage(ctx, log, flagsFile, &opts); err != nil {
+		return err
+	}
+	if dsn := os.Getenv("MARIADB_DSN"); dsn != "" {
+		db, err := mariadb.Open(ctx, dsn, 10)
+		if err != nil {
+			return fmt.Errorf("mariadb: %w", err)
+		}
+		defer db.Close()
+		store := mariadb.New(db)
+		opts = append(opts, kernel.WithStorage(store),
+			kernel.WithReadinessCheck("mariadb", func(ctx context.Context) error { return db.PingContext(ctx) }))
+		if flagsFile == "" {
+			flags := mariadb.NewFlags(store)
+			if err := flags.Setup(ctx); err != nil {
+				return err
+			}
+			opts = append(opts, kernel.WithFlagStore(flags))
+		}
+		log.Warn("MariaDB has no durable outbox yet: events use the in-memory bus")
 	}
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		pool, err := postgres.Open(ctx, url, 10)
@@ -74,18 +120,36 @@ func run(args []string) error {
 		if err := store.SetupOutbox(ctx); err != nil {
 			return err
 		}
-		outbox := postgres.NewOutbox(store, slog.Default())
-		go outbox.Run(ctx, time.Second) // stops when ctx is cancelled
-		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox))
-	}
-	if url := os.Getenv("REDIS_URL"); url != "" {
-		opt, err := goredis.ParseURL(url)
-		if err != nil {
-			return fmt.Errorf("redis: %w", err)
+		outbox = postgres.NewOutbox(store, slog.Default())
+		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox),
+			kernel.WithReadinessCheck("postgres", func(ctx context.Context) error { return pool.Ping(ctx) }))
+		if flagsFile == "" { // shared, durable flags are the default with a database
+			flags := postgres.NewFlags(store)
+			if err := flags.Setup(ctx); err != nil {
+				return err
+			}
+			opts = append(opts, kernel.WithFlagStore(flags))
 		}
-		rdb := goredis.NewClient(opt)
+	}
+	// Valkey speaks the Redis protocol, so one adapter serves both.
+	cacheURL := os.Getenv("REDIS_URL")
+	if v := os.Getenv("VALKEY_URL"); v != "" {
+		if cacheURL != "" {
+			return errors.New("set only one of REDIS_URL and VALKEY_URL")
+		}
+		cacheURL = v
+	}
+	if cacheURL != "" {
+		rdb, err := redis.Open(cacheURL)
+		if err != nil {
+			return fmt.Errorf("cache: %w", err)
+		}
 		defer rdb.Close()
+		opts = append(opts, kernel.WithReadinessCheck("cache", func(ctx context.Context) error { return rdb.Ping(ctx).Err() }))
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
+	}
+	if err := setupEvents(ctx, log, outbox, &opts); err != nil {
+		return err
 	}
 	k := kernel.New(opts...)
 	// Features are added here, with k.Use(...), or arrive over the socket.
@@ -120,6 +184,20 @@ func run(args []string) error {
 		return err
 	case <-stop.Done():
 	}
+	// Drain: report not ready so the load balancer stops sending new work, wait
+	// for it to notice, then stop accepting and let running requests finish.
+	k.Drain()
+	delay := 5 * time.Second
+	if v := os.Getenv("KERNEL_DRAIN_DELAY"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 {
+			log.Warn("KERNEL_DRAIN_DELAY is not a duration; using 5s", "value", v)
+		} else {
+			delay = d
+		}
+	}
+	log.Info("draining", "delay", delay)
+	time.Sleep(delay)
 	ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
 	defer done()
 	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -127,17 +205,4 @@ func run(args []string) error {
 	}
 	log.Info("stopped")
 	return nil
-}
-
-// authenticate is a deliberately simple placeholder: one shared token means
-// "an end user". Replace it with real sign-in when you build one.
-func authenticate(token string) kernel.Authenticate {
-	return func(r *http.Request) sdk.Caller {
-		got := r.Header.Get("Authorization")
-		want := "Bearer " + token
-		if token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
-			return sdk.Caller{Kind: sdk.EndUser, Subject: "user"}
-		}
-		return sdk.Caller{}
-	}
 }

@@ -29,6 +29,7 @@ type spaceInfo struct {
 
 type featureCatalog struct {
 	Name      string      `json:"name"`
+	Version   string      `json:"version,omitempty"`
 	Enabled   bool        `json:"enabled"`
 	Ops       []opInfo    `json:"ops"`
 	KeySpaces []spaceInfo `json:"key_spaces,omitempty"`
@@ -38,7 +39,7 @@ type featureCatalog struct {
 func (k *Kernel) catalog(w http.ResponseWriter, r *http.Request) {
 	out := make([]featureCatalog, 0, len(k.features))
 	for name, e := range k.features {
-		fc := featureCatalog{Name: name, Enabled: k.enabled(name), Ops: []opInfo{}}
+		fc := featureCatalog{Name: name, Version: e.version, Enabled: k.enabled(name), Ops: []opInfo{}}
 		for _, op := range e.ops {
 			fc.Ops = append(fc.Ops, opInfo{
 				Name:     op.Name,

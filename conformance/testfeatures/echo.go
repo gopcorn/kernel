@@ -1,4 +1,4 @@
-// testfeatures/echo.go
+// conformance/testfeatures/echo.go
 
 // Package testfeatures holds small features that exist only to test a kernel.
 // Each one has a single, easily spotted behaviour.

@@ -24,12 +24,24 @@ func (s *Storage) ensureSchema(ctx context.Context, feature string) error {
 		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS %s.kv (key text PRIMARY KEY, value bytea NOT NULL)`, schema),
 		fmt.Sprintf(`GRANT SELECT, INSERT, UPDATE, DELETE ON %s.kv TO %s`, schema, role),
 	}
+	// Two kernels starting together would both run CREATE SCHEMA IF NOT EXISTS
+	// and one would fail on a duplicate key (IF NOT EXISTS is not race-proof).
+	// The transaction-level advisory lock makes them take turns, and ends with
+	// the transaction.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, migrationLock); err != nil {
+		return err
+	}
 	for _, q := range stmts {
-		if _, err := s.pool.Exec(ctx, q); err != nil {
+		if _, err := tx.Exec(ctx, q); err != nil {
 			return fmt.Errorf("%s: %w", q, err)
 		}
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 // enter makes the open transaction act as the feature: its role, and its

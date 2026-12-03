@@ -21,4 +21,9 @@ type Caller struct {
 	Kind    CallerKind
 	Subject string // the user/ operator ID. empty when anonymous.
 	Feature string // the name of the calling feature. Only set when Kind is FromFeature.
+	// Tenant is the customer organisation the caller belongs to, filled in by
+	// the authentication function. Empty means "no tenant". The kernel uses it
+	// for per-tenant feature switches and quotas; a feature uses it to keep each
+	// tenant's data apart (for example by prefixing storage keys with it).
+	Tenant string
 }

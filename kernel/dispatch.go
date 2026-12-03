@@ -15,8 +15,11 @@ import (
 // in dispatch and records how the call went.
 func (k *Kernel) Dispatch(ctx context.Context, r sdk.Request) sdk.Response {
 	start := time.Now()
+	key, feature, op := k.metricKey(r)
+	ctx, end := k.tracer.Start(ctx, feature, op)
 	res := k.dispatch(ctx, r)
-	k.metrics.record(k.metricKey(r), res.Status, time.Since(start))
+	end(res.Status)
+	k.metrics.record(key, feature, op, res.Status, time.Since(start))
 	return res
 }
 
@@ -36,7 +39,7 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	}
 
 	// 3. The feature is switched on.
-	if !k.enabled(r.Feature) {
+	if !k.enabledFor(r.Feature, r) {
 		return sdk.Fail(503, "feature_disabled", r.Feature)
 	}
 
@@ -54,6 +57,16 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	}
 
 	// 6. Run the handler with a timeout and panic recovery.
+	if k.breakers != nil {
+		allowed, wait := k.breakers.allow(r.Feature)
+		if !allowed {
+			_ = wait // the HTTP layer sets Retry-After from the cooldown
+			return sdk.Fail(503, "circuit_open", "the feature is failing; try again shortly")
+		}
+		// From here the request is a real call and its outcome counts.
+		defer func() { k.breakers.record(r.Feature, res.Status >= 500) }()
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, k.timeout)
 	defer cancel()
 	defer func() {

@@ -17,6 +17,12 @@ type host struct {
 	kernel kernelv1.KernelClient
 	log    *slog.Logger
 	ops    map[string]sdk.Op
+
+	// Collected during Init and sent to the kernel in Hello.
+	spaces     []*kernelv1.KeySpaceInfo
+	declared   map[string]bool
+	migrations []*kernelv1.MigrationFile
+	subs       map[string][]sdk.EventHandler
 }
 
 func (h *host) Handle(op sdk.Op) {
@@ -40,15 +46,40 @@ func (h *host) Call(ctx context.Context, feature, op, key string, body []byte) (
 
 func (h *host) Log() *slog.Logger { return h.log }
 
-// Not available over the socket yet. They panic with a clear message, and
-// initFeature turns a panic in Init into an error that names the feature.
-func unsupported(what string) string {
-	return fmt.Sprintf("%s is not available to a feature in a separate process yet", what)
+func (h *host) Store() sdk.Store { return remoteStore{feature: h.name, kernel: h.kernel} }
+func (h *host) Cache() sdk.Cache { return remoteCache{feature: h.name, kernel: h.kernel} }
+func (h *host) Bus() sdk.Bus     { return remoteBus{h: h} }
+
+// Schema sends the feature's migrations to the kernel in Hello; the kernel
+// applies them when it starts, exactly as for an in-process feature.
+func (h *host) Schema(s sdk.Schema) {
+	if s.Migrations == nil {
+		return
+	}
+	files, err := readMigrations(s.Migrations)
+	if err != nil {
+		panic(fmt.Sprintf("read migrations: %v", err)) // initFeature turns this into an error
+	}
+	h.migrations = files
 }
 
-func (h *host) Store() sdk.Store         { panic(unsupported("Store")) }
-func (h *host) Cache() sdk.Cache         { panic(unsupported("Cache")) }
-func (h *host) Bus() sdk.Bus             { panic(unsupported("Bus")) }
-func (h *host) Schema(sdk.Schema)        { panic(unsupported("Schema")) }
-func (h *host) Keys(...sdk.KeySpace)     { panic(unsupported("Keys")) }
-func (h *host) Key(string) sdk.KeyHandle { panic(unsupported("Key")) }
+// Keys declares key spaces. The kernel validates and registers them in Hello.
+func (h *host) Keys(spaces ...sdk.KeySpace) {
+	for _, s := range spaces {
+		if err := s.Validate(); err != nil {
+			panic(err.Error())
+		}
+		if h.declared[s.Name] {
+			panic(fmt.Sprintf("key space %q declared twice", s.Name))
+		}
+		h.declared[s.Name] = true
+		h.spaces = append(h.spaces, keySpaceInfo(s))
+	}
+}
+
+func (h *host) Key(space string) sdk.KeyHandle {
+	if !h.declared[space] {
+		panic(fmt.Sprintf("key space %q was not declared; call h.Keys first", space))
+	}
+	return remoteKeys{feature: h.name, space: space, kernel: h.kernel}
+}

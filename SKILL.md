@@ -25,11 +25,21 @@ The kernel hosts independent **features**. Each feature is a Go package implemen
 | `github.com/gopcorn/kernel/kernel` | the binary that hosts features |
 | `github.com/gopcorn/kernel/adapters/postgres`, `.../adapters/redis` | real storage and cache |
 | `github.com/gopcorn/kernel/client` | features in a separate process |
-| `github.com/gopcorn/kernel/conformance`, `.../testfeatures` | tests |
+| `github.com/gopcorn/kernel/conformance`, `.../conformance/testfeatures` | tests |
 
 `go get github.com/gopcorn/kernel/<module>@latest`. If a module has no release yet, use a `go.work` for local development. Check tags with `git ls-remote --tags git@github.com:gopcorn/kernel.git`.
 
-## Workflow: create a new project
+## Fastest path: use kernelctl
+
+```sh
+kernelctl new project github.com/<org>/<name>   # runnable project with a hello feature (needs network for go get)
+cd <name> && kernelctl new feature <feature>    # adds features/<feature>, test, and wires it into cmd/server/main.go
+go test -race ./... && KERNEL_ADMIN_TOKEN=<16+ chars> go run ./cmd/server
+```
+
+Prefer this over writing the files by hand. Then edit the feature. To control a running kernel: `kernelctl features [on|off <name> | percent <name> <0-100> | tenant <name> <tenant> on|off|clear]` with `KERNEL_URL` and `KERNEL_ADMIN_TOKEN` set. Use `--kernel-path <checkout>` only when developing the kernel itself. Do not remove the `// kernelctl:imports` and `// kernelctl:features` marker comments from `cmd/server/main.go`.
+
+## Workflow: create a new project (by hand)
 
 Decide the layout first. Default (recommended): **one repository per concern, features separate from the binary.**
 
@@ -111,7 +121,7 @@ Handler conventions:
 - Return `sdk.Err(status, "snake_code", "message")` for refusals the caller should see. Any other error becomes a logged 500 `internal`.
 - A response type may implement `HTTPStatus() int` to return something other than 200.
 - Pass `ctx` to everything that blocks; it is cancelled at the timeout (504).
-- `r.Caller` has `Kind` (`Anonymous`, `EndUser`, `Operator`, `FromFeature`) and `Subject`. `r.Key` is the idempotency key.
+- `r.Caller` has `Kind` (`Anonymous`, `EndUser`, `Operator`, `FromFeature`), `Subject` and `Tenant`. In a multi-tenant feature, prefix every storage key with `r.Caller.Tenant` so tenants never see each other's data. `r.Key` is the idempotency key. Implement `Version() string` on the feature to report a version (`sdk.Versioned`).
 - Pick access by who may call: `Public` anyone, `User` signed-in user or operator, `Admin` operator only, `Internal` only other features via `h.Call`.
 
 ## Binary template
@@ -172,18 +182,18 @@ Calling a running kernel: `POST /v1/{feature}/{op}` with optional `Authorization
 
 ## Status codes
 
-401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.
+401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`/`circuit_open`, 429 `rate_limited`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.
 
-Order of checks: feature exists, op exists, feature on, caller allowed, body size, run. Do not assume a different order when writing tests.
+Order of checks: feature exists, op exists, feature on, caller allowed, body size, circuit closed, run (and, over HTTP only, rate limit first: 429). Do not assume a different order when writing tests.
 
 ## Capabilities (use only when needed)
 
 | Need | How |
 | --- | --- |
 | Keep data | `h.Store().InTx(ctx, func(tx sdk.Tx) error {...})` with `sdk.GetJSON` / `sdk.PutJSON`; missing key is `sdk.ErrNotFound` |
-| Postgres tables | `h.Schema(sdk.Schema{Migrations: fsys})` in `Init`; files `NNNN_name.sql`, forward-only; kernel built with `kernel.WithStorage(postgres.New(pool))` |
-| Cache | declare in `Init`: `h.Keys(sdk.KeySpace{Name: "session", TTL: 15*time.Minute})` (or `Persistent: true`), use `h.Key("session").Get/Set/Delete`; backend `kernel.WithCache(redis.New(rdb))` |
-| Events | `h.Bus().Publish(ctx, sdk.Event{Topic, Payload})`, `h.Bus().Subscribe(topic, handler)` in `Init`; durable via `postgres.NewOutbox` + `kernel.WithBus` |
+| SQL tables | `h.Schema(sdk.Schema{Migrations: fsys})` in `Init`; files `NNNN_name.sql`, forward-only; kernel built with `kernel.WithStorage(postgres.New(pool))` or `mariadb.New(db)` (set `DATABASE_URL` or `MARIADB_DSN` for the stock binary). `SQLITE_DIR` (SQLite, per-feature file, supports migrations) and `MONGODB_URI` (key-value only, rejects migrations) are also available |
+| Cache | declare in `Init`: `h.Keys(sdk.KeySpace{Name: "session", TTL: 15*time.Minute})` (or `Persistent: true`), use `h.Key("session").Get/Set/Delete`; backend `kernel.WithCache(redis.New(rdb))` (Redis or Valkey: `redis.Open("valkey://host:6379")`) |
+| Events | `h.Bus().Publish(ctx, sdk.Event{Topic, Payload})`, `h.Bus().Subscribe(topic, handler)` in `Init`; durable via `postgres.NewOutbox` + `kernel.WithBus`; across processes via a broker (`RABBITMQ_URL`, `KAFKA_BROKERS`, `NATS_URL` or `STREAMS_URL` on the stock binary; see Docs.md, "Message brokers") |
 | Call another feature | `h.Call(ctx, "feature", "op", key, body)` or `sdk.CallJSON[Req, Resp]` (`Internal` ops allowed) |
 | Typed dependency | provider: implement `Provide(h sdk.Host) error` and call `sdk.Provide[api.Iface](h, impl, guard)`; consumer: `sdk.Require[api.Iface](h)` in `Init`. The interface lives in the provider's own `api` module |
 
@@ -200,7 +210,7 @@ client.Run(ctx, client.Config{
 }, hello.Feature{})
 ```
 
-Kernel side: `kernel -socket /run/kernel/kernel.sock -expect <n features>`. Limitation: in that process `Store`, `Cache`, `Bus`, `Schema`, `Keys` and `Key` panic (not supported yet). Only use it for features that need just `Handle`, `Call` and `Log`.
+Kernel side: `kernel -socket /run/kernel/kernel.sock -expect <n features>`. In that process `Store` (including `InTx`), `Keys`/`Key`, `Cache`, `Bus` and `Schema` work through the kernel. Limitations: `h.Store().(sdk.SQL)` is not available (use an in-process feature for own SQL tables), plain Store calls do not join the kernel's per-request transaction, and `Keys`, `Schema` and `Subscribe` must be declared in `Init`.
 
 ## Testing
 

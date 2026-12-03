@@ -1,0 +1,120 @@
+// kernel/adminauth.go
+
+package kernel
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+// AdminToken is one credential for the admin API. Give each person or tool its
+// own token and only the scopes it needs; the audit log names the token.
+//
+// Scopes:
+//
+//	"*"                    everything
+//	"read"                 list features, read the catalog
+//	"metrics"              read /admin/metrics and /metrics
+//	"flags:write"          switch any feature on or off
+//	"flags:write:<name>"   switch only the feature <name>
+type AdminToken struct {
+	Name   string // shown in the audit log; never the token itself
+	Token  string
+	Scopes []string
+}
+
+// holds reports whether the token has exactly this scope, or "*".
+func (a AdminToken) holds(scope string) bool {
+	return slices.Contains(a.Scopes, "*") || slices.Contains(a.Scopes, scope)
+}
+
+// can reports whether the token may reach an endpoint that needs scope. It is
+// looser than holds for "flags:write": a token with only per-feature scopes
+// may reach the endpoint, and the handler then checks the feature with holds.
+func (a AdminToken) can(scope string) bool {
+	if a.holds(scope) {
+		return true
+	}
+	if scope == "flags:write" { // may reach the endpoint if it holds a per-feature scope; the handler checks which
+		for _, s := range a.Scopes {
+			if strings.HasPrefix(s, "flags:write:") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// WithAdminTokens sets several scoped admin credentials. Tokens with an empty
+// value are ignored, so an unset environment variable never opens the API.
+func WithAdminTokens(tokens ...AdminToken) Option {
+	return func(k *Kernel) {
+		for _, t := range tokens {
+			if t.Token != "" {
+				k.adminTokens = append(k.adminTokens, t)
+			}
+		}
+	}
+}
+
+type adminKey struct{}
+
+// adminFrom returns the admin who made this request, set by adminOnly.
+func adminFrom(ctx context.Context) (AdminToken, bool) {
+	a, ok := ctx.Value(adminKey{}).(AdminToken)
+	return a, ok
+}
+
+// allAdminTokens includes the single token from WithAdminToken as a full-access one.
+func (k *Kernel) allAdminTokens() []AdminToken {
+	all := append([]AdminToken(nil), k.adminTokens...)
+	if k.adminToken != "" {
+		all = append(all, AdminToken{Name: "admin", Token: k.adminToken, Scopes: []string{"*"}})
+	}
+	return all
+}
+
+// identify finds the admin a bearer token belongs to. It compares against
+// every token, in constant time, so the time taken does not say which matched.
+func (k *Kernel) identify(r *http.Request) (AdminToken, bool) {
+	got, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !found || got == "" {
+		return AdminToken{}, false
+	}
+	hg := sha256.Sum256([]byte(got))
+	var who AdminToken
+	var ok bool
+	for _, t := range k.allAdminTokens() {
+		ht := sha256.Sum256([]byte(t.Token))
+		if subtle.ConstantTimeCompare(hg[:], ht[:]) == 1 {
+			who, ok = t, true
+		}
+	}
+	return who, ok
+}
+
+// adminOnly requires a valid admin token that holds scope. No token or an
+// unknown one is 401; a known token without the scope is 403. Both are audited.
+func (k *Kernel) adminOnly(scope string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := requestIDFor(r)
+		w.Header().Set("X-Request-ID", id)
+		r = r.WithContext(withRequestID(r.Context(), id))
+		who, ok := k.identify(r)
+		if !ok {
+			k.audit(r.Context(), r, AuditEvent{Action: "admin.denied", Outcome: "unauthenticated", Detail: map[string]string{"path": r.URL.Path, "need": scope}})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		if !who.can(scope) {
+			k.audit(r.Context(), r, AuditEvent{Actor: who.Name, Action: "admin.denied", Outcome: "forbidden", Detail: map[string]string{"path": r.URL.Path, "need": scope}})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), adminKey{}, who)))
+	}
+}

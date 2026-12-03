@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"sync"
 
 	"github.com/gopcorn/kernel/sdk"
 	"github.com/gopcorn/kernel/sdk/memory"
@@ -23,12 +24,26 @@ type Storage interface {
 	Prepare(ctx context.Context, feature string, migrations fs.FS) error
 }
 
-// memoryStorage is the default: one in-memory store shared by every feature,
-// and nothing to prepare.
-type memoryStorage struct{ store *memory.Store }
+// memoryStorage is the default: one in-memory store per feature (so two
+// features can use the same key without meeting), and nothing to prepare.
+type memoryStorage struct {
+	mu     sync.Mutex
+	stores map[string]*memory.Store
+}
 
-func (m memoryStorage) StoreFor(string) sdk.Store                  { return m.store }
-func (memoryStorage) Prepare(context.Context, string, fs.FS) error { return nil }
+func (m *memoryStorage) StoreFor(feature string) sdk.Store {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stores == nil {
+		m.stores = map[string]*memory.Store{}
+	}
+	if m.stores[feature] == nil {
+		m.stores[feature] = memory.NewStore()
+	}
+	return m.stores[feature]
+}
+
+func (*memoryStorage) Prepare(context.Context, string, fs.FS) error { return nil }
 
 // WithStorage replaces the default in-memory storage.
 func WithStorage(s Storage) Option { return func(k *Kernel) { k.storage = s } }

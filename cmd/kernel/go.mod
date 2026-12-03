@@ -4,10 +4,11 @@ go 1.27.1
 
 require (
 	github.com/gopcorn/kernel/adapters v0.0.0
+	github.com/gopcorn/kernel/client v0.0.0
+	github.com/gopcorn/kernel/conformance v0.0.0
 	github.com/gopcorn/kernel/kernel v0.0.0
 	github.com/gopcorn/kernel/proto v0.0.0
 	github.com/gopcorn/kernel/sdk v0.0.0
-	github.com/redis/go-redis/v9 v9.24.1
 	google.golang.org/grpc v1.85.0
 )
 
@@ -25,3 +26,5 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
+
+require github.com/redis/go-redis/v9 v9.24.1 // indirect
