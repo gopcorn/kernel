@@ -252,6 +252,10 @@ REDIS_URL=redis://localhost:6379 \
 | `KERNEL_CIRCUIT_BREAKER` | Circuit breakers are on by default; `off` disables them. `KERNEL_BREAKER_COOLDOWN` (default `30s`) sets how long a circuit stays open. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Send traces to an OTLP/HTTP collector, for example `http://localhost:4318`. `OTEL_SERVICE_NAME` names the service (default `kernel`). |
 | `KERNEL_DRAIN_DELAY` | On shutdown, report not ready for this long before closing (default `5s`). |
+| `SQLITE_DIR` | Use SQLite storage: one file per feature in this directory. Good for tests, laptops and small edge installs. Set only one storage. |
+| `MONGODB_URI` | Use MongoDB storage (key-value; needs a replica set for `InTx`), for example `mongodb://host:27017/?replicaSet=rs0`. Set only one storage. |
+| `NATS_URL` | Send events through NATS JetStream, for example `nats://host:4222` (the server must run with `-js`). Set only one broker. |
+| `STREAMS_URL` | Send events through Redis or Valkey Streams (`redis://` or `valkey://`). Set only one broker. |
 | `RABBITMQ_URL` | Send events through RabbitMQ, for example `amqp://user:pass@host:5672/`. Set only one broker. |
 | `KAFKA_BROKERS` | Send events through Kafka or Redpanda: `host1:9092,host2:9092`. Set only one broker. |
 | `KERNEL_EVENT_GROUP` | Consumer group for broker events (default `kernel`). Kernels in one group share the work; a different group gets its own copy. |
@@ -369,6 +373,26 @@ Publish (in a request)  ->  outbox row (same transaction as your data)
 - **A switched-off feature** does not run its handlers; its events are retried, then dead-lettered, so switch it back on and replay.
 - **Without Postgres** (MariaDB or no database), events go straight to the broker with no outbox, so an event can be lost if the process dies between a commit and its publish. The kernel logs a warning.
 - RabbitMQ uses one durable topic exchange (`kernel.events`) and one durable queue per group and topic. Kafka uses one topic per event topic, one partition by default, and commits an offset only after the handler succeeds.
+
+### Choosing storage and brokers
+
+Every adapter below passes the same contract tests (`conformance/adaptertest`) against a real server, so features behave the same on any of them. Pick by what you operate, not by what your features need.
+
+| Storage | Use it for | Notes |
+| --- | --- | --- |
+| Postgres (`DATABASE_URL`) | Production default | Schema and role per feature, request-wide transactions, durable outbox. |
+| MariaDB/MySQL (`MARIADB_DSN`) | You already run it | Database per feature; no role isolation; DDL is not transactional; no outbox. |
+| SQLite (`SQLITE_DIR`) | Tests, laptops, edge | One file per feature; pure Go, no cgo; one process should own the files; no outbox. |
+| MongoDB (`MONGODB_URI`) | You already run it | Key-value only (no SQL, so migrations are refused); `InTx` needs a replica set; no outbox. |
+
+| Broker | Delivery | Notes |
+| --- | --- | --- |
+| Kafka / Redpanda (`KAFKA_BROKERS`) | Replicated log, acks=all | Best for high volume and replay. |
+| RabbitMQ (`RABBITMQ_URL`) | Persistent queues, publisher confirms | Best for work queues and routing. |
+| NATS JetStream (`NATS_URL`) | Persistent stream, explicit acks | Lightweight; one binary to run. |
+| Redis/Valkey Streams (`STREAMS_URL`) | Consumer groups; durable only as far as the server's AOF | Use when you already run Redis or Valkey and can accept its durability. |
+
+Not built: S3-compatible object storage. It needs a new `Blobs` port in `sdk` (a change to the `Host` interface that every implementation has to follow), so it is its own piece of work rather than another adapter.
 
 ## 7. Features calling features
 

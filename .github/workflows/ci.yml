@@ -82,6 +82,8 @@ jobs:
       TEST_MARIADB_DSN: root:pw@tcp(127.0.0.1:3306)/
       TEST_CACHE_URL: valkey://127.0.0.1:6379
       TEST_RABBITMQ_URL: amqp://guest:guest@127.0.0.1:5672/
+      TEST_NATS_URL: nats://127.0.0.1:4222
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true
       TEST_KAFKA_BROKERS: 127.0.0.1:9092
     steps:
       - uses: actions/checkout@v5
@@ -96,5 +98,14 @@ jobs:
           for m in sdk kernel proto adapters conformance client; do
             go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
           done
+      - name: Start NATS (JetStream) and MongoDB (single-node replica set)
+        run: |
+          docker run -d --name nats -p 4222:4222 nats:2 -js
+          docker run -d --name mongo -p 27017:27017 mongo:7 --replSet rs0 --bind_ip_all
+          for i in $(seq 1 30); do
+            docker exec mongo mongosh --quiet --eval 'try{rs.status().ok}catch(e){rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]}).ok}' 2>/dev/null | tail -1 | grep -q 1 && break
+            sleep 2
+          done
+          sleep 3
       - name: Adapter tests against real servers
         run: cd adapters && go test -tags integration -race -count=1 ./...

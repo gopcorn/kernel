@@ -12,21 +12,32 @@ import (
 
 	"github.com/gopcorn/kernel/adapters/broker"
 	"github.com/gopcorn/kernel/adapters/kafka"
+	"github.com/gopcorn/kernel/adapters/nats"
 	"github.com/gopcorn/kernel/adapters/postgres"
 	"github.com/gopcorn/kernel/adapters/rabbitmq"
+	"github.com/gopcorn/kernel/adapters/redis"
+	"github.com/gopcorn/kernel/adapters/streams"
 	"github.com/gopcorn/kernel/kernel"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // setupEvents decides how events travel and starts the outbox relay.
 //
 //	no broker:  outbox rows are delivered to this process's own subscribers
 //	            (or the in-memory bus when there is no Postgres)
-//	RABBITMQ_URL or KAFKA_BROKERS: outbox rows are relayed to the broker, and
+//	RABBITMQ_URL, KAFKA_BROKERS, NATS_URL or STREAMS_URL: outbox rows are relayed to the broker, and
 //	            subscribers consume from it (retry, then <topic>.dlq)
 func setupEvents(ctx context.Context, log *slog.Logger, outbox *postgres.Outbox, opts *[]kernel.Option) error {
 	amqpURL, kafkaAddrs := os.Getenv("RABBITMQ_URL"), os.Getenv("KAFKA_BROKERS")
-	if amqpURL != "" && kafkaAddrs != "" {
-		return fmt.Errorf("set only one of RABBITMQ_URL and KAFKA_BROKERS")
+	natsURL, streamsURL := os.Getenv("NATS_URL"), os.Getenv("STREAMS_URL")
+	chosen := 0
+	for _, v := range []string{amqpURL, kafkaAddrs, natsURL, streamsURL} {
+		if v != "" {
+			chosen++
+		}
+	}
+	if chosen > 1 {
+		return fmt.Errorf("set only one broker: RABBITMQ_URL, KAFKA_BROKERS, NATS_URL or STREAMS_URL")
 	}
 	var b broker.Broker
 	var err error
@@ -35,6 +46,13 @@ func setupEvents(ctx context.Context, log *slog.Logger, outbox *postgres.Outbox,
 		b, err = rabbitmq.Open(amqpURL, log)
 	case kafkaAddrs != "":
 		b, err = kafka.Open(ctx, strings.Split(kafkaAddrs, ","), log)
+	case natsURL != "":
+		b, err = nats.Open(ctx, natsURL, log)
+	case streamsURL != "":
+		var rdb *goredis.Client
+		if rdb, err = redis.Open(streamsURL); err == nil {
+			b = streams.New(rdb, log)
+		}
 	}
 	if err != nil {
 		return fmt.Errorf("broker: %w", err)

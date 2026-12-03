@@ -80,8 +80,17 @@ func run(args []string) error {
 		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
 	}
 	var outbox *postgres.Outbox // set when Postgres is the storage
-	if os.Getenv("DATABASE_URL") != "" && os.Getenv("MARIADB_DSN") != "" {
-		return errors.New("set only one of DATABASE_URL (Postgres) and MARIADB_DSN (MariaDB/MySQL)")
+	chosen := 0
+	for _, name := range []string{"DATABASE_URL", "MARIADB_DSN", "SQLITE_DIR", "MONGODB_URI"} {
+		if os.Getenv(name) != "" {
+			chosen++
+		}
+	}
+	if chosen > 1 {
+		return errors.New("set only one storage: DATABASE_URL (Postgres), MARIADB_DSN (MariaDB/MySQL), SQLITE_DIR (SQLite) or MONGODB_URI (MongoDB)")
+	}
+	if err := setupOtherStorage(ctx, log, flagsFile, &opts); err != nil {
+		return err
 	}
 	if dsn := os.Getenv("MARIADB_DSN"); dsn != "" {
 		db, err := mariadb.Open(ctx, dsn, 10)

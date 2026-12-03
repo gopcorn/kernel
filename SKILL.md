@@ -181,9 +181,9 @@ Order of checks: feature exists, op exists, feature on, caller allowed, body siz
 | Need | How |
 | --- | --- |
 | Keep data | `h.Store().InTx(ctx, func(tx sdk.Tx) error {...})` with `sdk.GetJSON` / `sdk.PutJSON`; missing key is `sdk.ErrNotFound` |
-| SQL tables | `h.Schema(sdk.Schema{Migrations: fsys})` in `Init`; files `NNNN_name.sql`, forward-only; kernel built with `kernel.WithStorage(postgres.New(pool))` or `mariadb.New(db)` (set `DATABASE_URL` or `MARIADB_DSN` for the stock binary) |
+| SQL tables | `h.Schema(sdk.Schema{Migrations: fsys})` in `Init`; files `NNNN_name.sql`, forward-only; kernel built with `kernel.WithStorage(postgres.New(pool))` or `mariadb.New(db)` (set `DATABASE_URL` or `MARIADB_DSN` for the stock binary). `SQLITE_DIR` (SQLite, per-feature file, supports migrations) and `MONGODB_URI` (key-value only, rejects migrations) are also available |
 | Cache | declare in `Init`: `h.Keys(sdk.KeySpace{Name: "session", TTL: 15*time.Minute})` (or `Persistent: true`), use `h.Key("session").Get/Set/Delete`; backend `kernel.WithCache(redis.New(rdb))` (Redis or Valkey: `redis.Open("valkey://host:6379")`) |
-| Events | `h.Bus().Publish(ctx, sdk.Event{Topic, Payload})`, `h.Bus().Subscribe(topic, handler)` in `Init`; durable via `postgres.NewOutbox` + `kernel.WithBus`; across processes via a broker (`RABBITMQ_URL` or `KAFKA_BROKERS` on the stock binary; see Docs.md, "Message brokers") |
+| Events | `h.Bus().Publish(ctx, sdk.Event{Topic, Payload})`, `h.Bus().Subscribe(topic, handler)` in `Init`; durable via `postgres.NewOutbox` + `kernel.WithBus`; across processes via a broker (`RABBITMQ_URL`, `KAFKA_BROKERS`, `NATS_URL` or `STREAMS_URL` on the stock binary; see Docs.md, "Message brokers") |
 | Call another feature | `h.Call(ctx, "feature", "op", key, body)` or `sdk.CallJSON[Req, Resp]` (`Internal` ops allowed) |
 | Typed dependency | provider: implement `Provide(h sdk.Host) error` and call `sdk.Provide[api.Iface](h, impl, guard)`; consumer: `sdk.Require[api.Iface](h)` in `Init`. The interface lives in the provider's own `api` module |
 
