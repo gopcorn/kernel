@@ -181,8 +181,8 @@ Order of checks: feature exists, op exists, feature on, caller allowed, body siz
 | Need | How |
 | --- | --- |
 | Keep data | `h.Store().InTx(ctx, func(tx sdk.Tx) error {...})` with `sdk.GetJSON` / `sdk.PutJSON`; missing key is `sdk.ErrNotFound` |
-| Postgres tables | `h.Schema(sdk.Schema{Migrations: fsys})` in `Init`; files `NNNN_name.sql`, forward-only; kernel built with `kernel.WithStorage(postgres.New(pool))` |
-| Cache | declare in `Init`: `h.Keys(sdk.KeySpace{Name: "session", TTL: 15*time.Minute})` (or `Persistent: true`), use `h.Key("session").Get/Set/Delete`; backend `kernel.WithCache(redis.New(rdb))` |
+| SQL tables | `h.Schema(sdk.Schema{Migrations: fsys})` in `Init`; files `NNNN_name.sql`, forward-only; kernel built with `kernel.WithStorage(postgres.New(pool))` or `mariadb.New(db)` (set `DATABASE_URL` or `MARIADB_DSN` for the stock binary) |
+| Cache | declare in `Init`: `h.Keys(sdk.KeySpace{Name: "session", TTL: 15*time.Minute})` (or `Persistent: true`), use `h.Key("session").Get/Set/Delete`; backend `kernel.WithCache(redis.New(rdb))` (Redis or Valkey: `redis.Open("valkey://host:6379")`) |
 | Events | `h.Bus().Publish(ctx, sdk.Event{Topic, Payload})`, `h.Bus().Subscribe(topic, handler)` in `Init`; durable via `postgres.NewOutbox` + `kernel.WithBus` |
 | Call another feature | `h.Call(ctx, "feature", "op", key, body)` or `sdk.CallJSON[Req, Resp]` (`Internal` ops allowed) |
 | Typed dependency | provider: implement `Provide(h sdk.Host) error` and call `sdk.Provide[api.Iface](h, impl, guard)`; consumer: `sdk.Require[api.Iface](h)` in `Init`. The interface lives in the provider's own `api` module |
@@ -200,7 +200,7 @@ client.Run(ctx, client.Config{
 }, hello.Feature{})
 ```
 
-Kernel side: `kernel -socket /run/kernel/kernel.sock -expect <n features>`. Limitation: in that process `Store`, `Cache`, `Bus`, `Schema`, `Keys` and `Key` panic (not supported yet). Only use it for features that need just `Handle`, `Call` and `Log`.
+Kernel side: `kernel -socket /run/kernel/kernel.sock -expect <n features>`. In that process `Store` (including `InTx`), `Keys`/`Key`, `Cache`, `Bus` and `Schema` work through the kernel. Limitations: `h.Store().(sdk.SQL)` is not available (use an in-process feature for own SQL tables), plain Store calls do not join the kernel's per-request transaction, and `Keys`, `Schema` and `Subscribe` must be declared in `Init`.
 
 ## Testing
 

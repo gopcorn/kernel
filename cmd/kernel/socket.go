@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"sync"
 	"sync/atomic"
+	"testing/fstest"
 	"time"
 
 	"google.golang.org/grpc"
@@ -28,6 +30,9 @@ type socketServer struct {
 	k       *kernel.Kernel
 	hellos  chan remoteFeature
 	started atomic.Bool // true once Start has run; later hellos are refused
+
+	mu    sync.RWMutex
+	hosts map[string]sdk.Host // feature name -> the kernel's host for it, set in Init
 }
 
 // Hello records a feature that wants to join. Start has not run yet, so main
@@ -42,7 +47,10 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	select {
-	case s.hellos <- remoteFeature{name: in.GetFeature(), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn)}:
+	case s.hellos <- remoteFeature{
+		name: in.GetFeature(), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
+		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
+	}:
 		return &kernelv1.HelloReply{}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
@@ -65,11 +73,38 @@ type remoteFeature struct {
 	name     string
 	ops      []*kernelv1.OpInfo
 	features kernelv1.FeaturesClient
+
+	spaces     []*kernelv1.KeySpaceInfo
+	migrations []*kernelv1.MigrationFile
+	topics     []string
+	owner      *socketServer
 }
 
 func (f remoteFeature) Name() string { return f.name }
 
 func (f remoteFeature) Init(h sdk.Host) error {
+	// Declare what the other process asked for, on the kernel's own scoped
+	// host, so a remote feature gets exactly the limits an in-process one gets.
+	if f.owner != nil {
+		f.owner.setHost(f.name, h)
+	}
+	for _, ks := range f.spaces {
+		h.Keys(sdk.KeySpace{Name: ks.GetName(), TTL: time.Duration(ks.GetTtlNanos()), Persistent: ks.GetPersistent()})
+	}
+	if len(f.migrations) > 0 {
+		files := fstest.MapFS{}
+		for _, m := range f.migrations {
+			files[m.GetName()] = &fstest.MapFile{Data: m.GetContent()}
+		}
+		h.Schema(sdk.Schema{Migrations: files})
+	}
+	for _, topic := range f.topics {
+		topic := topic
+		h.Bus().Subscribe(topic, func(ctx context.Context, e sdk.Event) error {
+			_, err := f.features.Event(ctx, &kernelv1.EventRequest{Feature: f.name, Topic: e.Topic, Payload: e.Payload})
+			return err
+		})
+	}
 	for _, o := range f.ops {
 		h.Handle(sdk.Op{
 			Name:   o.GetName(),

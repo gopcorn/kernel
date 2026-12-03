@@ -90,7 +90,7 @@ func New(opts ...Option) *Kernel {
 		timeout:   10 * time.Second,
 		maxBody:   1 << 20,
 		log:       slog.Default(),
-		storage:   memoryStorage{memory.NewStore()}, // NEW (was: store: memory.NewStore())
+		storage:   &memoryStorage{},
 		cache:     memory.NewCache(time.Now),
 		bus:       memory.NewBus(),
 

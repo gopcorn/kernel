@@ -43,3 +43,46 @@ jobs:
           for m in sdk kernel conformance; do
             (cd $m && go test -race ./...)
           done
+
+  integration:
+    # Runs the adapter contract tests against real servers.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      mariadb:
+        image: mariadb:11
+        env:
+          MARIADB_ROOT_PASSWORD: pw
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:pw@127.0.0.1:5432/postgres?sslmode=disable
+      TEST_MARIADB_DSN: root:pw@tcp(127.0.0.1:3306)/
+      TEST_CACHE_URL: valkey://127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go.mod
+          cache: false
+      - name: Create a workspace
+        run: |
+          go work init
+          go work use -r .
+          for m in sdk kernel proto adapters conformance client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
+      - name: Adapter tests against real servers
+        run: cd adapters && go test -tags integration -race -count=1 ./...

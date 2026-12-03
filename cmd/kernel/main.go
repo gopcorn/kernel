@@ -16,10 +16,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gopcorn/kernel/adapters/mariadb"
 	"github.com/gopcorn/kernel/adapters/postgres"
 	"github.com/gopcorn/kernel/adapters/redis"
 	"github.com/gopcorn/kernel/kernel"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v1.2.3".
@@ -73,6 +73,26 @@ func run(args []string) error {
 	if flagsFile != "" {
 		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
 	}
+	if os.Getenv("DATABASE_URL") != "" && os.Getenv("MARIADB_DSN") != "" {
+		return errors.New("set only one of DATABASE_URL (Postgres) and MARIADB_DSN (MariaDB/MySQL)")
+	}
+	if dsn := os.Getenv("MARIADB_DSN"); dsn != "" {
+		db, err := mariadb.Open(ctx, dsn, 10)
+		if err != nil {
+			return fmt.Errorf("mariadb: %w", err)
+		}
+		defer db.Close()
+		store := mariadb.New(db)
+		opts = append(opts, kernel.WithStorage(store))
+		if flagsFile == "" {
+			flags := mariadb.NewFlags(store)
+			if err := flags.Setup(ctx); err != nil {
+				return err
+			}
+			opts = append(opts, kernel.WithFlagStore(flags))
+		}
+		log.Warn("MariaDB has no durable outbox yet: events use the in-memory bus")
+	}
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		pool, err := postgres.Open(ctx, url, 10)
 		if err != nil {
@@ -94,12 +114,19 @@ func run(args []string) error {
 			opts = append(opts, kernel.WithFlagStore(flags))
 		}
 	}
-	if url := os.Getenv("REDIS_URL"); url != "" {
-		opt, err := goredis.ParseURL(url)
-		if err != nil {
-			return fmt.Errorf("redis: %w", err)
+	// Valkey speaks the Redis protocol, so one adapter serves both.
+	cacheURL := os.Getenv("REDIS_URL")
+	if v := os.Getenv("VALKEY_URL"); v != "" {
+		if cacheURL != "" {
+			return errors.New("set only one of REDIS_URL and VALKEY_URL")
 		}
-		rdb := goredis.NewClient(opt)
+		cacheURL = v
+	}
+	if cacheURL != "" {
+		rdb, err := redis.Open(cacheURL)
+		if err != nil {
+			return fmt.Errorf("cache: %w", err)
+		}
 		defer rdb.Close()
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
 	}

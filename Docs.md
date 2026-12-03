@@ -240,8 +240,9 @@ REDIS_URL=redis://localhost:6379 \
 | `KERNEL_JWT_ISSUER` | If set, the token's `iss` must match. |
 | `KERNEL_USER_TOKEN` | Older shortcut: one shared token means "an end user". Prefer JWT. |
 | `KERNEL_FLAGS_FILE` | Keep feature flags in this JSON file so they survive a restart (single kernel process). |
+| `MARIADB_DSN` | Enables MariaDB/MySQL storage instead of Postgres, for example `user:pass@tcp(127.0.0.1:3306)/`. Set only one of `DATABASE_URL` and `MARIADB_DSN`. Same key-value store, per-feature database, migrations and request transactions; no per-feature role and no durable outbox yet. |
+| `REDIS_URL` / `VALKEY_URL` | Cache backend. `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs are accepted; Valkey uses the same adapter. Set only one. |
 | `DATABASE_URL` | Enables Postgres storage and the outbox. Feature flags are then stored in Postgres (`kernel.flags`) unless `KERNEL_FLAGS_FILE` is set. |
-| `REDIS_URL` | Enables Redis cache. |
 
 ---
 
@@ -417,7 +418,13 @@ Kernel process:
 ./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 1 -wait 30s
 ```
 
-The kernel waits until `-expect` features have said hello, then starts. A feature in the separate process can use `Handle`, `Call` and `Log`. **`Store`, `Cache`, `Bus`, `Schema`, `Keys` and `Key` are not supported there yet** and panic with a message that says so. Features that need storage should run in-process for now.
+The kernel waits until `-expect` features have said hello, then starts. A feature in the separate process can use everything an in-process one can, with these differences:
+
+- `Store`, `Keys`/`Key`, `Cache`, `Bus` and `Schema` go through the kernel, which runs them on the feature's own scope (its own schema or database, its own key prefix). The data stays in the kernel's database; the feature process holds no database credentials.
+- `Store.InTx` is one transaction on the kernel for the length of the call. Plain `Get`/`Put`/`Delete` calls are separate transactions, and none of them join the kernel's per-request transaction.
+- `h.Store().(sdk.SQL)` is **not** available (rows do not cross the socket). A feature that needs its own SQL tables should run in-process.
+- `Subscribe` handlers run in the feature process; the kernel delivers events to them over the socket. A handler error asks the bus to retry.
+- Declare `Keys`, `Schema` and `Subscribe` in `Init`: they are sent to the kernel when the feature says hello, before the kernel starts.
 
 Try it with the example feature:
 

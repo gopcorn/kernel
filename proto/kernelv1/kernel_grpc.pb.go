@@ -21,8 +21,16 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Kernel_Hello_FullMethodName = "/kernel.v1.Kernel/Hello"
-	Kernel_Call_FullMethodName  = "/kernel.v1.Kernel/Call"
+	Kernel_Hello_FullMethodName       = "/kernel.v1.Kernel/Hello"
+	Kernel_Call_FullMethodName        = "/kernel.v1.Kernel/Call"
+	Kernel_StoreGet_FullMethodName    = "/kernel.v1.Kernel/StoreGet"
+	Kernel_StorePut_FullMethodName    = "/kernel.v1.Kernel/StorePut"
+	Kernel_StoreDelete_FullMethodName = "/kernel.v1.Kernel/StoreDelete"
+	Kernel_StoreTx_FullMethodName     = "/kernel.v1.Kernel/StoreTx"
+	Kernel_CacheGet_FullMethodName    = "/kernel.v1.Kernel/CacheGet"
+	Kernel_CacheSet_FullMethodName    = "/kernel.v1.Kernel/CacheSet"
+	Kernel_CacheDelete_FullMethodName = "/kernel.v1.Kernel/CacheDelete"
+	Kernel_Publish_FullMethodName     = "/kernel.v1.Kernel/Publish"
 )
 
 // KernelClient is the client API for Kernel service.
@@ -33,6 +41,18 @@ const (
 type KernelClient interface {
 	Hello(ctx context.Context, in *HelloRequest, opts ...grpc.CallOption) (*HelloReply, error)
 	Call(ctx context.Context, in *CallRequest, opts ...grpc.CallOption) (*Reply, error)
+	// Storage, cache and events for a feature that lives in another process.
+	// The kernel runs each one on the named feature's own scope.
+	StoreGet(ctx context.Context, in *StoreKey, opts ...grpc.CallOption) (*StoreValue, error)
+	StorePut(ctx context.Context, in *StorePutRequest, opts ...grpc.CallOption) (*Empty, error)
+	StoreDelete(ctx context.Context, in *StoreKey, opts ...grpc.CallOption) (*Empty, error)
+	// StoreTx is one transaction: Begin, then any number of Get/Put/Delete, then
+	// Commit or Rollback. Closing the stream without Commit rolls back.
+	StoreTx(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TxRequest, TxReply], error)
+	CacheGet(ctx context.Context, in *CacheKey, opts ...grpc.CallOption) (*CacheValue, error)
+	CacheSet(ctx context.Context, in *CacheSetRequest, opts ...grpc.CallOption) (*Empty, error)
+	CacheDelete(ctx context.Context, in *CacheKey, opts ...grpc.CallOption) (*Empty, error)
+	Publish(ctx context.Context, in *PublishRequest, opts ...grpc.CallOption) (*Empty, error)
 }
 
 type kernelClient struct {
@@ -63,6 +83,89 @@ func (c *kernelClient) Call(ctx context.Context, in *CallRequest, opts ...grpc.C
 	return out, nil
 }
 
+func (c *kernelClient) StoreGet(ctx context.Context, in *StoreKey, opts ...grpc.CallOption) (*StoreValue, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StoreValue)
+	err := c.cc.Invoke(ctx, Kernel_StoreGet_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) StorePut(ctx context.Context, in *StorePutRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Kernel_StorePut_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) StoreDelete(ctx context.Context, in *StoreKey, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Kernel_StoreDelete_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) StoreTx(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TxRequest, TxReply], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Kernel_ServiceDesc.Streams[0], Kernel_StoreTx_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[TxRequest, TxReply]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Kernel_StoreTxClient = grpc.BidiStreamingClient[TxRequest, TxReply]
+
+func (c *kernelClient) CacheGet(ctx context.Context, in *CacheKey, opts ...grpc.CallOption) (*CacheValue, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CacheValue)
+	err := c.cc.Invoke(ctx, Kernel_CacheGet_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) CacheSet(ctx context.Context, in *CacheSetRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Kernel_CacheSet_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) CacheDelete(ctx context.Context, in *CacheKey, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Kernel_CacheDelete_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) Publish(ctx context.Context, in *PublishRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Kernel_Publish_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // KernelServer is the server API for Kernel service.
 // All implementations must embed UnimplementedKernelServer
 // for forward compatibility.
@@ -71,6 +174,18 @@ func (c *kernelClient) Call(ctx context.Context, in *CallRequest, opts ...grpc.C
 type KernelServer interface {
 	Hello(context.Context, *HelloRequest) (*HelloReply, error)
 	Call(context.Context, *CallRequest) (*Reply, error)
+	// Storage, cache and events for a feature that lives in another process.
+	// The kernel runs each one on the named feature's own scope.
+	StoreGet(context.Context, *StoreKey) (*StoreValue, error)
+	StorePut(context.Context, *StorePutRequest) (*Empty, error)
+	StoreDelete(context.Context, *StoreKey) (*Empty, error)
+	// StoreTx is one transaction: Begin, then any number of Get/Put/Delete, then
+	// Commit or Rollback. Closing the stream without Commit rolls back.
+	StoreTx(grpc.BidiStreamingServer[TxRequest, TxReply]) error
+	CacheGet(context.Context, *CacheKey) (*CacheValue, error)
+	CacheSet(context.Context, *CacheSetRequest) (*Empty, error)
+	CacheDelete(context.Context, *CacheKey) (*Empty, error)
+	Publish(context.Context, *PublishRequest) (*Empty, error)
 	mustEmbedUnimplementedKernelServer()
 }
 
@@ -86,6 +201,30 @@ func (UnimplementedKernelServer) Hello(context.Context, *HelloRequest) (*HelloRe
 }
 func (UnimplementedKernelServer) Call(context.Context, *CallRequest) (*Reply, error) {
 	return nil, status.Error(codes.Unimplemented, "method Call not implemented")
+}
+func (UnimplementedKernelServer) StoreGet(context.Context, *StoreKey) (*StoreValue, error) {
+	return nil, status.Error(codes.Unimplemented, "method StoreGet not implemented")
+}
+func (UnimplementedKernelServer) StorePut(context.Context, *StorePutRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method StorePut not implemented")
+}
+func (UnimplementedKernelServer) StoreDelete(context.Context, *StoreKey) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method StoreDelete not implemented")
+}
+func (UnimplementedKernelServer) StoreTx(grpc.BidiStreamingServer[TxRequest, TxReply]) error {
+	return status.Error(codes.Unimplemented, "method StoreTx not implemented")
+}
+func (UnimplementedKernelServer) CacheGet(context.Context, *CacheKey) (*CacheValue, error) {
+	return nil, status.Error(codes.Unimplemented, "method CacheGet not implemented")
+}
+func (UnimplementedKernelServer) CacheSet(context.Context, *CacheSetRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method CacheSet not implemented")
+}
+func (UnimplementedKernelServer) CacheDelete(context.Context, *CacheKey) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method CacheDelete not implemented")
+}
+func (UnimplementedKernelServer) Publish(context.Context, *PublishRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method Publish not implemented")
 }
 func (UnimplementedKernelServer) mustEmbedUnimplementedKernelServer() {}
 func (UnimplementedKernelServer) testEmbeddedByValue()                {}
@@ -144,6 +283,139 @@ func _Kernel_Call_Handler(srv interface{}, ctx context.Context, dec func(interfa
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Kernel_StoreGet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StoreKey)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).StoreGet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_StoreGet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).StoreGet(ctx, req.(*StoreKey))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_StorePut_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StorePutRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).StorePut(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_StorePut_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).StorePut(ctx, req.(*StorePutRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_StoreDelete_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StoreKey)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).StoreDelete(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_StoreDelete_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).StoreDelete(ctx, req.(*StoreKey))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_StoreTx_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(KernelServer).StoreTx(&grpc.GenericServerStream[TxRequest, TxReply]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Kernel_StoreTxServer = grpc.BidiStreamingServer[TxRequest, TxReply]
+
+func _Kernel_CacheGet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CacheKey)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).CacheGet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_CacheGet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).CacheGet(ctx, req.(*CacheKey))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_CacheSet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CacheSetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).CacheSet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_CacheSet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).CacheSet(ctx, req.(*CacheSetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_CacheDelete_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CacheKey)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).CacheDelete(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_CacheDelete_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).CacheDelete(ctx, req.(*CacheKey))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_Publish_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PublishRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).Publish(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_Publish_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).Publish(ctx, req.(*PublishRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Kernel_ServiceDesc is the grpc.ServiceDesc for Kernel service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -159,13 +431,49 @@ var Kernel_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "Call",
 			Handler:    _Kernel_Call_Handler,
 		},
+		{
+			MethodName: "StoreGet",
+			Handler:    _Kernel_StoreGet_Handler,
+		},
+		{
+			MethodName: "StorePut",
+			Handler:    _Kernel_StorePut_Handler,
+		},
+		{
+			MethodName: "StoreDelete",
+			Handler:    _Kernel_StoreDelete_Handler,
+		},
+		{
+			MethodName: "CacheGet",
+			Handler:    _Kernel_CacheGet_Handler,
+		},
+		{
+			MethodName: "CacheSet",
+			Handler:    _Kernel_CacheSet_Handler,
+		},
+		{
+			MethodName: "CacheDelete",
+			Handler:    _Kernel_CacheDelete_Handler,
+		},
+		{
+			MethodName: "Publish",
+			Handler:    _Kernel_Publish_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StoreTx",
+			Handler:       _Kernel_StoreTx_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "kernel.proto",
 }
 
 const (
 	Features_Invoke_FullMethodName = "/kernel.v1.Features/Invoke"
+	Features_Event_FullMethodName  = "/kernel.v1.Features/Event"
 )
 
 // FeaturesClient is the client API for Features service.
@@ -175,6 +483,9 @@ const (
 // Features is served by a features process. The kernel calls it.
 type FeaturesClient interface {
 	Invoke(ctx context.Context, in *InvokeRequest, opts ...grpc.CallOption) (*Reply, error)
+	// Event delivers one event to a topic the feature subscribed to. An error
+	// asks the kernel's bus to retry.
+	Event(ctx context.Context, in *EventRequest, opts ...grpc.CallOption) (*Empty, error)
 }
 
 type featuresClient struct {
@@ -195,6 +506,16 @@ func (c *featuresClient) Invoke(ctx context.Context, in *InvokeRequest, opts ...
 	return out, nil
 }
 
+func (c *featuresClient) Event(ctx context.Context, in *EventRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Features_Event_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FeaturesServer is the server API for Features service.
 // All implementations must embed UnimplementedFeaturesServer
 // for forward compatibility.
@@ -202,6 +523,9 @@ func (c *featuresClient) Invoke(ctx context.Context, in *InvokeRequest, opts ...
 // Features is served by a features process. The kernel calls it.
 type FeaturesServer interface {
 	Invoke(context.Context, *InvokeRequest) (*Reply, error)
+	// Event delivers one event to a topic the feature subscribed to. An error
+	// asks the kernel's bus to retry.
+	Event(context.Context, *EventRequest) (*Empty, error)
 	mustEmbedUnimplementedFeaturesServer()
 }
 
@@ -214,6 +538,9 @@ type UnimplementedFeaturesServer struct{}
 
 func (UnimplementedFeaturesServer) Invoke(context.Context, *InvokeRequest) (*Reply, error) {
 	return nil, status.Error(codes.Unimplemented, "method Invoke not implemented")
+}
+func (UnimplementedFeaturesServer) Event(context.Context, *EventRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method Event not implemented")
 }
 func (UnimplementedFeaturesServer) mustEmbedUnimplementedFeaturesServer() {}
 func (UnimplementedFeaturesServer) testEmbeddedByValue()                  {}
@@ -254,6 +581,24 @@ func _Features_Invoke_Handler(srv interface{}, ctx context.Context, dec func(int
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Features_Event_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EventRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FeaturesServer).Event(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Features_Event_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FeaturesServer).Event(ctx, req.(*EventRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Features_ServiceDesc is the grpc.ServiceDesc for Features service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -264,6 +609,10 @@ var Features_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Invoke",
 			Handler:    _Features_Invoke_Handler,
+		},
+		{
+			MethodName: "Event",
+			Handler:    _Features_Event_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
