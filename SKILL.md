@@ -233,7 +233,7 @@ Kernel-level test: `k := kernel.New(...)`, `k.Use(f)`, `k.Start()`, then `k.Disp
 
 ## Gotchas
 
-- Module `require` lines between this repo's modules are placeholders (`v0.0.0`) that resolve only inside a workspace. In your own project, depend on released versions.
+- Depend on released versions in your own project (`sdk` v0.1.2+, `kernel` v0.1.1+, `client` v0.1.2+). `client` v0.1.1 is uninstallable; skip it.
 - `go work use` silently skips folders without a `go.mod`; every module needs at least one `.go` file or `go vet ./...` reports "matched no packages".
 - `Use` after `Start` is an error. Load every feature before starting.
 - A handler's timeout is a request: handlers must watch `ctx.Done()`, or the caller still gets 504 but the work keeps running.
