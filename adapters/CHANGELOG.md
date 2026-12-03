@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.1](https://github.com/gopcorn/kernel/compare/adapters/v0.1.0...adapters/v0.1.1) (2026-12-03)
+
+
+### Features
+
+* adapter contract tests, MariaDB and Valkey, and Store/Cache/Bus for remote features ([1b62a28](https://github.com/gopcorn/kernel/commit/1b62a28561eea1e429fd52804802a4d47edb9ff7))
+* durable flags, JWT sign-in, and installable module requires ([c1f4d33](https://github.com/gopcorn/kernel/commit/c1f4d33b5480888cf9a79d832db083589acfbfc6))
+* RabbitMQ and Kafka brokers with outbox relay, retries and dead letters ([4f1ca0b](https://github.com/gopcorn/kernel/commit/4f1ca0b11a7492e47d7aebf99f2d2584779b1ff4))
+* rate limits, circuit breakers, scoped admin tokens, audit log, health, Prometheus metrics and OpenTelemetry traces ([5964291](https://github.com/gopcorn/kernel/commit/5964291ed9d201edae304a41c9f638ac4771a43c))
+* SQLite and MongoDB storage, NATS JetStream and Redis/Valkey Streams brokers ([f5d257d](https://github.com/gopcorn/kernel/commit/f5d257de6c10f05eadeea07ebb74061abf373093))
+* tenants, rollouts, versions, admin UI, kernelctl CLI and a local dev stack ([58d50f2](https://github.com/gopcorn/kernel/commit/58d50f2321ff2cb9ac07e442489d72e9226be6f2))
+
+
+### Bug Fixes
+
+* client and adapters require released versions ([14275d8](https://github.com/gopcorn/kernel/commit/14275d8823671c7dd98a8030a2a127bd3e9889e5))
+* **client,adapters:** require released versions ([75e2774](https://github.com/gopcorn/kernel/commit/75e27749559e48a92910164a940af275333f0863))
+* **kernel:** require the released sdk v0.1.2 ([4f817c0](https://github.com/gopcorn/kernel/commit/4f817c0103ebda5ba6501ac70853cc181bffbac7))
+* require the released sdk v0.1.2 ([febf8a8](https://github.com/gopcorn/kernel/commit/febf8a8e438f3188adb18e00499b841f2c3af9c8))
+
 ## 0.1.0 (2026-12-03)
 
 
