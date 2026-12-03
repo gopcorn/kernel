@@ -89,7 +89,7 @@ This repository holds several Go modules, each versioned and released separately
 | --- | --- | --- |
 | `sdk` | `github.com/gopcorn/kernel/sdk` | Writing features. **Features import only this.** |
 | `kernel` | `github.com/gopcorn/kernel/kernel` | Building a kernel in your own `main`. |
-| `adapters` | `github.com/gopcorn/kernel/adapters` | Postgres and Redis implementations. |
+| `adapters` | `github.com/gopcorn/kernel/adapters` | Storage, cache and broker implementations: Postgres, MariaDB, SQLite, MongoDB, Redis/Valkey, RabbitMQ, Kafka, NATS, Redis Streams, and OpenTelemetry tracing. |
 | `cmd/kernelctl` | `github.com/gopcorn/kernel/cmd/kernelctl` | The CLI: scaffolds projects and features, and controls a running kernel. |
 | `client` | `github.com/gopcorn/kernel/client` | Running features in a separate process over a Unix socket. |
 | `conformance` | `github.com/gopcorn/kernel/conformance` | Test suite any kernel build must pass. |
@@ -100,10 +100,12 @@ Install what you need at a released version:
 ```sh
 go get github.com/gopcorn/kernel/sdk@latest        # in a feature repo
 go get github.com/gopcorn/kernel/kernel@latest     # in the repo that builds the kernel
-go get github.com/gopcorn/kernel/adapters@latest   # if you use Postgres or Redis
+go get github.com/gopcorn/kernel/adapters@latest   # for Postgres, Redis, brokers and the other adapters
 ```
 
-Only `sdk/v0.1.0` is released at the time of writing. Check `git tag` for the others. Until a module has a release, develop against the repository with a `go.work` file (see [Developing the kernel itself](#developing-the-kernel-itself)).
+Current releases: `sdk` v0.1.2, `kernel` v0.1.1, `adapters` v0.1.1, `conformance` v0.1.1, `client` v0.1.2, `proto` v0.1.0 and `kernelctl` v0.1.0. Check `git tag` for newer ones.
+
+> `client` v0.1.1 requires an unpublished `sdk` version and cannot be installed. Use v0.1.2 or later. Versions before 1.0 can change between minor releases.
 
 Rules to keep in mind:
 
