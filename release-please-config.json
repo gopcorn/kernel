@@ -12,20 +12,16 @@
       "component": "sdk"
     },
     "kernel": {
-      "component": "kernel",
-      "release-as": "0.1.0"
+      "component": "kernel"
     },
     "client": {
-      "component": "client",
-      "release-as": "0.1.0"
+      "component": "client"
     },
     "adapters": {
-      "component": "adapters",
-      "release-as": "0.1.0"
+      "component": "adapters"
     },
     "conformance": {
-      "component": "conformance",
-      "release-as": "0.1.0"
+      "component": "conformance"
     }
   }
 }
