@@ -25,7 +25,7 @@ The kernel hosts independent **features**. Each feature is a Go package implemen
 | `github.com/gopcorn/kernel/kernel` | the binary that hosts features |
 | `github.com/gopcorn/kernel/adapters/postgres`, `.../adapters/redis` | real storage and cache |
 | `github.com/gopcorn/kernel/client` | features in a separate process |
-| `github.com/gopcorn/kernel/conformance`, `.../testfeatures` | tests |
+| `github.com/gopcorn/kernel/conformance`, `.../conformance/testfeatures` | tests |
 
 `go get github.com/gopcorn/kernel/<module>@latest`. If a module has no release yet, use a `go.work` for local development. Check tags with `git ls-remote --tags git@github.com:gopcorn/kernel.git`.
 

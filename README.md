@@ -13,8 +13,7 @@
 ├── kernel
 ├── proto
 ├── README.md
-├── sdk
-└── testfeatures
+└── sdk
 
 ```
 
@@ -26,5 +25,4 @@
 | client       | sdk.Host that talks to the kernel over the socket (import sdk and proto) |
 | proto        | the socket protocol as protobuf files                                    |
 | adapters     | postgres, redis, etc implementation of the sdk ports (own go.mod)        |
-| testfeatures | small features used only by tests                                        |
 | conformance  | exported test suite that any kernel build has to pass                    |

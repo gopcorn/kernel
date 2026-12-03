@@ -1,4 +1,4 @@
-// testfeatures/calls.go
+// conformance/testfeatures/calls.go
 
 package testfeatures
 

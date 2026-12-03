@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,7 +19,6 @@ import (
 	"github.com/gopcorn/kernel/adapters/postgres"
 	"github.com/gopcorn/kernel/adapters/redis"
 	"github.com/gopcorn/kernel/kernel"
-	"github.com/gopcorn/kernel/sdk"
 	goredis "github.com/redis/go-redis/v9"
 )
 
@@ -62,7 +60,18 @@ func run(args []string) error {
 	opts := []kernel.Option{
 		kernel.WithLogger(log),
 		kernel.WithAdminToken(adminToken),
-		kernel.WithAuthenticate(authenticate(os.Getenv("KERNEL_USER_TOKEN"))),
+		kernel.WithAuthenticate(authConfig{
+			JWTSecret: []byte(os.Getenv("KERNEL_JWT_SECRET")),
+			Issuer:    os.Getenv("KERNEL_JWT_ISSUER"),
+			UserToken: os.Getenv("KERNEL_USER_TOKEN"),
+		}.authenticator()),
+	}
+	if len(os.Getenv("KERNEL_JWT_SECRET")) > 0 && len(os.Getenv("KERNEL_JWT_SECRET")) < 32 {
+		return errors.New("KERNEL_JWT_SECRET must be at least 32 bytes")
+	}
+	flagsFile := os.Getenv("KERNEL_FLAGS_FILE")
+	if flagsFile != "" {
+		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
 	}
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		pool, err := postgres.Open(ctx, url, 10)
@@ -77,6 +86,13 @@ func run(args []string) error {
 		outbox := postgres.NewOutbox(store, slog.Default())
 		go outbox.Run(ctx, time.Second) // stops when ctx is cancelled
 		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox))
+		if flagsFile == "" { // shared, durable flags are the default with a database
+			flags := postgres.NewFlags(store)
+			if err := flags.Setup(ctx); err != nil {
+				return err
+			}
+			opts = append(opts, kernel.WithFlagStore(flags))
+		}
 	}
 	if url := os.Getenv("REDIS_URL"); url != "" {
 		opt, err := goredis.ParseURL(url)
@@ -127,17 +143,4 @@ func run(args []string) error {
 	}
 	log.Info("stopped")
 	return nil
-}
-
-// authenticate is a deliberately simple placeholder: one shared token means
-// "an end user". Replace it with real sign-in when you build one.
-func authenticate(token string) kernel.Authenticate {
-	return func(r *http.Request) sdk.Caller {
-		got := r.Header.Get("Authorization")
-		want := "Bearer " + token
-		if token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
-			return sdk.Caller{Kind: sdk.EndUser, Subject: "user"}
-		}
-		return sdk.Caller{}
-	}
 }

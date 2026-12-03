@@ -1,4 +1,4 @@
-// testfeatures/counter.go
+// conformance/testfeatures/counter.go
 
 package testfeatures
 

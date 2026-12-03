@@ -56,7 +56,7 @@ This repository holds several Go modules, each versioned and released separately
 | `adapters` | `github.com/gopcorn/kernel/adapters` | Postgres and Redis implementations. |
 | `client` | `github.com/gopcorn/kernel/client` | Running features in a separate process over a Unix socket. |
 | `conformance` | `github.com/gopcorn/kernel/conformance` | Test suite any kernel build must pass. |
-| `testfeatures` | `github.com/gopcorn/kernel/testfeatures` | Tiny features used in tests. |
+| `conformance/testfeatures` | `github.com/gopcorn/kernel/conformance/testfeatures` | Tiny features used in tests. |
 
 Install what you need at a released version:
 
@@ -236,8 +236,11 @@ REDIS_URL=redis://localhost:6379 \
 | `-expect`, `-wait` | How many features must connect on the socket, and for how long to wait. |
 | `-version` | Print the version and exit. |
 | `KERNEL_ADMIN_TOKEN` | Admin bearer token. |
-| `KERNEL_USER_TOKEN` | A placeholder: one shared token means "an end user". Replace `authenticate` in `main.go` with real sign-in before production. |
-| `DATABASE_URL` | Enables Postgres storage and the outbox. |
+| `KERNEL_JWT_SECRET` | Turns on JWT sign-in (HS256, at least 32 bytes). A token must carry `sub` and `exp`; `"role":"operator"` makes the caller an operator, anything else an end user. Tokens with `alg` other than HS256, bad signatures, or no/past `exp` are anonymous. |
+| `KERNEL_JWT_ISSUER` | If set, the token's `iss` must match. |
+| `KERNEL_USER_TOKEN` | Older shortcut: one shared token means "an end user". Prefer JWT. |
+| `KERNEL_FLAGS_FILE` | Keep feature flags in this JSON file so they survive a restart (single kernel process). |
+| `DATABASE_URL` | Enables Postgres storage and the outbox. Feature flags are then stored in Postgres (`kernel.flags`) unless `KERNEL_FLAGS_FILE` is set. |
 | `REDIS_URL` | Enables Redis cache. |
 
 ---
@@ -549,7 +552,7 @@ make isolation MODPATH=github.com/gopcorn/kernel
 The modules require each other at placeholder version `v0.0.0`, which only resolves inside a workspace. If Go tries to download `sdk@v0.0.0` while building a module that has third-party dependencies, add replace lines to your local `go.work`:
 
 ```sh
-for m in sdk kernel proto adapters conformance testfeatures client; do
+for m in sdk kernel proto adapters conformance client; do
   go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
 done
 ```

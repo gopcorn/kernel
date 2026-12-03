@@ -22,6 +22,10 @@
     },
     "conformance": {
       "component": "conformance"
+    },
+    "proto": {
+      "component": "proto",
+      "release-as": "0.1.0"
     }
   }
 }

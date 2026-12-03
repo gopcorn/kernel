@@ -19,7 +19,7 @@ jobs:
         run: |
           go work init
           go work use -r .
-          for m in sdk kernel proto adapters conformance testfeatures client; do
+          for m in sdk kernel proto adapters conformance client; do
             go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
           done
       - run: make vet
@@ -38,9 +38,8 @@ jobs:
           cache: false
       - name: Test each module against released versions
         run: |
-          # Only sdk has no unreleased dependencies. Add kernel, conformance,
-          # client and adapters once their require lines point at released
-          # versions (testfeatures is not a release package).
-          for m in sdk; do
+          # sdk, kernel and conformance require only released versions. Add
+          # client and adapters once their require lines point at released versions.
+          for m in sdk kernel conformance; do
             (cd $m && go test -race ./...)
           done
