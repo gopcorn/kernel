@@ -7,10 +7,22 @@ package main
 import (
 	"fmt"
 	"os"
+	"runtime/debug"
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v1.2.3".
-var version = "dev"
+// When it is not set, it comes from the module version that "go install"
+// records in the binary, and is "dev" for a local build.
+var version = moduleVersion()
+
+func moduleVersion() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		if v := bi.Main.Version; v != "" && v != "(devel)" {
+			return v
+		}
+	}
+	return "dev"
+}
 
 const usage = `kernelctl: work with the gopcorn kernel
 

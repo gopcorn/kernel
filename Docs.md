@@ -3,17 +3,21 @@
 The kernel is a Go host for independent **features** (deposits, wallet, withdrawals and so on). You write a feature as a normal Go package that implements `sdk.Feature`. The kernel routes every call to it through one function, `Dispatch`, applies the same checks to every call, and lets you switch features on and off at runtime from an admin API.
 
 - [Quick start](#quick-start)
-- [1. Concepts](#1-concepts)
-- [2. Modules and installation](#2-modules-and-installation)
-- [3. Write a feature](#3-write-a-feature)
-- [4. Run the kernel](#4-run-the-kernel)
-- [5. Call it over HTTP](#5-call-it-over-http)
-- [6. Storage, cache and events](#6-storage-cache-and-events)
-- [7. Features calling features](#7-features-calling-features)
-- [8. Run features in a separate process](#8-run-features-in-a-separate-process)
-- [9. Admin API](#9-admin-api)
-- [10. Test your feature](#10-test-your-feature)
-- [11. Reference](#11-reference)
+- [Guide 1: one feature](#guide-1-one-feature)
+- [Guide 2: two features that call each other](#guide-2-two-features-that-call-each-other)
+- [Guide 3: a project with interconnected features and services](#guide-3-a-project-with-interconnected-features-and-services)
+- Reference:
+  - [1. Concepts](#1-concepts)
+  - [2. Modules and installation](#2-modules-and-installation)
+  - [3. Write a feature](#3-write-a-feature)
+  - [4. Run the kernel](#4-run-the-kernel)
+  - [5. Call it over HTTP](#5-call-it-over-http)
+  - [6. Storage, cache and events](#6-storage-cache-and-events)
+  - [7. Features calling features](#7-features-calling-features)
+  - [8. Run features in a separate process](#8-run-features-in-a-separate-process)
+  - [9. Admin API](#9-admin-api)
+  - [10. Test your feature](#10-test-your-feature)
+  - [11. Reference](#11-reference)
 
 ---
 
@@ -48,6 +52,634 @@ The admin page is at `http://localhost:8080/admin/ui`. For a local database, cac
 To work on the kernel itself, `kernelctl new project <module> --kernel-path <checkout>` uses your local copy instead of released versions.
 
 ---
+
+## Guides
+
+Three guides, each building on the last. Each one ends with something you can run. The numbered sections after them are the reference.
+
+| Guide | You build | You learn |
+| --- | --- | --- |
+| [1. One feature](#guide-1-one-feature) | A hit counter | Operations, access levels, the store, a test |
+| [2. Two features that call each other](#guide-2-two-features-that-call-each-other) | Orders that charge a wallet | Typed calls, the provider's on/off switch, startup checks |
+| [3. A project with services](#guide-3-a-project-with-interconnected-features-and-services) | Orders, wallet and notifier on Postgres, Redis and Kafka | Separate processes, calls and events through the kernel, running it for real |
+
+---
+
+## Guide 1: one feature
+
+Goal: one feature, `counter`, that counts hits per name. It uses the kernel's store, so the same code works on memory, SQLite, Postgres or MongoDB.
+
+Make a project (see the quick start), then add `features/counter/counter.go`:
+
+```go
+package counter
+
+import (
+	"context"
+	"errors"
+
+	"github.com/gopcorn/kernel/sdk"
+)
+
+type Feature struct{}
+
+func (Feature) Name() string { return "counter" }
+
+type Count struct {
+	N int `json:"n"`
+}
+
+type hitReq struct {
+	Name string `json:"name"`
+}
+
+func (Feature) Init(h sdk.Host) error {
+	h.Handle(sdk.Op{
+		Name:     "hit",
+		Access:   sdk.Public,
+		Request:  hitReq{},
+		Response: Count{},
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in hitReq) (Count, error) {
+			if in.Name == "" {
+				return Count{}, sdk.Err(400, "bad_request", "name is required")
+			}
+			var out Count
+			err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+				cur, err := sdk.GetJSON[Count](ctx, tx, "count:"+in.Name)
+				if err != nil && !errors.Is(err, sdk.ErrNotFound) {
+					return err
+				}
+				cur.N++
+				out = cur
+				return sdk.PutJSON(ctx, tx, "count:"+in.Name, cur)
+			})
+			return out, err
+		}),
+	})
+	return nil
+}
+```
+
+What to notice:
+
+- `Access: sdk.Public` lets anyone call it. `sdk.User` needs a signed-in user, `sdk.Admin` an operator. Leave it out and every caller gets 403.
+- `sdk.JSON` decodes the body, calls your function and encodes the answer. `sdk.Err(400, ...)` becomes an error response with that status.
+- `InTx` writes all or nothing. A missing key returns `sdk.ErrNotFound`.
+- The handler gets a context that is cancelled when the timeout passes. Hand it to everything that can wait.
+
+Load it in `cmd/server/main.go` with `must(k.Use(counter.Feature{}))` (`kernelctl new feature counter` does this for you), run `go run ./cmd/server` and call it:
+
+```sh
+curl -XPOST localhost:8080/v1/counter/hit -d '{"name":"home"}'     # {"n":1}
+curl -XPOST localhost:8080/v1/counter/hit -d '{"name":"home"}'     # {"n":2}
+kernelctl features off counter                                    # now 503 feature_disabled
+```
+
+Test it without a database, using a kernel in the test:
+
+```go
+package counter
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gopcorn/kernel/kernel"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+func TestHitCounts(t *testing.T) {
+	k := kernel.New(kernel.WithTimeout(time.Second))
+	if err := k.Use(Feature{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Start(); err != nil {
+		t.Fatal(err)
+	}
+	hit := func() sdk.Response {
+		return k.Dispatch(context.Background(), sdk.Request{Feature: "counter", Op: "hit", Body: []byte(`{"name":"home"}`)})
+	}
+	hit()
+	if r := hit(); r.Status != 200 || !strings.Contains(string(r.Body), `"n":2`) {
+		t.Fatalf("got %d %s", r.Status, r.Body)
+	}
+}
+```
+
+Run it with `go test -race ./...`. Data lives in memory until you give the kernel a storage (Guide 3).
+
+---
+
+## Guide 2: two features that call each other
+
+Goal: `orders` charges a `wallet` before it accepts an order. Orders never imports the wallet's code. They share a small interface, and the kernel connects them.
+
+```
+POST /v1/orders/place  ->  kernel  ->  orders  --wallet.Debit-->  kernel  ->  wallet
+```
+
+**Step 1: the contract.** Put the interface in its own package. In a real project make it its own Go module (`wallet/api`), so callers depend on the contract and never on the wallet:
+
+```go
+// Package api is the small contract between wallet and its callers. In a real
+// project this is its own module, so callers never import the wallet itself.
+package api
+
+import "context"
+
+type Wallet interface {
+	// Debit takes amount from the user's balance, or fails if it is too low.
+	Debit(ctx context.Context, userID string, amount int64) error
+	Balance(ctx context.Context, userID string) (int64, error)
+}
+```
+
+**Step 2: the provider.** The wallet implements `sdk.Provides` and publishes the interface. The `guarded` wrapper asks the gate first, so a switched-off wallet gives a clear error instead of running:
+
+```go
+package wallet
+
+import (
+	"context"
+	"errors"
+
+	"github.com/acme/shop/api"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+type Feature struct{ h sdk.Host }
+
+func (*Feature) Name() string { return "wallet" }
+
+// Provide runs before any Init, so other features can Require the service.
+func (f *Feature) Provide(h sdk.Host) error {
+	sdk.Provide[api.Wallet](h, impl{f}, func(get func() api.Wallet, gate sdk.Gate) api.Wallet {
+		return guarded{get: get, gate: gate}
+	})
+	return nil
+}
+
+func (f *Feature) Init(h sdk.Host) error { f.h = h; return nil }
+
+type impl struct{ f *Feature }
+
+type balance struct {
+	Amount int64 `json:"amount"`
+}
+
+func (i impl) Balance(ctx context.Context, userID string) (int64, error) {
+	b, err := sdk.GetJSON[balance](ctx, i.f.h.Store(), "bal:"+userID)
+	if errors.Is(err, sdk.ErrNotFound) {
+		return 0, nil
+	}
+	return b.Amount, err
+}
+
+func (i impl) Debit(ctx context.Context, userID string, amount int64) error {
+	return i.f.h.Store().InTx(ctx, func(tx sdk.Tx) error {
+		b, err := sdk.GetJSON[balance](ctx, tx, "bal:"+userID)
+		if err != nil && !errors.Is(err, sdk.ErrNotFound) {
+			return err
+		}
+		if b.Amount < amount {
+			return sdk.Err(409, "insufficient_funds", "balance too low")
+		}
+		b.Amount -= amount
+		return sdk.PutJSON(ctx, tx, "bal:"+userID, b)
+	})
+}
+
+// guarded asks the gate first, so a switched-off wallet answers with a clear
+// error instead of running.
+type guarded struct {
+	get  func() api.Wallet
+	gate sdk.Gate
+}
+
+func (g guarded) Balance(ctx context.Context, u string) (int64, error) {
+	if err := g.gate(); err != nil {
+		return 0, err
+	}
+	return g.get().Balance(ctx, u)
+}
+
+func (g guarded) Debit(ctx context.Context, u string, n int64) error {
+	if err := g.gate(); err != nil {
+		return err
+	}
+	return g.get().Debit(ctx, u, n)
+}
+```
+
+**Step 3: the caller.** `orders` asks for the interface in `Init`. It gets a value that checks the wallet's switch on every call:
+
+```go
+package orders
+
+import (
+	"context"
+
+	"github.com/acme/shop/api"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+type Feature struct{}
+
+func (Feature) Name() string { return "orders" }
+
+type placeReq struct {
+	Item  string `json:"item"`
+	Price int64  `json:"price"`
+}
+type placeResp struct {
+	OK bool `json:"ok"`
+}
+
+func (Feature) Init(h sdk.Host) error {
+	wallet := sdk.Require[api.Wallet](h) // fails startup if no feature provides it
+	h.Handle(sdk.Op{
+		Name:   "place",
+		Access: sdk.User,
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in placeReq) (placeResp, error) {
+			if err := wallet.Debit(ctx, r.Caller.Subject, in.Price); err != nil {
+				return placeResp{}, err
+			}
+			return placeResp{OK: true}, nil
+		}),
+	})
+	return nil
+}
+```
+
+**Step 4: load both.** Order does not matter, because the kernel calls every `Provide` before any `Init`:
+
+```go
+must(k.Use(&wallet.Feature{}))
+must(k.Use(orders.Feature{}))
+```
+
+What the kernel does for you:
+
+- If `orders` requires a wallet and nothing provides one, `Start` fails. You find out at boot, not on the first order.
+- A dependency loop (orders needs wallet, wallet needs orders) is rejected at startup.
+- If you switch the wallet off (`kernelctl features off wallet`), `place` returns an error from the gate. Switching off orders does not touch the wallet.
+- An unrelated error in the wallet (`409 insufficient_funds`) travels back to the caller of `place` with its status.
+
+Test both together:
+
+```go
+package wallet_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/acme/shop/orders"
+	"github.com/acme/shop/wallet"
+	"github.com/gopcorn/kernel/kernel"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+func TestOrderNeedsFunds(t *testing.T) {
+	k := kernel.New(kernel.WithTimeout(time.Second))
+	for _, f := range []sdk.Feature{&wallet.Feature{}, orders.Feature{}} {
+		if err := k.Use(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := k.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r := k.Dispatch(context.Background(), sdk.Request{
+		Feature: "orders", Op: "place", Body: []byte(`{"item":"x","price":5}`),
+		Caller: sdk.Caller{Kind: sdk.EndUser, Subject: "u1"},
+	})
+	if r.Status != 409 {
+		t.Fatalf("an empty wallet must refuse: %d %s", r.Status, r.Body)
+	}
+}
+```
+
+Typed calls work only when both features run in the same process. To split them across processes, use untyped calls, as in Guide 3.
+
+---
+
+## Guide 3: a project with interconnected features and services
+
+Goal: three features that talk to each other only through the kernel, and use Postgres, Redis and Kafka without importing any of them.
+
+```
+                    client
+                      |
+                      v  HTTP (:8080)
+        +------------------------------+
+        |            kernel            |---- Postgres (store, outbox)
+        |  auth, limits, flags, audit  |---- Redis    (cache)
+        +------------------------------+---- Kafka    (events)
+            ^        ^        ^
+            | Unix socket (gRPC)
+        +------------------------------+
+        |        features process      |
+        |  wallet   orders   notifier  |
+        +------------------------------+
+```
+
+The features process holds no database passwords and no broker addresses. It asks the kernel to store, cache and publish. The kernel has the credentials and puts each feature in its own scope: its own schema or database, its own cache key prefix.
+
+| Feature | Does | Uses |
+| --- | --- | --- |
+| `wallet` | Holds balances. `credit` is for staff. `debit` is `Internal`, so only other features can call it. | Store |
+| `orders` | Takes an order: charges the wallet, saves the order, caches the user's latest, announces `order.placed`. | Store, cache (Redis), bus (Kafka), a call to `wallet` |
+| `notifier` | Reacts to `order.placed`. It is never called. | Bus, store |
+
+**Step 1: the features.** The wallet:
+
+```go
+// Package wallet keeps balances. Its debit operation is Internal: only other
+// features can call it, never an outside caller.
+package wallet
+
+import (
+	"context"
+	"errors"
+
+	"github.com/gopcorn/kernel/sdk"
+)
+
+type Feature struct{}
+
+func (Feature) Name() string { return "wallet" }
+
+type balance struct {
+	Amount int64 `json:"amount"`
+}
+type DebitReq struct {
+	User   string `json:"user"`
+	Amount int64  `json:"amount"`
+}
+type DebitResp struct {
+	Left int64 `json:"left"`
+}
+type creditReq struct {
+	User   string `json:"user"`
+	Amount int64  `json:"amount"`
+}
+
+func (Feature) Init(h sdk.Host) error {
+	h.Handle(sdk.Op{
+		Name:   "credit",
+		Access: sdk.Admin, // staff top up a wallet
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in creditReq) (balance, error) {
+			var out balance
+			err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+				b, err := sdk.GetJSON[balance](ctx, tx, "bal:"+in.User)
+				if err != nil && !errors.Is(err, sdk.ErrNotFound) {
+					return err
+				}
+				b.Amount += in.Amount
+				out = b
+				return sdk.PutJSON(ctx, tx, "bal:"+in.User, b)
+			})
+			return out, err
+		}),
+	})
+	h.Handle(sdk.Op{
+		Name:   "debit",
+		Access: sdk.Internal,
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in DebitReq) (DebitResp, error) {
+			var out DebitResp
+			err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+				b, err := sdk.GetJSON[balance](ctx, tx, "bal:"+in.User)
+				if err != nil && !errors.Is(err, sdk.ErrNotFound) {
+					return err
+				}
+				if b.Amount < in.Amount {
+					return sdk.Err(409, "insufficient_funds", "balance too low")
+				}
+				b.Amount -= in.Amount
+				out = DebitResp{Left: b.Amount}
+				return sdk.PutJSON(ctx, tx, "bal:"+in.User, b)
+			})
+			return out, err
+		}),
+	})
+	return nil
+}
+```
+
+Orders. Calls to other features use `sdk.CallJSON`, which goes back through the kernel, so flags, timeouts, limits and the circuit breaker apply to it. The key (`"debit:"+in.ID`) is passed to the wallet as the call's idempotency key. The wallet here does not dedupe on it, so a real wallet should store the key with the debit and skip repeats:
+
+```go
+// Package orders takes an order: it charges the wallet, saves the order,
+// remembers it in the cache and announces it on the bus.
+package orders
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/acme/shop/wallet"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+type Feature struct{}
+
+func (Feature) Name() string { return "orders" }
+
+type PlaceReq struct {
+	ID    string `json:"id"`
+	Item  string `json:"item"`
+	Price int64  `json:"price"`
+}
+type Order struct {
+	ID    string `json:"id"`
+	User  string `json:"user"`
+	Item  string `json:"item"`
+	Price int64  `json:"price"`
+}
+
+func (Feature) Init(h sdk.Host) error {
+	h.Keys(sdk.KeySpace{Name: "recent", TTL: 10 * time.Minute}) // lives in Redis when the kernel has REDIS_URL
+
+	h.Handle(sdk.Op{
+		Name:   "place",
+		Access: sdk.User,
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in PlaceReq) (Order, error) {
+			if in.ID == "" || in.Price <= 0 {
+				return Order{}, sdk.Err(400, "bad_request", "id and a positive price are required")
+			}
+			// Another feature, through the kernel: flags, timeouts, limits and
+			// the circuit breaker all apply to this call.
+			if _, err := sdk.CallJSON[wallet.DebitReq, wallet.DebitResp](ctx, h,
+				"wallet", "debit", "debit:"+in.ID, wallet.DebitReq{User: r.Caller.Subject, Amount: in.Price}); err != nil {
+				return Order{}, err
+			}
+			o := Order{ID: in.ID, User: r.Caller.Subject, Item: in.Item, Price: in.Price}
+			if err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+				return sdk.PutJSON(ctx, tx, "order:"+o.ID, o)
+			}); err != nil {
+				return Order{}, err
+			}
+			body, _ := json.Marshal(o)
+			_ = h.Key("recent").Set(ctx, o.User, body)
+			if err := h.Bus().Publish(ctx, sdk.Event{Topic: "order.placed", Payload: body}); err != nil {
+				return Order{}, err
+			}
+			return o, nil
+		}),
+	})
+	h.Handle(sdk.Op{
+		Name:   "recent",
+		Access: sdk.User,
+		Handle: func(ctx context.Context, r sdk.Request) sdk.Response {
+			v, ok, err := h.Key("recent").Get(ctx, r.Caller.Subject)
+			if err != nil {
+				return sdk.Fail(500, "internal", err.Error())
+			}
+			if !ok {
+				return sdk.Fail(404, "not_found", "no recent order")
+			}
+			return sdk.Response{Status: 200, Body: v}
+		},
+	})
+	return nil
+}
+```
+
+The notifier:
+
+```go
+// Package notifier reacts to events. It never calls another feature.
+package notifier
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/acme/shop/orders"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+type Feature struct{}
+
+func (Feature) Name() string { return "notifier" }
+
+func (Feature) Init(h sdk.Host) error {
+	// Delivery is at least once, so use the order ID to make this idempotent.
+	h.Bus().Subscribe("order.placed", func(ctx context.Context, e sdk.Event) error {
+		var o orders.Order
+		if err := json.Unmarshal(e.Payload, &o); err != nil {
+			return nil // a malformed event can never succeed; do not retry it
+		}
+		return h.Store().Put(ctx, "sent:"+o.ID, []byte(o.User))
+	})
+	return nil
+}
+```
+
+**Step 2: one `main` for the features process.**
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/acme/shop/notifier"
+	"github.com/acme/shop/orders"
+	"github.com/acme/shop/wallet"
+	"github.com/gopcorn/kernel/client"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	err := client.Run(ctx, client.Config{
+		KernelSocket: os.Getenv("KERNEL_SOCKET"),
+		OwnSocket:    os.Getenv("FEATURES_SOCKET"),
+	}, wallet.Feature{}, orders.Feature{}, notifier.Feature{})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+**Step 3: run the kernel with your services.** The ready-made kernel reads everything from its environment. Start local services with `make dev-up` in a checkout of the kernel repository (it prints these variables), or point them at your own. Postgres is the production default, and with it events go through the outbox (see section 6).
+
+```sh
+export DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres   # store, migrations, outbox
+export REDIS_URL=redis://localhost:6379                              # cache
+export KAFKA_BROKERS=localhost:9092                                  # events (or RABBITMQ_URL, NATS_URL)
+export KERNEL_ADMIN_TOKEN=change-me-please-0123
+export KERNEL_JWT_SECRET=<at least 32 random bytes>                   # sign-in; see section 4
+
+# -expect is the number of features that will connect (here 3)
+./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 3 -wait 30s &
+KERNEL_SOCKET=/run/kernel/kernel.sock FEATURES_SOCKET=/run/kernel/features.sock go run ./cmd/features
+```
+
+Start the kernel first. If the kernel restarts, restart the features process after it.
+
+**Step 4: use it.** Tokens carry `sub` (the user) and, for staff, `"role":"operator"`.
+
+```sh
+# staff tops up alice's wallet
+curl -XPOST localhost:8080/v1/wallet/credit -H "Authorization: Bearer $STAFF" -d '{"user":"alice","amount":20}'
+
+# alice orders; the kernel charges her wallet, stores the order, caches it, publishes the event
+curl -XPOST localhost:8080/v1/orders/place -H "Authorization: Bearer $ALICE" \
+     -d '{"id":"o1","item":"book","price":5}'
+curl -XPOST localhost:8080/v1/orders/recent -H "Authorization: Bearer $ALICE"
+
+# an outside caller cannot reach an Internal operation
+curl -XPOST localhost:8080/v1/wallet/debit -H "Authorization: Bearer $ALICE" -d '{}'    # 404 unknown_op
+```
+
+An order with too little money returns `409 insufficient_funds` from the wallet.
+
+**What the kernel guarantees here**
+
+| Situation | What happens |
+| --- | --- |
+| The wallet is switched off | `place` fails with the wallet's `503 feature_disabled`. Nothing is saved. |
+| The wallet keeps failing | Its circuit opens (`503 circuit_open`), so orders stops waiting on it. It closes again after the cooldown. |
+| Kafka is down when an order is placed | The event waits in the Postgres outbox and goes out when Kafka is back. With no Postgres the event can be lost, and the kernel logs a warning. |
+| `notifier` sees the same event twice | Delivery is at least once. Its handler writes a key derived from the order ID, so a second run changes nothing. |
+| `notifier` keeps failing on an event | The event is retried with backoff, then moved to `order.placed.dlq`. |
+| Someone floods `place` | Set `KERNEL_RATE_LIMIT_OPS=orders.place=5:10` and callers beyond that get `429 rate_limited`. |
+
+**Running a feature process has limits**
+
+- Features in a separate process call each other with `sdk.CallJSON` or `h.Call`. Typed calls (`sdk.Provide` and `sdk.Require`) work only in-process.
+- `h.Store().(sdk.SQL)` is not available there. A feature that needs its own SQL tables runs in the kernel's process, loaded with `k.Use`, and ships migrations with `h.Schema` (section 6).
+- A third-party API (a payment provider, an SMS gateway) is called with your own HTTP client inside the feature, using the handler's `ctx` as the timeout. Only the stores, cache and bus go through the kernel.
+
+**Watch and control it**
+
+```sh
+export KERNEL_ADMIN_TOKEN=change-me-please-0123
+kernelctl features                           # state of wallet, orders, notifier
+kernelctl features percent orders 10         # roll orders out to 10% of users
+kernelctl features tenant orders acme off    # switch it off for one tenant
+curl localhost:8080/metrics                  # Prometheus
+curl localhost:8080/readyz                   # ready after features have joined
+```
+
+Next: section 8 for the socket in detail, section 6 for Postgres migrations and broker choices, and the operations part of section 8 for limits, metrics and tracing.
+
+---
+
+## Reference
+
+The sections below describe each part in detail.
 
 ## 1. Concepts
 

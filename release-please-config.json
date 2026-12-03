@@ -24,12 +24,10 @@
       "component": "conformance"
     },
     "proto": {
-      "component": "proto",
-      "release-as": "0.1.0"
+      "component": "proto"
     },
     "cmd/kernelctl": {
-      "component": "cmd/kernelctl",
-      "release-as": "0.1.0"
+      "component": "cmd/kernelctl"
     }
   }
 }
