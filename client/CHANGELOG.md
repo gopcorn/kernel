@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/gopcorn/kernel/compare/client/v0.1.0...client/v0.1.1) (2026-12-03)
+
+
+### Features
+
+* adapter contract tests, MariaDB and Valkey, and Store/Cache/Bus for remote features ([1b62a28](https://github.com/gopcorn/kernel/commit/1b62a28561eea1e429fd52804802a4d47edb9ff7))
+* tenants, rollouts, versions, admin UI, kernelctl CLI and a local dev stack ([58d50f2](https://github.com/gopcorn/kernel/commit/58d50f2321ff2cb9ac07e442489d72e9226be6f2))
+
 ## 0.1.0 (2026-12-03)
 
 
