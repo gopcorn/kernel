@@ -3,8 +3,8 @@ module github.com/gopcorn/kernel/client
 go 1.27.1
 
 require (
-	github.com/gopcorn/kernel/proto v0.0.0
-	github.com/gopcorn/kernel/sdk v0.0.0
+	github.com/gopcorn/kernel/proto v0.1.0
+	github.com/gopcorn/kernel/sdk v0.1.2
 	google.golang.org/grpc v1.85.0
 )
 
