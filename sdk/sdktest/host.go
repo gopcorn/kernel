@@ -65,6 +65,10 @@ func (h *Host) Handle(op sdk.Op) {
 	if _, dup := h.ops[op.Name]; dup {
 		panic("feature " + h.name + " declared " + op.Name + " twice")
 	}
+	if err := op.ValidateRequires(); err != nil { // the same check as the real kernel
+		panic("feature " + h.name + ": " + err.Error())
+	}
+	op.Requires = op.NormalizedRequires()
 	h.ops[op.Name] = op
 }
 
