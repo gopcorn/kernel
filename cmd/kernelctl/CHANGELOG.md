@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.1](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.0...cmd/kernelctl/v0.1.1) (2026-12-08)
+
+
+### Features
+
+* **kernelctl:** add "kernelctl auth check" and load sign-in in new projects ([a5761fd](https://github.com/gopcorn/kernel/commit/a5761fd5da44ff6a080b745b9518c242bb24e4ca))
+* **kernelctl:** add "kernelctl ops" to list access and required scopes ([bbbbd11](https://github.com/gopcorn/kernel/commit/bbbbd11d23f9f332f736e0a179a11ff52bc709b2))
+* **kernelctl:** add "kernelctl policy show|reload" and a POLICY column in ops ([8052bd2](https://github.com/gopcorn/kernel/commit/8052bd2d567d27cbfa09ac021bb6b054e6cfa773))
+* **kernelctl:** show guards in "kernelctl ops" ([df9cbf7](https://github.com/gopcorn/kernel/commit/df9cbf7ffeb771b664b1ad5b939475359f84af5b))
+* pluggable authentication and authorization (auth phases 1-4) ([7c6ef2c](https://github.com/gopcorn/kernel/commit/7c6ef2cf3789ef2e56fed6a6d9d10023022cb9e6))
+* sign-in providers from a config file (auth phase 2) ([e7d297f](https://github.com/gopcorn/kernel/commit/e7d297fa3256a1b86e2e6ac6a2a88760f3cc4380))
+
+
+### Bug Fixes
+
+* **kernelctl:** new projects protect sign-in headers ([1485465](https://github.com/gopcorn/kernel/commit/1485465562410806893f306c326898eca1147bd7))
+* **kernelctl:** report the module version when installed with go install ([b98c979](https://github.com/gopcorn/kernel/commit/b98c9799c60d7dff6427140aaff91c4cd3f7263c))
+* **kernelctl:** require the released kernel v0.1.2 ([47e8124](https://github.com/gopcorn/kernel/commit/47e81248ec6d64aa2408b15d6cda1fb81943f970))
+* **kernelctl:** require the released kernel v0.1.2 ([3cec01e](https://github.com/gopcorn/kernel/commit/3cec01efa4ceb9a303d958652895ee225312ff50))
+
 ## 0.1.0 (2026-12-03)
 
 
