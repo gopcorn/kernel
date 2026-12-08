@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.2](https://github.com/gopcorn/kernel/compare/conformance/v0.1.1...conformance/v0.1.2) (2026-12-08)
+
+
+### Features
+
+* **conformance:** add RunPolicy for kernels that support policy files ([9559d1e](https://github.com/gopcorn/kernel/commit/9559d1e12db91c38670d8fa25c8ca29d7b92b536))
+* **conformance:** cover headers and guards ([c3db36a](https://github.com/gopcorn/kernel/commit/c3db36aa0aba4a82a8efeaa56c2d44bd36738d62))
+* **conformance:** cover required scopes ([4aa37ba](https://github.com/gopcorn/kernel/commit/4aa37ba475f8c340d46b20989d11570eec5575b0))
+* pluggable authentication and authorization (auth phases 1-4) ([7c6ef2c](https://github.com/gopcorn/kernel/commit/7c6ef2cf3789ef2e56fed6a6d9d10023022cb9e6))
+
+
+### Bug Fixes
+
+* require the released sdk v0.1.3 and proto v0.1.1 ([84a9800](https://github.com/gopcorn/kernel/commit/84a980067532e84af9e40075af63900e85200ec3))
+* require the released sdk v0.1.3 and proto v0.1.1 ([fda0fc8](https://github.com/gopcorn/kernel/commit/fda0fc833402c20ff3b7bc1e121290ff82c20a3b))
+
 ## [0.1.1](https://github.com/gopcorn/kernel/compare/conformance/v0.1.0...conformance/v0.1.1) (2026-12-03)
 
 
