@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.1...cmd/kernelctl/v0.1.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **cmd/kernelctl:** format generated Go files ([fa2d548](https://github.com/gopcorn/kernel/commit/fa2d548226316b298797d0eaa7deea0364e3a167))
+* Validate errors, kernel install, remote versions, kernelctl formatting ([b199219](https://github.com/gopcorn/kernel/commit/b199219e1c7fa2682019fdb5d63d3851f3af2300))
+
 ## [0.1.1](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.0...cmd/kernelctl/v0.1.1) (2026-12-08)
 
 
