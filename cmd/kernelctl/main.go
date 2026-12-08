@@ -44,6 +44,8 @@ A running kernel (set KERNEL_URL, default http://127.0.0.1:8080, and KERNEL_ADMI
   kernelctl features tenant <name> <tenant> on|off|clear
                                               give one tenant its own switch (clear removes it)
   kernelctl ops [feature]                     list operations with their access level, required scopes and guards
+  kernelctl policy show                       the policy file in force (KERNEL_POLICY_FILE)
+  kernelctl policy reload                     read the policy file again; a file with a mistake is refused
   kernelctl version
 `
 

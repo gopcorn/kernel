@@ -54,13 +54,13 @@ func TestFeaturesListPrintsATable(t *testing.T) {
 func TestOpsPrintsAccessAndRequires(t *testing.T) {
 	_, got := fakeKernel(t, func(*http.Request) (int, string) {
 		return 200, `[{"name":"orders","ops":[{"name":"place","access":"user"}]},
-		{"name":"pay","ops":[{"name":"balance","access":"user"},{"name":"refund","access":"user","requires":["audit:write","payments:refund"]},{"name":"hook","access":"public","guards":["allow_ips","static_key"]}]}]`
+		{"name":"pay","ops":[{"name":"balance","access":"user"},{"name":"refund","access":"user","requires":["audit:write","payments:refund"]},{"name":"hook","access":"public","guards":["allow_ips","static_key"]},{"name":"close","access":"user","policy_access":"admin","policy_requires":["audit:write"]}]}]`
 	})
 	var out bytes.Buffer
 	if err := run([]string{"ops"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"REQUIRES", "GUARDS", "orders", "place", "refund", "audit:write,payments:refund", "allow_ips,static_key"} {
+	for _, want := range []string{"REQUIRES", "GUARDS", "orders", "place", "refund", "audit:write,payments:refund", "allow_ips,static_key", "POLICY", "access admin +audit:write"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}
