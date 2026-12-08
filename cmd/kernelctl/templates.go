@@ -139,7 +139,8 @@ func main() {
 	// identity provider, an API key or a gateway needs no code change here.
 	if path := os.Getenv("KERNEL_AUTH_CONFIG"); path != "" {
 		chain := loadSignIn(path)
-		opts = append(opts, kernel.WithAuthenticate(chain.Authenticate), kernel.WithMetrics(chain))
+		opts = append(opts, kernel.WithAuthenticate(chain.Authenticate), kernel.WithMetrics(chain),
+			kernel.WithProtectedHeaders(chain.CredentialHeaders()...)) // no feature can read a key
 	} else {
 		log.Print("KERNEL_AUTH_CONFIG is not set: everyone is anonymous, so only Public operations work")
 	}
