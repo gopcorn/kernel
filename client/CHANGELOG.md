@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.3](https://github.com/gopcorn/kernel/compare/client/v0.1.2...client/v0.1.3) (2026-12-08)
+
+
+### Features
+
+* **client:** pass required scopes and caller scopes over the socket ([d4cfe55](https://github.com/gopcorn/kernel/commit/d4cfe55f1e91f7ebca823caa65cc09164c64ae07))
+* **client:** run custom guards in the features process ([d185424](https://github.com/gopcorn/kernel/commit/d185424b76d857a4242afc1f9f28994df6cddfe9))
+* pluggable authentication and authorization (auth phases 1-4) ([7c6ef2c](https://github.com/gopcorn/kernel/commit/7c6ef2cf3789ef2e56fed6a6d9d10023022cb9e6))
+
+
+### Bug Fixes
+
+* **client:** refuse to run unprotected on an older kernel ([965eb6a](https://github.com/gopcorn/kernel/commit/965eb6a44fbd71788e393bc008e91e96d0863066))
+* require the released sdk v0.1.3 and proto v0.1.1 ([84a9800](https://github.com/gopcorn/kernel/commit/84a980067532e84af9e40075af63900e85200ec3))
+* require the released sdk v0.1.3 and proto v0.1.1 ([fda0fc8](https://github.com/gopcorn/kernel/commit/fda0fc833402c20ff3b7bc1e121290ff82c20a3b))
+
 ## [0.1.2](https://github.com/gopcorn/kernel/compare/client/v0.1.1...client/v0.1.2) (2026-12-03)
 
 
