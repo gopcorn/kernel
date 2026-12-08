@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.3](https://github.com/gopcorn/kernel/compare/sdk/v0.1.2...sdk/v0.1.3) (2026-12-08)
+
+
+### Features
+
+* pluggable authentication and authorization (auth phases 1-4) ([7c6ef2c](https://github.com/gopcorn/kernel/commit/7c6ef2cf3789ef2e56fed6a6d9d10023022cb9e6))
+* **sdk:** add request headers and guards to operations ([1e1ce12](https://github.com/gopcorn/kernel/commit/1e1ce12452592c688bccb9e9733a0fbbe72a6507))
+* **sdk:** add scopes to Caller and Requires to Op ([b48cede](https://github.com/gopcorn/kernel/commit/b48cede300743160445932309abb7709676cf1a1))
+
+
+### Bug Fixes
+
+* **sdk:** keep guard secrets and other guards' headers out of feature code ([bd384f5](https://github.com/gopcorn/kernel/commit/bd384f5ffbd65f3d28d1e420dd66a07df19f7433))
+
 ## [0.1.2](https://github.com/gopcorn/kernel/compare/sdk/v0.1.1...sdk/v0.1.2) (2026-12-03)
 
 
