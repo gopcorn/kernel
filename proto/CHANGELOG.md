@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.2](https://github.com/gopcorn/kernel/compare/proto/v0.1.1...proto/v0.1.2) (2026-12-08)
+
+
+### Features
+
+* **proto:** add the feature version to HelloRequest ([5ded5ee](https://github.com/gopcorn/kernel/commit/5ded5ee12ec1ee5d0644fa2b6168c6e5581b920b))
+
+
+### Bug Fixes
+
+* Validate errors, kernel install, remote versions, kernelctl formatting ([b199219](https://github.com/gopcorn/kernel/commit/b199219e1c7fa2682019fdb5d63d3851f3af2300))
+
 ## [0.1.1](https://github.com/gopcorn/kernel/compare/proto/v0.1.0...proto/v0.1.1) (2026-12-08)
 
 
