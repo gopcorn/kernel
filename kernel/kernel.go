@@ -6,6 +6,7 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs" // NEW
 	"log/slog"
 	"net/http"
@@ -51,8 +52,9 @@ type Kernel struct {
 	providers map[reflect.Type]provider  // NEW: typed services, by interface type
 	edges     map[string]map[string]bool // NEW: consumer feature -> features it requires
 
-	metrics  *metrics      // NEW: call counts, see metrics.go
-	inFlight chan struct{} // NEW: nil means no limit; see WithMaxInFlight
+	metrics       *metrics        // NEW: call counts, see metrics.go
+	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
+	inFlight      chan struct{}   // NEW: nil means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
 
@@ -88,6 +90,17 @@ func WithAdminToken(t string) Option { return func(k *Kernel) { k.adminToken = t
 
 // WithAuthenticate sets the function that works out who is calling.
 func WithAuthenticate(a Authenticate) Option { return func(k *Kernel) { k.authn = a } }
+
+// MetricsSource adds its own lines to GET /metrics, in the Prometheus text
+// format. auth.Chain is one: it reports sign-ins per provider.
+type MetricsSource interface {
+	WritePrometheus(w io.Writer)
+}
+
+// WithMetrics adds sources whose metrics GET /metrics also shows.
+func WithMetrics(sources ...MetricsSource) Option {
+	return func(k *Kernel) { k.metricSources = append(k.metricSources, sources...) }
+}
 
 // WithMaxInFlight limits how many HTTP requests run at once. Beyond that the
 // kernel answers 503 straight away instead of queueing without end.

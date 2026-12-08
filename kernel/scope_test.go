@@ -5,6 +5,7 @@ package kernel
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -137,5 +138,20 @@ func BenchmarkDispatchWithRequires(b *testing.B) {
 	ctx := context.Background()
 	for b.Loop() {
 		_ = k.Dispatch(ctx, sdk.Request{Feature: "pay", Op: "refund", Caller: c})
+	}
+}
+
+type fakeSource string
+
+func (f fakeSource) WritePrometheus(w io.Writer) { io.WriteString(w, string(f)) }
+
+func TestMetricsSourcesAppearOnMetrics(t *testing.T) {
+	k := New(WithLogger(quiet), WithAdminToken("tok"), WithMetrics(fakeSource("extra_metric 7\n")))
+	r := httptest.NewRequest("GET", "/metrics", nil)
+	r.Header.Set("Authorization", "Bearer tok")
+	w := httptest.NewRecorder()
+	k.Handler().ServeHTTP(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "extra_metric 7\n") || !strings.Contains(w.Body.String(), "kernel_in_flight") {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
