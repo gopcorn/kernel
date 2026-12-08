@@ -1188,13 +1188,18 @@ How guards work:
 - **A guard can only refuse.** All guards in `Guards` must pass. If one fails, the answer is 401 `guard_failed`. The answer does not tell which check failed. The kernel logs the reason at debug level.
 - **A guard does not sign a caller in.** On a `User` operation, the kernel checks `Access` and `Requires` first.
 - **Order.** Guards run after the checks for access, scopes and body size. Thus a guard never reads a body that is too large. Guards do not run for calls between features. You cannot put guards on an `Internal` operation.
-- **Headers.** A handler sees only the headers that its operation lists in `Headers`. It reads them with `r.Headers.Get(name)`. A guard also sees the headers that it reads itself. You cannot list `Authorization`, `Cookie` or `Proxy-Authorization`, because they contain sign-in credentials. An operation can list 16 headers or fewer.
+- **Headers.** A handler sees only the headers that its operation lists in `Headers`. It reads them with `r.Headers.Get(name)`. An operation can list 16 headers or fewer.
+- **Headers that you cannot read.** These rules stop the kernel at startup if an operation breaks them:
+  - You cannot list `Authorization`, `Cookie` or `Proxy-Authorization`, because they contain sign-in credentials.
+  - You cannot list a header that the sign-in config uses, for example the `api_key` header or the `trusted_header` headers.
+  - You cannot list the header of a `StaticKey` guard, because its value is the secret. A `Custom` guard cannot read it either.
+- **What each guard sees.** A built-in guard sees only the headers that it reads. A `Custom` guard sees the headers that it lists and the headers of the operation. No guard sees the headers of another guard.
 
 Built-in guards:
 
 | Guard | What it checks |
 | --- | --- |
-| `sdk.HMACSHA256(header, secret, opts)` | A signature of the body, hex (default) or base64. It can remove a `Prefix`. With a timestamp header, it refuses old requests, so a copied request cannot be sent again later. |
+| `sdk.HMACSHA256(header, secret, opts)` | A signature of the body, hex (default) or base64. It can remove a `Prefix`. With a timestamp header, it refuses old requests, so a copied request cannot be sent again later. The `Window` must be 1 second or more. |
 | `sdk.StaticKey(header, secret)` | A shared key, compared in constant time. If the sender can sign, use a signature instead. |
 | `sdk.AllowIPs(cidrs...)` | The connection comes from one of the networks. It uses the address of the connection, never `X-Forwarded-For`. |
 | `sdk.Custom(headers, func)` | Your own check. It sees the headers that it lists. |
@@ -1207,7 +1212,7 @@ Secrets:
 
 Other points:
 
-- **Features in a separate process.** Built-in guards go to the kernel as data and run there. The secret is in the environment of the kernel, so the features process does not need it. A `Custom` guard runs in the features process, before the handler.
+- **Features in a separate process.** Built-in guards go to the kernel as data and run there. The secret is in the environment of the kernel, so the features process does not need it. A `Custom` guard runs in the features process, before the handler. The kernel sends to the features process only the headers of the operation and of its `Custom` guards. Headers that only a built-in guard reads stay in the kernel.
 - **Tests.** `sdktest.Host.RunGuards(ctx, op, sdk.GuardRequest{...})` runs the guards of an operation as the kernel does.
 - `kernelctl ops`, the catalog and the admin page show the guards of each operation. They never show the secrets.
 
@@ -1297,6 +1302,7 @@ func main() {
 		kernel.WithAdminToken(os.Getenv("KERNEL_ADMIN_TOKEN")),
 		kernel.WithAuthenticate(signIn.Authenticate),
 		kernel.WithMetrics(signIn),
+		kernel.WithProtectedHeaders(signIn.CredentialHeaders()...), // no feature can read a key
 		kernel.WithTimeout(5*time.Second),
 		kernel.WithMaxBody(1<<20),
 		kernel.WithMaxInFlight(500),
@@ -1338,6 +1344,7 @@ Notes:
 | `WithAdminToken(t)` | none | The bearer token for `/admin`. |
 | `WithAuthenticate(f)` | anonymous | Finds the `Caller` for each HTTP request. |
 | `WithPolicyFile(path)` | none | A policy file that makes operations stricter. See [Policy file](#policy-file). |
+| `WithProtectedHeaders(h...)` | `Authorization`, `Cookie`, `Proxy-Authorization` | Headers that no operation can read. Give it `auth.Chain.CredentialHeaders()`, so that no feature can read an API key or a gateway identity. |
 | `WithMaxInFlight(n)` | no limit | Above `n` HTTP requests at the same time, the kernel answers 503 immediately. |
 | `WithStorage(s)` | in memory | The database. See [section 6](#6-storage-cache-and-events). |
 | `WithBus(b)` | in memory | The event bus. |
@@ -1482,6 +1489,7 @@ The provider types:
 - **`bearer_token`**
   - One shared token, sent as `Authorization: Bearer`. The token must have 16 characters or more.
   - It is only for tokens that are not JWTs.
+  - You can have only one `bearer_token` provider. A second one would never get a request.
 
 The older variables still work when `KERNEL_AUTH_CONFIG` is not set:
 
@@ -1743,6 +1751,8 @@ The kernel waits until `-expect` features connect, then it starts. A feature in 
 - `Subscribe` handlers run in the features process. The kernel sends the events to them over the socket. If a handler returns an error, the bus tries again.
 - Declare `Keys`, `Schema` and `Subscribe` in `Init`. The feature sends them to the kernel when it connects, before the kernel starts.
 - Sign-in, scopes, built-in guards and the policy file run in the kernel. `Custom` guards run in the features process.
+- When the features process connects, the kernel tells it which checks it enforces. If an operation uses `Requires`, `Headers` or `Guards` and the kernel does not enforce them, the features process does not start. Upgrade the kernel.
+- A call from one feature to another never carries the headers of the original HTTP request.
 
 To try it with the example feature:
 
