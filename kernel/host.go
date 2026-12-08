@@ -35,7 +35,34 @@ func (h *scopedHost) Handle(op sdk.Op) {
 	if _, dup := h.e.ops[op.Name]; dup {
 		panic("declared " + op.Name + " twice")
 	}
+	if err := op.ValidateRequires(); err != nil {
+		panic(err.Error())
+	}
+	if err := op.ValidateHeadersAndGuards(); err != nil {
+		panic(err.Error())
+	}
+	op.Requires = op.NormalizedRequires() // our own copies: the feature's slices can no longer change them
+	read := op.GuardHeaders()
+	for _, name := range read { // headers that sign-in uses never reach a feature
+		if h.k.protected[name] {
+			panic("operation " + op.Name + ": " + name + " carries sign-in credentials and cannot be read by an operation")
+		}
+	}
+	g := guardedOp{read: read, forward: op.ForwardHeaders()}
+	for i, guard := range op.Guards {
+		fn, err := guard.Prepare(h.k.getenv) // reads the secret now, so a missing one stops startup
+		if err != nil {
+			panic("operation " + op.Name + ": " + err.Error())
+		}
+		g.guards = append(g.guards, fn)
+		g.sees = append(g.sees, op.GuardSees(i))
+	}
+	op.Headers = op.CanonicalHeaders()
+	op.Guards = append([]sdk.Guard(nil), op.Guards...)
 	h.e.ops[op.Name] = op
+	if len(read) > 0 || len(g.guards) > 0 {
+		h.e.guarded[op.Name] = g
+	}
 }
 
 // Call runs another feature's operation through Dispatch. The caller is

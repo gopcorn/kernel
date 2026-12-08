@@ -51,6 +51,39 @@ func TestFeaturesListPrintsATable(t *testing.T) {
 	}
 }
 
+func TestOpsPrintsAccessAndRequires(t *testing.T) {
+	_, got := fakeKernel(t, func(*http.Request) (int, string) {
+		return 200, `[{"name":"orders","ops":[{"name":"place","access":"user"}]},
+		{"name":"pay","ops":[{"name":"balance","access":"user"},{"name":"refund","access":"user","requires":["audit:write","payments:refund"]},{"name":"hook","access":"public","guards":["allow_ips","static_key"]},{"name":"close","access":"user","policy_access":"admin","policy_requires":["audit:write"]}]}]`
+	})
+	var out bytes.Buffer
+	if err := run([]string{"ops"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"REQUIRES", "GUARDS", "orders", "place", "refund", "audit:write,payments:refund", "allow_ips,static_key", "POLICY", "access admin +audit:write"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if (*got)[0].path != "/admin/catalog" {
+		t.Fatalf("asked for %s", (*got)[0].path)
+	}
+
+	out.Reset()
+	if err := run([]string{"ops", "pay"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "orders") || !strings.Contains(out.String(), "balance") {
+		t.Fatalf("ops pay should list only pay:\n%s", out.String())
+	}
+	if err := run([]string{"ops", "nope"}, io.Discard); err == nil || !strings.Contains(err.Error(), "nope") {
+		t.Fatalf("unknown feature: err = %v", err)
+	}
+	if err := run([]string{"ops", "a", "b"}, io.Discard); err == nil {
+		t.Fatal("two arguments should fail")
+	}
+}
+
 func TestFeatureCommandsSendTheRightRequests(t *testing.T) {
 	_, got := fakeKernel(t, func(*http.Request) (int, string) { return 200, `{"name":"pay","enabled":true,"ops":1}` })
 	for _, args := range [][]string{

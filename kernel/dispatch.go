@@ -26,6 +26,11 @@ func (k *Kernel) Dispatch(ctx context.Context, r sdk.Request) sdk.Response {
 // dispatch holds the checks. Their order is part of the contract: change it
 // and the tests must fail.
 func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response) {
+	// A call from another feature carries the caller's context, which may hold
+	// the outer HTTP request's headers. They belong to that request only.
+	if r.Caller.Kind == sdk.FromFeature && ctx.Value(guardInputKey{}) != nil {
+		ctx = context.WithValue(ctx, guardInputKey{}, guardInput{})
+	}
 	// 1. The feature exists.
 	e := k.features[r.Feature]
 	if e == nil {
@@ -43,17 +48,36 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 		return sdk.Fail(503, "feature_disabled", r.Feature)
 	}
 
-	// 4. The caller is allowed.
-	switch authorize(op.Access, r.Caller) {
+	// 4. The caller is allowed. A policy rule can raise the access level.
+	access := op.Access
+	rule, hasRule := k.ruleFor(r.Feature, r.Op)
+	if hasRule && rule.access > access {
+		access = rule.access
+	}
+	switch authorize(access, r.Caller) {
 	case 401:
 		return sdk.Fail(401, "unauthorized", "sign in first")
 	case 403:
 		return sdk.Fail(403, "forbidden", "you may not call this operation")
 	}
+	// 4b. The caller holds every scope the operation requires.
+	if scope, missing := missingScope(op, r.Caller); missing {
+		return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)
+	}
+	if hasRule && r.Caller.Kind != sdk.FromFeature { // the policy's scopes, on top of the op's own
+		if scope, missing := r.Caller.Scopes.Missing(rule.requires); missing {
+			return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)
+		}
+	}
 
 	// 5. The body is within the size limit.
 	if len(r.Body) > k.maxBody {
 		return sdk.Fail(413, "too_large", "request body exceeds the limit")
+	}
+
+	// 5b. The request passes the op's guards (webhook signatures and the like).
+	if res, refused := k.runGuards(ctx, op, r); refused {
+		return res
 	}
 
 	// 6. Run the handler with a timeout and panic recovery.

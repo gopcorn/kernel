@@ -44,6 +44,28 @@ func (c *client) do(method, path, caller, token string, body []byte) (int, strin
 	return res.StatusCode, string(b)
 }
 
+// opWith calls POST /v1/{feature}/{op} with extra headers.
+func (c *client) opWith(feature, op, caller string, headers map[string]string) (int, string) {
+	c.t.Helper()
+	req, err := http.NewRequest("POST", c.srv.URL+"/v1/"+feature+"/"+op, nil)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	if caller != "" {
+		req.Header.Set("X-Test-Caller", caller)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(b)
+}
+
 // op calls POST /v1/{feature}/{op}.
 func (c *client) op(feature, op, caller string, body []byte) (int, string) {
 	c.t.Helper()

@@ -80,10 +80,15 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 			req.Subscriptions = append(req.Subscriptions, topic)
 		}
 		for _, op := range h.ops {
-			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access)})
+			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access), Requires: op.Requires,
+				Headers: op.Headers, Guards: guardSpecs(op.Guards)})
 		}
-		if _, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true)); err != nil {
+		reply, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true))
+		if err != nil {
 			return fmt.Errorf("hello for %s: %w", h.name, err)
+		}
+		if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
+			return err
 		}
 		cfg.Log.Info("feature joined the kernel", "feature", h.name, "ops", len(h.ops))
 	}
@@ -118,10 +123,21 @@ func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kern
 	if !ok {
 		return nil, status.Error(codes.NotFound, "no such operation")
 	}
-	res := safely(ctx, op, sdk.Request{
+	r := sdk.Request{
 		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
-		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature(), Tenant: in.GetCallerTenant()},
-	})
+		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature(), Tenant: in.GetCallerTenant(),
+			Scopes: sdk.Scopes(in.GetCallerScopes()...)},
+	}
+	forwarded := sdk.Headers(in.GetHeaders())
+	for _, name := range op.Headers { // the handler sees only what the op listed
+		if v, ok := forwarded[name]; ok {
+			if r.Headers == nil {
+				r.Headers = sdk.Headers{}
+			}
+			r.Headers[name] = v
+		}
+	}
+	res := guarded(ctx, op, r, forwarded, in.GetRemoteAddr())
 	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
 }
 
@@ -141,6 +157,82 @@ func (s *invoker) Event(ctx context.Context, in *kernelv1.EventRequest) (*kernel
 }
 
 // safely runs a handler and turns a panic into a 500, as the kernel does.
+// guarded runs the op's custom guards, then the handler. Built-in guards ran
+// in the kernel, which holds their secrets. Calls from other features skip
+// guards, as they do in the kernel.
+func guarded(ctx context.Context, op sdk.Op, r sdk.Request, headers sdk.Headers, remote string) (res sdk.Response) {
+	if r.Caller.Kind != sdk.FromFeature {
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("guard panicked", "feature", r.Feature, "op", r.Op, "panic", p)
+				res = sdk.Fail(500, "internal", "internal error")
+			}
+		}()
+		now := time.Now()
+		for i, g := range op.Guards {
+			if g.Builtin() {
+				continue
+			}
+			// A custom guard sees only its own and the op's listed headers.
+			gr := sdk.GuardRequest{Feature: r.Feature, Op: r.Op, Headers: pick(headers, op.GuardSees(i)), Body: r.Body,
+				RemoteAddr: remote, Caller: r.Caller, Time: now}
+			check, err := g.Prepare(nil) // a custom guard reads no secret through the host
+			if err == nil {
+				err = check(ctx, gr)
+			}
+			if err != nil {
+				slog.Debug("guard refused the request", "feature", r.Feature, "op", r.Op, "reason", err.Error())
+				return sdk.Fail(401, "guard_failed", "the request could not be verified")
+			}
+		}
+	}
+	return safely(ctx, op, r)
+}
+
+// pick copies the named headers that have a value.
+func pick(h sdk.Headers, names []string) sdk.Headers {
+	var out sdk.Headers
+	for _, n := range names {
+		if v, ok := h[n]; ok {
+			if out == nil {
+				out = sdk.Headers{}
+			}
+			out[n] = v
+		}
+	}
+	return out
+}
+
+// checkEnforced refuses to run a feature whose ops declare Requires, Headers
+// or Guards on a kernel that does not say it enforces them. An older kernel
+// ignores those fields, which would leave the ops without their checks.
+func checkEnforced(feature string, ops map[string]sdk.Op, enforces []string) error {
+	has := map[string]bool{}
+	for _, e := range enforces {
+		has[e] = true
+	}
+	for _, op := range ops {
+		for need, used := range map[string]bool{"requires": len(op.Requires) > 0, "headers": len(op.Headers) > 0, "guards": len(op.Guards) > 0} {
+			if used && !has[need] {
+				return fmt.Errorf("feature %s: operation %s uses %s, but the kernel does not enforce it; upgrade the kernel", feature, op.Name, need)
+			}
+		}
+	}
+	return nil
+}
+
+// guardSpecs turns an op's guards into data for the hello.
+func guardSpecs(gs []sdk.Guard) []*kernelv1.GuardSpec {
+	var out []*kernelv1.GuardSpec
+	for _, g := range gs {
+		s := g.Spec()
+		out = append(out, &kernelv1.GuardSpec{Kind: s.Kind, Header: s.Header, Secret: string(s.Secret),
+			TimestampHeader: s.TimestampHeader, WindowMillis: s.Window.Milliseconds(), Prefix: s.Prefix,
+			Encoding: s.Encoding, Cidrs: s.CIDRs, Headers: s.Headers})
+	}
+	return out
+}
+
 func safely(ctx context.Context, op sdk.Op, r sdk.Request) (res sdk.Response) {
 	defer func() {
 		if p := recover(); p != nil {

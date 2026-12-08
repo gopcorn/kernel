@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"math"
 	"net/http"
@@ -64,12 +65,19 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 		writeResponse(w, sdk.Fail(400, "bad_request", "could not read the request body"))
 		return
 	}
+	// Only the headers the op and its guards listed go any further. This runs
+	// after authenticate, so headers a sign-in provider stripped are gone.
+	visible, in, guarded := k.pickHeaders(r, r.PathValue("feature"), r.PathValue("op"))
+	if guarded {
+		ctx = context.WithValue(ctx, guardInputKey{}, in)
+	}
 	res := k.Dispatch(ctx, sdk.Request{ // was k.Dispatch(r.Context(), ...
 		Feature: r.PathValue("feature"),
 		Op:      r.PathValue("op"),
 		Key:     r.Header.Get("Idempotency-Key"), // passed through unchanged
 		Body:    body,                            // passed through unread
 		Caller:  caller,
+		Headers: visible,
 	})
 	if res.Status == http.StatusServiceUnavailable && k.breakers != nil && bytes.Contains(res.Body, []byte(`"circuit_open"`)) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(k.breakers.cfg.Cooldown.Seconds())+1))

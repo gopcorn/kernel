@@ -39,3 +39,17 @@ func authorize(a sdk.Access, c sdk.Caller) int {
 	// level is refused here, so a forgotten access level fails closed.
 	return 403
 }
+
+// missingScope returns the first scope in op.Requires that the caller does
+// not hold. It runs after authorize, so the caller already passed Access.
+//
+// A call from another feature is not checked, for the same reason authorize
+// trusts it: that feature has already checked its own caller. An operator is
+// checked like anyone else; being staff does not grant every scope.
+// op.Requires was sorted and copied when the operation was declared.
+func missingScope(op sdk.Op, c sdk.Caller) (string, bool) {
+	if len(op.Requires) == 0 || c.Kind == sdk.FromFeature {
+		return "", false
+	}
+	return c.Scopes.Missing(op.Requires)
+}

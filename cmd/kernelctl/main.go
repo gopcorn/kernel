@@ -33,12 +33,19 @@ Scaffolding
         --no-get              do not run "go get" / "go mod tidy"
   kernelctl new feature <name>                add features/<name> to the project in the current directory
 
+Sign-in config
+  kernelctl auth check [--no-env] <file>      check a KERNEL_AUTH_CONFIG file as the kernel would at startup
+        --no-env              do not require the secrets it names to be set here
+
 A running kernel (set KERNEL_URL, default http://127.0.0.1:8080, and KERNEL_ADMIN_TOKEN)
   kernelctl features                          list features, state, rollout and tenant switches
   kernelctl features on|off <name>            switch a feature on or off for everyone
   kernelctl features percent <name> <0-100>   roll a feature out to a share of users (100 removes the limit)
   kernelctl features tenant <name> <tenant> on|off|clear
                                               give one tenant its own switch (clear removes it)
+  kernelctl ops [feature]                     list operations with their access level, required scopes and guards
+  kernelctl policy show                       the policy file in force (KERNEL_POLICY_FILE)
+  kernelctl policy reload                     read the policy file again; a file with a mistake is refused
   kernelctl version
 `
 
