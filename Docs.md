@@ -1076,9 +1076,9 @@ go get github.com/gopcorn/kernel/kernel@latest     # in the repository that buil
 go get github.com/gopcorn/kernel/adapters@latest   # for Postgres, Redis, brokers and the other adapters
 ```
 
-Current releases: `sdk` v0.1.3, `kernel` v0.1.2, `adapters` v0.1.2, `conformance` v0.1.2, `client` v0.1.3, `proto` v0.1.1 and `kernelctl` v0.1.1. To find newer releases, use `git tag`.
+Current releases: `sdk` v0.1.3, `kernel` v0.1.3, `adapters` v0.1.2, `conformance` v0.1.2, `client` v0.1.3, `proto` v0.1.1 and `kernelctl` v0.1.1. To find newer releases, use `git tag`.
 
-> **NOTE:** Scopes, guards, the sign-in config (`kernel/auth`) and the policy file need `sdk` v0.1.3, `kernel` v0.1.2, `client` v0.1.3 and `kernelctl` v0.1.1, or later.
+> **NOTE:** Scopes, guards, the sign-in config (`kernel/auth`) and the policy file need `sdk` v0.1.3, `kernel` v0.1.2, `client` v0.1.3 and `kernelctl` v0.1.1, or later. The dashboard and `GET /admin/whoami` need `kernel` v0.1.3 or later.
 
 > **NOTE:** You cannot install `client` v0.1.1, because it requires an `sdk` version that was not published. Use v0.1.2 or later. Before version 1.0, a minor release can change the API.
 
