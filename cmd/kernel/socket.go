@@ -48,7 +48,7 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 	}
 	select {
 	case s.hellos <- remoteFeature{
-		name: in.GetFeature(), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
+		name: in.GetFeature(), version: helloVersion(in), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
 	}:
 		// Tell the features process which checks this kernel enforces, so it
@@ -73,6 +73,7 @@ func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*ker
 // an ordinary sdk.Feature whose operations forward to that process.
 type remoteFeature struct {
 	name     string
+	version  string // from sdk.Versioned in the features process, or ""
 	ops      []*kernelv1.OpInfo
 	features kernelv1.FeaturesClient
 
@@ -83,6 +84,9 @@ type remoteFeature struct {
 }
 
 func (f remoteFeature) Name() string { return f.name }
+
+// Version makes the kernel show the version that the features process sent.
+func (f remoteFeature) Version() string { return f.version }
 
 func (f remoteFeature) Init(h sdk.Host) error {
 	// Declare what the other process asked for, on the kernel's own scoped
