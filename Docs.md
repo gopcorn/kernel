@@ -45,6 +45,7 @@ kernelctl features                          # list: state, version, rollout, ten
 kernelctl features off orders               # now 503 feature_disabled
 kernelctl features percent hello 10         # only 10% of users get hello
 kernelctl features tenant hello acme off    # acme alone is switched off
+kernelctl ops                               # every operation, its access level and required scopes
 ```
 
 The admin page is at `http://localhost:8080/admin/ui`. For a local database, cache and broker, run `make dev-up` in a checkout of the kernel repository (it prints the environment variables to export).
@@ -123,6 +124,7 @@ func (Feature) Init(h sdk.Host) error {
 What to notice:
 
 - `Access: sdk.Public` lets anyone call it. `sdk.User` needs a signed-in user, `sdk.Admin` an operator. Leave it out and every caller gets 403.
+- For a finer rule add `Requires: []string{"counter:reset"}`: the caller must also hold that scope, or gets 403 `missing_scope` (see Scopes in section 3).
 - `sdk.JSON` decodes the body, calls your function and encodes the answer. `sdk.Err(400, ...)` becomes an error response with that status.
 - `InTx` writes all or nothing. A missing key returns `sdk.ErrNotFound`.
 - The handler gets a context that is cancelled when the timeout passes. Hand it to everything that can wait.
@@ -689,7 +691,8 @@ The sections below describe each part in detail.
 | Operation (`sdk.Op`) | One callable thing: a name, an access level and a handler. |
 | Host (`sdk.Host`) | Everything a feature may use: store, cache, bus, logger, calls to other features. A feature cannot reach anything not on this list. |
 | Access | `Public` (anyone), `User` (signed-in user or operator), `Admin` (operator only), `Internal` (other features only). |
-| Caller | Who is calling: `Anonymous`, `EndUser`, `Operator` or `FromFeature`. You supply the code that works this out. |
+| Caller | Who is calling: `Anonymous`, `EndUser`, `Operator` or `FromFeature`, plus the subject, tenant and scopes. You supply the code that works this out. |
+| Scope | A named permission such as `payments:refund`. A caller holds a set of them (`Caller.Scopes`); an operation can require some (`Op.Requires`). |
 
 Request and response bodies are **opaque bytes**. The kernel never parses them; each feature validates its own input.
 
@@ -702,7 +705,8 @@ Request and response bodies are **opaque bytes**. The kernel never parses them; 
 | 1 | Feature exists | 404 `unknown_feature` |
 | 2 | Operation exists (an `Internal` op called from outside also gives 404) | 404 `unknown_op` |
 | 3 | Feature is switched on | 503 `feature_disabled` |
-| 4 | Caller is allowed | 401 `unauthorized` / 403 `forbidden` |
+| 4 | Caller is allowed by the access level | 401 `unauthorized` / 403 `forbidden` |
+| 4b | Caller holds every scope in `Requires` (skipped for calls between features) | 403 `missing_scope` |
 | 5 | Body within the size limit | 413 `too_large` |
 | 6 | The feature's circuit is closed (only when circuit breakers are on) | 503 `circuit_open` |
 | 7 | Handler runs with a timeout and panic recovery | 504 `timeout`, 500 `internal`, or the handler's own status |
@@ -791,9 +795,32 @@ Key points:
 
 - `Name()` must be unique and non-empty. `Init` is called once at startup and is where you call `h.Handle` for each operation.
 - Always set `Access`. Forgetting it means every caller gets 403.
+- `Requires` (optional) lists scopes the caller must also hold. See Scopes below.
 - `sdk.JSON` wraps a typed function as a `Handler`: it decodes the body into your request type, calls you, and encodes the response. Return `sdk.Err(status, code, msg)` for an error with a status, or `sdk.Response{Status: ..., Body: ...}` from a hand-written `Handler` if you want full control. `sdk.Fail(status, code, msg)` builds an error response.
 - `sdk.Request` gives you `Feature`, `Op`, `Key` (the idempotency key from the `Idempotency-Key` header), `Body` and `Caller`.
 - Your handler receives a context that is cancelled when the timeout expires. Pass it to everything that can block, because Go cannot stop a function from outside.
+
+### Scopes
+
+`Access` says what kind of caller may use an operation. `Requires` narrows it to callers who hold named permissions, called scopes:
+
+```go
+h.Handle(sdk.Op{
+	Name:     "refund",
+	Access:   sdk.User,                      // signed in...
+	Requires: []string{"payments:refund"},   // ...and holding this scope
+	Handle:   refund,
+})
+```
+
+- The caller must hold **every** listed scope. One missing gives 403 `missing_scope`, naming the scope.
+- Scopes come from `Caller.Scopes`, which your `authenticate` function fills in. The stock binary reads the JWT `scope` claim, as a space-separated string or a list.
+- Operators are not exempt: an operator needs the scope like anyone else.
+- A call from another feature (`FromFeature`) is not checked for scopes, just as it is not checked for `Access`. The calling feature has already checked its own caller.
+- `Requires` is allowed only with `sdk.User` or `sdk.Admin`. On `Public` or `Internal` it stops startup, as does a name that is not a valid scope.
+- Name scopes `feature:action`, for example `payments:refund`. A name is 1 to 128 letters, digits and `_ . : - /`.
+- `sdk.Caller.Scopes` is an `sdk.ScopeSet`. Build one with `sdk.Scopes("a:b", "c:d")` or `sdk.ParseScopes("a:b c:d")`, and test it with `Has`, `HasAll` or `Missing` inside a handler that needs a rule of its own.
+- The catalog, `kernelctl ops` and the admin page list each operation's required scopes.
 
 ### Registering
 
@@ -907,7 +934,7 @@ REDIS_URL=redis://localhost:6379 \
 | `-expect`, `-wait` | How many features must connect on the socket, and for how long to wait. |
 | `-version` | Print the version and exit. |
 | `KERNEL_ADMIN_TOKEN` | Admin bearer token. |
-| `KERNEL_JWT_SECRET` | Turns on JWT sign-in (HS256, at least 32 bytes). A token must carry `sub` and `exp`; `"role":"operator"` makes the caller an operator, anything else an end user. An optional `tenant` claim sets `Caller.Tenant`. Tokens with `alg` other than HS256, bad signatures, or no/past `exp` are anonymous. |
+| `KERNEL_JWT_SECRET` | Turns on JWT sign-in (HS256, at least 32 bytes). A token must carry `sub` and `exp`; `"role":"operator"` makes the caller an operator, anything else an end user. An optional `tenant` claim sets `Caller.Tenant`, and an optional `scope` claim (space-separated, or a list) sets `Caller.Scopes`. Tokens with `alg` other than HS256, bad signatures, or no/past `exp` are anonymous. |
 | `KERNEL_JWT_ISSUER` | If set, the token's `iss` must match. |
 | `KERNEL_USER_TOKEN` | Older shortcut: one shared token means "an end user". Prefer JWT. |
 | `KERNEL_FLAGS_FILE` | Keep feature flags in this JSON file so they survive a restart (single kernel process). |
@@ -1193,7 +1220,7 @@ All admin routes need `Authorization: Bearer <admin token>` (a token with the ri
 | `GET /admin/features` | `read` | Every feature: name, enabled, operations, version, rollout percent, tenant switches, circuit state. |
 | `PUT /admin/features/{name}` | `flags:write` | `{"enabled": false}` switches a feature for everyone. `{"percent": 10}` limits it to 10% of users (100 removes the limit). Either or both. |
 | `PUT /admin/features/{name}/tenants/{tenant}` | `flags:write` | `{"enabled": true\|false\|null}`: one tenant's own switch. `null` removes it. |
-| `GET /admin/catalog` | `read` | Operations with their access level, request and response shape, and each feature's version. |
+| `GET /admin/catalog` | `read` | Operations with their access level, required scopes, request and response shape, and each feature's version. `kernelctl ops [feature]` prints the access columns. |
 | `GET /admin/metrics` | `metrics` | Counters for calls and statuses, as JSON. |
 | `GET /metrics` | `metrics` | The same in the Prometheus text format. |
 | `GET /admin/ui` | none (the page); its calls need a token | A small web page for all of the above. |
@@ -1289,16 +1316,17 @@ type Host interface {
 
 type Op struct {
 	Name     string
-	Access   Access // Public | User | Admin | Internal
-	Request  any    // sample value, for the catalog
-	Response any    // sample value, for the catalog
+	Access   Access   // Public | User | Admin | Internal
+	Requires []string // scopes the caller must hold; User or Admin only
+	Request  any      // sample value, for the catalog
+	Response any      // sample value, for the catalog
 	Handle   Handler
 }
 
 type Handler func(ctx context.Context, req Request) Response
 ```
 
-Helpers: `sdk.JSON`, `sdk.CallJSON`, `sdk.GetJSON`, `sdk.PutJSON`, `sdk.Err`, `sdk.Fail`, `sdk.Register`, `sdk.Provide`, `sdk.Require`, `sdk.ErrNotFound`.
+Helpers: `sdk.Scopes`, `sdk.ParseScopes`, `sdk.JSON`, `sdk.CallJSON`, `sdk.GetJSON`, `sdk.PutJSON`, `sdk.Err`, `sdk.Fail`, `sdk.Register`, `sdk.Provide`, `sdk.Require`, `sdk.ErrNotFound`.
 
 ### Status codes you will see
 
@@ -1306,6 +1334,7 @@ Helpers: `sdk.JSON`, `sdk.CallJSON`, `sdk.GetJSON`, `sdk.PutJSON`, `sdk.Err`, `s
 | --- | --- | --- |
 | 401 | `unauthorized` | Operation needs a signed-in caller. |
 | 403 | `forbidden` | Signed in but not allowed (or no access level set). |
+| 403 | `missing_scope` | Allowed by the access level, but missing a scope the operation requires. |
 | 404 | `unknown_feature` / `unknown_op` | Missing, or `Internal` called from outside. |
 | 413 | `too_large` | Body over `WithMaxBody`. |
 | 500 | `internal` | The handler panicked. Details are in the log, not the response. |
