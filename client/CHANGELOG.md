@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.4](https://github.com/gopcorn/kernel/compare/client/v0.1.3...client/v0.1.4) (2026-12-08)
+
+
+### Features
+
+* **client:** send each feature's version to the kernel ([884f91b](https://github.com/gopcorn/kernel/commit/884f91b5a273d6987b06af0513ab7468f001daa2))
+
+
+### Bug Fixes
+
+* **client:** require sdk v0.1.4 and proto v0.1.2 ([76e9cc4](https://github.com/gopcorn/kernel/commit/76e9cc4596956628cb08fd03e536c5774d014f37))
+* Validate errors, kernel install, remote versions, kernelctl formatting ([b199219](https://github.com/gopcorn/kernel/commit/b199219e1c7fa2682019fdb5d63d3851f3af2300))
+
 ## [0.1.3](https://github.com/gopcorn/kernel/compare/client/v0.1.2...client/v0.1.3) (2026-12-08)
 
 
