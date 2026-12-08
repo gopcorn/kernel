@@ -3,30 +3,174 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kernel admin</title>
+<title>Kernel</title>
 <link rel="stylesheet" href="/admin/ui/style.css">
 </head>
 <body>
-<header>
-  <h1>Kernel admin</h1>
-  <form id="login" autocomplete="off">
-    <label for="token">Admin token</label>
-    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="paste a token">
-    <button type="submit">Connect</button>
-    <button type="button" id="logout" hidden>Forget token</button>
-  </form>
-</header>
-<main>
-  <p id="status" role="status"></p>
-  <section id="features-section" hidden>
-    <h2>Features</h2>
-    <p class="hint">A tenant's own switch beats the global one. A rollout limits an enabled feature to a share of users (the same users every time).</p>
-    <table id="features">
-      <thead><tr><th>Feature</th><th>State</th><th>Global</th><th>Rollout</th><th>Tenants</th><th>Operations</th></tr></thead>
-      <tbody></tbody>
-    </table>
-  </section>
-</main>
+
+<!-- Connect: shown until a token is accepted. -->
+<div id="connect" class="connect">
+  <main class="connect-box">
+    <div class="brand brand-lg"><span class="logo">K</span><span>Kernel</span></div>
+    <form id="login" class="card connect-card" autocomplete="off">
+      <div class="stack-6">
+        <h1 class="h-connect">Connect to the kernel</h1>
+        <p class="muted">Paste an admin token. You will see and change only what its scopes allow.</p>
+      </div>
+      <div class="stack-6">
+        <label for="token" class="label">Admin token</label>
+        <input id="token" class="input mono" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a token" required>
+      </div>
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <button type="submit" class="btn btn-primary">Connect</button>
+      <p class="small muted">The token is kept for this browser tab only, and closing the tab forgets it.</p>
+    </form>
+    <p class="small muted center">Tokens come from <span class="mono">KERNEL_ADMIN_TOKEN</span> or the tokens file. Ask whoever runs the kernel for one with the scopes you need.</p>
+  </main>
+</div>
+
+<!-- The dashboard. -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <div class="brand"><span class="logo">K</span><span>Kernel</span></div>
+      <nav id="nav" class="nav" aria-label="Sections">
+        <a href="#overview" data-view="overview"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Overview</a>
+        <a href="#features" data-view="features"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="5"></rect><circle cx="16" cy="12" r="2"></circle></svg>Features</a>
+        <a href="#operations" data-view="operations"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>Operations</a>
+        <a href="#access" data-view="access"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Access</a>
+      </nav>
+      <div class="who">
+        <span class="chip">Token <b id="me-name"></b></span>
+        <button type="button" id="logout" class="link-btn">Disconnect</button>
+      </div>
+    </div>
+  </header>
+
+  <p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
+
+  <!-- Overview -->
+  <main id="view-overview" class="wrap view" hidden>
+    <div class="page-head">
+      <div class="stack-6">
+        <h1>Overview</h1>
+        <p id="ov-status" class="status-line"></p>
+      </div>
+      <div class="row-12">
+        <span id="ov-updated" class="small muted"></span>
+        <button type="button" id="refresh" class="btn">Refresh</button>
+      </div>
+    </div>
+    <section id="ov-kpis" class="kpis" aria-label="Key numbers"></section>
+    <div class="split">
+      <div class="split-main">
+        <section class="card">
+          <div class="card-head"><h2>Needs attention</h2><span id="ov-att-count" class="small muted"></span></div>
+          <ul id="ov-attention" class="list"></ul>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Features</h2><a href="#features">Manage features</a></div>
+          <div class="scroll">
+            <table class="table">
+              <thead><tr><th>Feature</th><th>State</th><th class="num">Req/s</th><th class="num">5xx</th><th class="num">p95</th></tr></thead>
+              <tbody id="ov-features"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+      <div class="split-side">
+        <section class="card pad">
+          <div class="card-head-flat"><h2>Responses</h2><span id="ov-resp-window" class="small muted"></span></div>
+          <div id="ov-resp-bar" class="resp-bar" aria-hidden="true"><span class="ok"></span><span class="warn"></span><span class="bad"></span></div>
+          <dl id="ov-resp" class="resp-dl"></dl>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Sign-in</h2><a href="#access">Details</a></div>
+          <ul id="ov-signin" class="list list-tight"></ul>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- Features -->
+  <main id="view-features" class="wrap view" hidden>
+    <div class="stack-6">
+      <h1>Features</h1>
+      <p class="muted lede">Switch features on or off, roll them out to a share of users, or give one tenant its own switch. A tenant switch beats the global one.</p>
+    </div>
+    <div class="toolbar">
+      <label for="feat-search" class="sr-only">Find a feature</label>
+      <input id="feat-search" class="input search" type="search" placeholder="Find a feature">
+      <div id="feat-filters" class="chips" role="group" aria-label="Show"></div>
+    </div>
+    <div class="split">
+      <section class="card split-main scroll" aria-label="All features">
+        <table class="table">
+          <thead><tr><th>Feature</th><th>Switch</th><th>Rollout</th><th>Tenants</th><th>Circuit</th></tr></thead>
+          <tbody id="feat-rows"></tbody>
+        </table>
+        <p id="feat-empty" class="empty" hidden>No feature matches.</p>
+      </section>
+      <aside id="feat-detail" class="card split-side detail" aria-live="polite"></aside>
+    </div>
+  </main>
+
+  <!-- Operations -->
+  <main id="view-operations" class="wrap view" hidden>
+    <div class="stack-6">
+      <h1>Operations</h1>
+      <p class="muted lede">Every operation the kernel serves, who may call it, and the checks that run before its handler.</p>
+    </div>
+    <div class="toolbar">
+      <label for="op-search" class="sr-only">Find an operation</label>
+      <input id="op-search" class="input search" type="search" placeholder="Find an operation or a scope">
+      <div id="op-filters" class="chips" role="group" aria-label="Access"></div>
+    </div>
+    <section class="card scroll" aria-label="Operations">
+      <table class="table table-wide">
+        <thead><tr><th>Operation</th><th>Access</th><th>Requires</th><th>Guards</th><th>Policy adds</th><th>Takes</th></tr></thead>
+        <tbody id="op-rows"></tbody>
+      </table>
+      <p id="op-empty" class="empty" hidden>No operation matches.</p>
+    </section>
+    <section class="checks" aria-label="Order of checks">
+      <b>Checks run in this order:</b>
+      <span class="pill-out">feature on</span><span aria-hidden="true">→</span>
+      <span class="pill-out">access</span><span aria-hidden="true">→</span>
+      <span class="pill-out">scopes</span><span aria-hidden="true">→</span>
+      <span class="pill-out">body size</span><span aria-hidden="true">→</span>
+      <span class="pill-out">guards</span><span aria-hidden="true">→</span>
+      <span class="pill-out">handler</span>
+      <span>Calls between features skip scopes, guards and the policy.</span>
+    </section>
+  </main>
+
+  <!-- Access -->
+  <main id="view-access" class="wrap view" hidden>
+    <div class="stack-6">
+      <h1>Access</h1>
+      <p class="muted lede">How callers sign in, what this admin token may do, and the policy that makes operations stricter.</p>
+    </div>
+    <div class="split">
+      <section class="card split-main">
+        <div class="card-head">
+          <div class="stack-2"><h2>Sign-in providers</h2><span class="small muted">Tried in order. The first that recognises a credential decides.</span></div>
+          <span class="small muted">since the kernel started</span>
+        </div>
+        <div class="scroll">
+          <table class="table">
+            <thead><tr><th>Provider</th><th class="num">Accepted</th><th class="num">Rejected</th><th>Share rejected</th></tr></thead>
+            <tbody id="ac-providers"></tbody>
+          </table>
+        </div>
+        <p id="ac-note" class="card-foot"></p>
+      </section>
+      <section id="ac-token" class="card pad split-side stack-12"></section>
+    </div>
+    <section id="ac-policy" class="card"></section>
+  </main>
+</div>
+
 <script src="/admin/ui/app.js"></script>
 </body>
 </html>
