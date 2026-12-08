@@ -31,6 +31,16 @@ func Relay() sdk.Feature {
 				}
 				return res
 			}})
+		// shout calls echo.shout, which requires a scope. A call from a
+		// feature is not checked for scopes, so this succeeds for anyone.
+		h.Handle(sdk.Op{Name: "shout", Access: sdk.Public,
+			Handle: func(ctx context.Context, _ sdk.Request) sdk.Response {
+				res, err := h.Call(ctx, "echo", "shout", "", nil)
+				if err != nil {
+					return sdk.Fail(502, "call_failed", err.Error())
+				}
+				return res
+			}})
 		return nil
 	}}
 }

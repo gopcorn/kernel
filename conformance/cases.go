@@ -56,6 +56,42 @@ func accessLevels(t *testing.T, c *client) {
 	}
 }
 
+func requiredScopes(t *testing.T, c *client) {
+	cases := []struct {
+		caller string
+		want   int
+		code   string
+	}{
+		{"", 401, "unauthorized"},          // Access is checked first
+		{"user", 403, "missing_scope"},     // signed in, without the scope
+		{"operator", 403, "missing_scope"}, // being staff does not grant scopes
+		{"support", 204, ""},               // holds echo:shout
+	}
+	for _, tc := range cases {
+		s, b := c.op("echo", "shout", tc.caller, nil)
+		if s != tc.want || !strings.Contains(b, tc.code) {
+			t.Errorf("echo.shout as %q = %d %s, want %d %s", tc.caller, s, b, tc.want, tc.code)
+		}
+	}
+	// Ops without Requires are unchanged for a caller who holds scopes.
+	if s, b := c.op("echo", "whoami", "support", nil); s != 200 {
+		t.Errorf("echo.whoami as support = %d %s, want 200", s, b)
+	}
+}
+
+func scopesBetweenFeatures(t *testing.T, c *client) {
+	s, b := c.op("relay", "shout", "", nil)
+	c.want(204, s, b)
+}
+
+func catalogRequires(t *testing.T, c *client) {
+	s, b := c.admin("GET", "/admin/catalog", nil)
+	c.want(200, s, b)
+	if !strings.Contains(b, `"requires":["echo:shout"]`) {
+		t.Fatalf("catalog does not list echo.shout's scope: %s", b)
+	}
+}
+
 func callerReachesHandler(t *testing.T, c *client) {
 	s, b := c.op("echo", "whoami", "user", nil)
 	c.want(200, s, b)
