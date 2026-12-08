@@ -167,6 +167,7 @@ func (k *Kernel) routes() {
 	k.mux.HandleFunc("PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
 	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly("read", k.catalog))
 	k.mux.HandleFunc("GET /admin/policy", k.adminOnly("read", k.showPolicy))
+	k.mux.HandleFunc("GET /admin/whoami", k.whoami)
 	k.mux.HandleFunc("POST /admin/policy/reload", k.adminOnly("policy:write", k.reloadPolicy))
 	k.mux.HandleFunc("GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
 	k.mux.HandleFunc("GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))

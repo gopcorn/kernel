@@ -74,7 +74,7 @@ This procedure takes approximately five minutes. It makes a project with one fea
    kernelctl policy show                       # the policy file in force; "policy reload" reads it again
    ```
 
-The admin page is at `http://localhost:8080/admin/ui`.
+The dashboard is at `http://localhost:8080/admin/ui`. Paste the admin token to sign in.
 
 To get a local database, cache and broker, run `make dev-up` in a checkout of the kernel repository. The command shows the environment variables to export.
 
@@ -1841,13 +1841,32 @@ All admin routes need `Authorization: Bearer <admin token>`. The token must have
 | `POST /admin/policy/reload` | `policy:write` | Reads the policy file again. If the file has an error, the kernel refuses it and keeps the old policy. The audit log records both results. |
 | `GET /admin/metrics` | `metrics` | Counts of calls and statuses, as JSON. |
 | `GET /metrics` | `metrics` | The same counts, in the Prometheus text format. |
-| `GET /admin/ui` | none for the page; its calls need a token | A small web page for all of the above. |
+| `GET /admin/whoami` | any valid token | The name and scopes of the token that calls it. It never returns the token. The dashboard uses it to show who is signed in and to disable actions the token cannot do. |
+| `GET /admin/ui` | none for the page; its calls need a token | The dashboard. See below. |
 
 ```sh
 curl -X PUT localhost:8080/admin/features/hello \
   -H "Authorization: Bearer $KERNEL_ADMIN_TOKEN" -d '{"enabled": false}'
 # now POST /v1/hello/say returns 503 feature_disabled
 ```
+
+### Dashboard
+
+The kernel serves a dashboard at `/admin/ui`. It uses only the admin API, with the token that you paste. The token stays in the browser tab, and the page forgets it when you close the tab.
+
+| View | What it shows and does |
+| --- | --- |
+| Overview | Readiness, requests per second, the share of server errors, p95 latency, requests in flight, items that need attention, a summary of each feature, and sign-in results. |
+| Features | Switch a feature on or off, set a rollout (0, 10, 50 or 100 %), and add or remove tenant switches. It also shows the circuit state and the operations of each feature. |
+| Operations | Each operation with its access level, required scopes, guards, policy additions and request fields. You can search and filter by access level. |
+| Access | Accepted and rejected sign-ins for each provider, the scopes of your token, and the policy file. You can reload the policy. |
+
+- The dashboard refreshes every 10 seconds while the tab is visible.
+- Rates come from the difference between two reads of `/metrics`. Thus the first rates show after a few seconds. Latency shows as the upper limit of a histogram bucket, for example "≤ 25 ms".
+- Actions that your token cannot do are disabled, with the reason. For example, "Reload policy" needs the scope `policy:write`.
+- The traffic numbers need the scope `metrics`. Without it, the page shows the rest.
+- Each change goes to the audit log under the name of your token.
+- On a phone, the sections move to a bar at the bottom of the screen.
 
 ### Policy file
 

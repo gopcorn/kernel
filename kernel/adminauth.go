@@ -97,6 +97,24 @@ func (k *Kernel) identify(r *http.Request) (AdminToken, bool) {
 	return who, ok
 }
 
+// GET /admin/whoami: the name and scopes of the token that made the request,
+// so the admin page can show who is signed in and hide what the token may not
+// do. Any valid token may ask; the token itself is never returned.
+func (k *Kernel) whoami(w http.ResponseWriter, r *http.Request) {
+	id := requestIDFor(r)
+	w.Header().Set("X-Request-ID", id)
+	r = r.WithContext(withRequestID(r.Context(), id))
+	who, ok := k.identify(r)
+	if !ok {
+		k.audit(r.Context(), r, AuditEvent{Action: "admin.denied", Outcome: "unauthenticated", Detail: map[string]string{"path": r.URL.Path}})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+	scopes := slices.Clone(who.Scopes)
+	slices.Sort(scopes)
+	writeJSON(w, http.StatusOK, map[string]any{"name": who.Name, "scopes": scopes})
+}
+
 // adminOnly requires a valid admin token that holds scope. No token or an
 // unknown one is 401; a known token without the scope is 403. Both are audited.
 func (k *Kernel) adminOnly(scope string, next http.HandlerFunc) http.HandlerFunc {
