@@ -37,6 +37,22 @@ message OpInfo {
   string name = 1;
   int32 access = 2; // the number of an sdk.Access: 1 public, 2 user, 3 admin, 4 internal
   repeated string requires = 3; // scopes the caller must hold (sdk.Op.Requires)
+  repeated string headers = 4;  // request headers the handler may read (sdk.Op.Headers)
+  repeated GuardSpec guards = 5; // built-in guards run in the kernel; "custom" ones in the features process
+}
+
+// GuardSpec is an sdk.GuardSpec. Secret names an environment variable of the
+// kernel; the secret itself never crosses the socket.
+message GuardSpec {
+  string kind = 1; // hmac_sha256, static_key, allow_ips or custom
+  string header = 2;
+  string secret = 3;
+  string timestamp_header = 4;
+  int64 window_seconds = 5;
+  string prefix = 6;
+  string encoding = 7;
+  repeated string cidrs = 8;
+  repeated string headers = 9; // custom: the headers it reads
 }
 
 message HelloRequest {
@@ -148,6 +164,8 @@ message InvokeRequest {
   string caller_feature = 7;
   string caller_tenant = 8;
   repeated string caller_scopes = 9; // sdk.Caller.Scopes, one name per entry
+  map<string, string> headers = 10;  // only those the op and its guards listed
+  string remote_addr = 11;           // the HTTP connection's address, for custom guards
 }
 
 message Reply {
