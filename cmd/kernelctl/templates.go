@@ -11,6 +11,7 @@ var projectFiles = map[string]string{
 	"cmd/server/main.go":           mainTmpl,
 	"features/hello/hello.go":      featureGo,
 	"features/hello/hello_test.go": featureTestGo,
+	"auth.example.yaml":            authExampleYAML,
 }
 
 const goModTmpl = `module <<.Module>>
@@ -58,8 +59,47 @@ github.com/gopcorn/kernel/sdk. Only cmd/server imports the kernel.
 
 Set KERNEL_FLAGS_FILE=flags.json so switches survive a restart.
 
-Before production, replace authenticate in cmd/server/main.go with real sign-in,
-and read the kernel's Docs.md for storage, events and the stock binary.
+## Sign-in
+
+Without KERNEL_AUTH_CONFIG everyone is anonymous and only Public operations
+work. Copy auth.example.yaml, keep the providers you use, check it, and point
+the server at it:
+
+    cp auth.example.yaml auth.yaml
+    kernelctl auth check auth.yaml
+    KERNEL_AUTH_CONFIG=auth.yaml go run ./cmd/server
+
+Read the kernel's Docs.md for sign-in, storage, events and the stock binary.
+`
+
+const authExampleYAML = `# Sign-in providers, tried in order. Each request goes to the first provider
+# that recognises its credential, and that provider's answer is final.
+# Keep the ones you use, then: kernelctl auth check auth.yaml
+providers:
+  # Tokens from your identity provider, checked with its public keys.
+  - name: idp
+    jwt:
+      algorithm: RS256
+      jwks_url: https://login.example.com/.well-known/jwks.json
+      issuer: https://login.example.com
+      audience: <<.Module>>
+      # claims: {subject: sub, tenant: tenant, scopes: scope, role: role}
+      # operator_role: operator
+
+  # API keys for partners and machines, in a file of SHA-256 hashes:
+  #   printf %s "$KEY" | shasum -a 256
+  # Send kill -HUP to the server after editing it.
+  # - name: partners
+  #   api_key:
+  #     header: X-Api-Key
+  #     keys_file: api-keys.yaml
+
+  # An identity set by a gateway in front of this server. The header is
+  # ignored, and removed, on requests from anywhere else.
+  # - name: gateway
+  #   trusted_header:
+  #     header: X-Authenticated-User
+  #     from_cidrs: [10.0.0.0/8]
 `
 
 const mainTmpl = `// cmd/server/main.go
@@ -78,7 +118,7 @@ import (
 	"time"
 
 	"github.com/gopcorn/kernel/kernel"
-	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/kernel/auth"
 
 	"<<.Module>>/features/hello"
 	// kernelctl:imports
@@ -91,10 +131,17 @@ func main() {
 	}
 	opts := []kernel.Option{
 		kernel.WithAdminToken(token),
-		kernel.WithAuthenticate(authenticate),
 		kernel.WithTimeout(5 * time.Second),
 		kernel.WithMaxInFlight(500),
 		kernel.WithCircuitBreaker(kernel.CircuitBreaker{}),
+	}
+	// Sign-in comes from a config file (see auth.example.yaml), so adding an
+	// identity provider, an API key or a gateway needs no code change here.
+	if path := os.Getenv("KERNEL_AUTH_CONFIG"); path != "" {
+		chain := loadSignIn(path)
+		opts = append(opts, kernel.WithAuthenticate(chain.Authenticate), kernel.WithMetrics(chain))
+	} else {
+		log.Print("KERNEL_AUTH_CONFIG is not set: everyone is anonymous, so only Public operations work")
 	}
 	if path := os.Getenv("KERNEL_FLAGS_FILE"); path != "" {
 		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(path)))
@@ -132,12 +179,25 @@ func must(err error) {
 	}
 }
 
-// authenticate maps an HTTP request to a Caller. This one treats everybody as
-// anonymous, so only Public operations work. Replace it with your sign-in:
-// verify the credential, then return sdk.Caller{Kind: sdk.EndUser,
-// Subject: userID, Tenant: tenantID}.
-func authenticate(r *http.Request) sdk.Caller {
-	return sdk.Caller{}
+// loadSignIn builds the sign-in chain from a config file. A mistake in it
+// stops the server rather than letting callers in. SIGHUP re-reads API keys.
+func loadSignIn(path string) *auth.Chain {
+	cfg, err := auth.LoadFile(path)
+	must(err)
+	chain, err := auth.New(cfg)
+	must(err)
+	chain.Start(context.Background()) // fetches JWKS keys, then keeps them fresh
+	log.Printf("sign-in providers: %v", chain.Names())
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		for range hup {
+			if err := chain.Reload(); err != nil {
+				log.Printf("sign-in reload failed, old keys kept: %v", err)
+			}
+		}
+	}()
+	return chain
 }
 `
 

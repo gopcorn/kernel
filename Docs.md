@@ -46,6 +46,7 @@ kernelctl features off orders               # now 503 feature_disabled
 kernelctl features percent hello 10         # only 10% of users get hello
 kernelctl features tenant hello acme off    # acme alone is switched off
 kernelctl ops                               # every operation, its access level and required scopes
+kernelctl auth check auth.yaml              # check a sign-in config before deploying it
 ```
 
 The admin page is at `http://localhost:8080/admin/ui`. For a local database, cache and broker, run `make dev-up` in a checkout of the kernel repository (it prints the environment variables to export).
@@ -621,7 +622,7 @@ export DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres   # store, mi
 export REDIS_URL=redis://localhost:6379                              # cache
 export KAFKA_BROKERS=localhost:9092                                  # events (or RABBITMQ_URL, NATS_URL)
 export KERNEL_ADMIN_TOKEN=change-me-please-0123
-export KERNEL_JWT_SECRET=<at least 32 random bytes>                   # sign-in; see section 4
+export KERNEL_AUTH_CONFIG=/etc/kernel/auth.yaml                       # sign-in; see section 4
 
 # -expect is the number of features that will connect (here 3)
 ./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 3 -wait 30s &
@@ -814,7 +815,7 @@ h.Handle(sdk.Op{
 ```
 
 - The caller must hold **every** listed scope. One missing gives 403 `missing_scope`, naming the scope.
-- Scopes come from `Caller.Scopes`, which your `authenticate` function fills in. The stock binary reads the JWT `scope` claim, as a space-separated string or a list.
+- Scopes come from `Caller.Scopes`, which your `authenticate` function fills in. With a sign-in config they come from the JWT `scope` claim (a space-separated string or a list), an API key's entry, or a gateway's scopes header.
 - Operators are not exempt: an operator needs the scope like anyone else.
 - A call from another feature (`FromFeature`) is not checked for scopes, just as it is not checked for `Access`. The calling feature has already checked its own caller.
 - `Requires` is allowed only with `sdk.User` or `sdk.Admin`. On `Public` or `Internal` it stops startup, as does a name that is not a valid scope.
@@ -897,7 +898,7 @@ Notes:
 - `k.Use(f)` loads one feature explicitly (before `Start`). After `Start` the kernel is sealed and `Use` returns an error.
 - `k.Handler()` returns an `http.Handler` if you want to mount the kernel inside your own server instead of using `k.Server`.
 - Without `WithAdminToken` the admin API refuses everybody.
-- `WithAuthenticate` defaults to "everyone is anonymous".
+- `WithAuthenticate` defaults to "everyone is anonymous". Instead of writing `authenticate` yourself you can load a sign-in config with `kernel/auth`; see Sign-in below.
 
 ### Options
 
@@ -913,6 +914,7 @@ Notes:
 | `WithStorage(s)` | in memory | Database backend (see section 6). |
 | `WithBus(b)` | in memory | Event bus. |
 | `WithCache(c)` | in memory | Cache backend. |
+| `WithMetrics(s...)` | none | Extra sources for `GET /metrics`, such as an `auth.Chain`. |
 
 ### The ready-made binary
 
@@ -934,9 +936,10 @@ REDIS_URL=redis://localhost:6379 \
 | `-expect`, `-wait` | How many features must connect on the socket, and for how long to wait. |
 | `-version` | Print the version and exit. |
 | `KERNEL_ADMIN_TOKEN` | Admin bearer token. |
-| `KERNEL_JWT_SECRET` | Turns on JWT sign-in (HS256, at least 32 bytes). A token must carry `sub` and `exp`; `"role":"operator"` makes the caller an operator, anything else an end user. An optional `tenant` claim sets `Caller.Tenant`, and an optional `scope` claim (space-separated, or a list) sets `Caller.Scopes`. Tokens with `alg` other than HS256, bad signatures, or no/past `exp` are anonymous. |
-| `KERNEL_JWT_ISSUER` | If set, the token's `iss` must match. |
-| `KERNEL_USER_TOKEN` | Older shortcut: one shared token means "an end user". Prefer JWT. |
+| `KERNEL_AUTH_CONFIG` | The sign-in config file (see Sign-in below). Use this or the three older variables that follow, not both. |
+| `KERNEL_JWT_SECRET` | Older: turns on JWT sign-in (HS256, at least 32 bytes). A token must carry `sub` and `exp`; `"role":"operator"` makes the caller an operator, anything else an end user. An optional `tenant` claim sets `Caller.Tenant`, and an optional `scope` claim (space-separated, or a list) sets `Caller.Scopes`. Tokens with `alg` other than HS256, bad signatures, or no/past `exp` are anonymous. |
+| `KERNEL_JWT_ISSUER` | Older: if set, the token's `iss` must match. |
+| `KERNEL_USER_TOKEN` | Older: one shared token means "an end user". Prefer JWT or API keys. |
 | `KERNEL_FLAGS_FILE` | Keep feature flags in this JSON file so they survive a restart (single kernel process). |
 | `MARIADB_DSN` | Enables MariaDB/MySQL storage instead of Postgres, for example `user:pass@tcp(127.0.0.1:3306)/`. Set only one of `DATABASE_URL` and `MARIADB_DSN`. Same key-value store, per-feature database, migrations and request transactions; no per-feature role and no durable outbox yet. |
 | `REDIS_URL` / `VALKEY_URL` | Cache backend. `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs are accepted; Valkey uses the same adapter. Set only one. |
@@ -955,6 +958,82 @@ REDIS_URL=redis://localhost:6379 \
 | `KAFKA_BROKERS` | Send events through Kafka or Redpanda: `host1:9092,host2:9092`. Set only one broker. |
 | `KERNEL_EVENT_GROUP` | Consumer group for broker events (default `kernel`). Kernels in one group share the work; a different group gets its own copy. |
 | `DATABASE_URL` | Enables Postgres storage and the outbox. Feature flags are then stored in Postgres (`kernel.flags`) unless `KERNEL_FLAGS_FILE` is set. |
+
+### Sign-in
+
+The stock binary (and a project made with `kernelctl new project`) reads its sign-in rules from the YAML file named by `KERNEL_AUTH_CONFIG`. Adding an identity provider, an API key or a gateway is a change to that file, not to code. Check a file before you deploy it:
+
+```sh
+kernelctl auth check auth.yaml           # as the kernel would at startup, secrets included
+kernelctl auth check --no-env auth.yaml  # on a machine without the secrets
+```
+
+```yaml
+providers:                      # tried in this order
+  - name: idp                   # shows in logs and metrics
+    jwt:
+      algorithm: RS256          # HS256, RS256 or ES256; tokens naming another are rejected
+      jwks_url: https://login.example.com/.well-known/jwks.json
+      issuer: https://login.example.com
+      audience: shop            # optional: must be in the token's aud
+      claims: {subject: sub, tenant: tenant, scopes: scope, role: role}   # these are the defaults
+      operator_role: operator   # a role (string or list) that makes the caller an operator
+  - name: partners
+    api_key:
+      header: X-Api-Key         # the default
+      keys_file: api-keys.yaml  # relative to this file
+  - name: gateway
+    trusted_header:
+      header: X-Authenticated-User
+      tenant_header: X-Authenticated-Tenant   # optional
+      scopes_header: X-Authenticated-Scopes   # optional, space-separated
+      from_cidrs: [10.0.0.0/8]
+  - name: legacy
+    bearer_token:
+      token_env: KERNEL_USER_TOKEN   # one shared token; prefer API keys
+```
+
+How a request is decided:
+
+- **The first provider that recognises the credential decides, and its answer is final.** Providers recognise requests by shape: a JWT (from their issuer, when one is set), a header that is present, a bearer token that is not a JWT. A credential that provider rejects makes the caller anonymous; it is never tried by the next provider, so a forged token cannot fall through to a weaker check.
+- **No credential means anonymous**, never an error. Public operations still work; others answer 401.
+- **The decoding is strict.** An unknown field, a field under the wrong provider, a missing secret, a secret that is too short or a broken keys file stops the kernel from starting.
+
+Each provider type:
+
+- **`jwt`**. HS256 takes its secret from the environment variable named by `secret_env` (at least 32 bytes); the secret never goes in the file. RS256 and ES256 take public keys from `jwks_url` (https, except on localhost). The keys are fetched at start and every `jwks_refresh` (default 1h), in the background. A token with an unknown key id is rejected and starts a refresh, at most once per `jwks_min_refresh` (default 5m), so a key rotation is picked up quickly but a flood of bad tokens cannot hammer the identity provider. A token must name its key id (`kid`). Keys named inside a token (`jku`, `jwk`, `x5u`) are never used. A token needs `exp`; `nbf` and `iss` are checked when present or configured. With more than one `jwt` provider, each needs its own `issuer`.
+- **`api_key`**. The keys file holds SHA-256 hashes, never the keys:
+
+  ```yaml
+  keys:
+    - name: acme-prod                 # shows in logs; not secret
+      sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+      subject: partner:acme
+      tenant: acme                    # optional
+      scopes: [catalog:read]          # optional
+      operator: false                 # optional
+  ```
+
+  Make a hash with `printf %s "$KEY" | shasum -a 256`. Send the kernel `SIGHUP` after editing the file to add or revoke keys without a restart; a file that fails to load keeps the old keys and logs the error.
+- **`trusted_header`**. For a gateway that has already signed the user in. The headers count only on connections from `from_cidrs` (the connection's own address; `X-Forwarded-For` is never read) and are removed from every other request. The caller is always an end user, never an operator. If anything can reach the kernel without going through the gateway, prefer a `jwt` provider with a token the gateway signs.
+- **`bearer_token`**. One shared token (at least 16 characters) sent as `Authorization: Bearer`, for tokens that are not JWTs.
+
+The older variables still work when `KERNEL_AUTH_CONFIG` is not set: `KERNEL_JWT_SECRET` and `KERNEL_JWT_ISSUER` become a `jwt` provider named `jwt`, and `KERNEL_USER_TOKEN` a `bearer_token` provider named `user-token`. Setting both the file and the older variables is an error.
+
+At startup the kernel logs the provider names (never secrets). Rejections are logged at debug level with the provider and the reason, never the credential. `GET /metrics` counts outcomes in `kernel_auth_requests_total{provider,result}`, where `result` is `accepted`, `rejected`, or `none` (no provider recognised the request). A sharp rise in `rejected` is worth an alert.
+
+Cost per request, measured on one core of a laptop: HS256 about 1.2 µs, RS256 about 29 µs, ES256 about 56 µs, an API key or gateway header about 0.1 µs, and no credential about 0.06 µs.
+
+In your own `main`, the same thing is a few lines:
+
+```go
+cfg, err := auth.LoadFile(os.Getenv("KERNEL_AUTH_CONFIG")) // github.com/gopcorn/kernel/kernel/auth
+must(err)
+chain, err := auth.New(cfg)
+must(err)
+chain.Start(ctx) // fetches JWKS keys, then keeps them fresh
+k := kernel.New(kernel.WithAuthenticate(chain.Authenticate), kernel.WithMetrics(chain) /* , ... */)
+```
 
 ---
 
@@ -1195,7 +1274,7 @@ curl -X POST localhost:8080/v1/echo/say -d 'hi'
 
 **Graceful shutdown.** On SIGTERM the stock binary calls `Drain` (so `/readyz` answers 503), waits `KERNEL_DRAIN_DELAY`, then lets running requests finish (up to 15 seconds).
 
-**Metrics.** `GET /metrics` (admin token with the `metrics` scope) is the Prometheus text format: `kernel_requests_total{feature,op,status}`, `kernel_request_duration_seconds` (histogram), `kernel_in_flight`, `kernel_circuit_state{feature}`. `GET /admin/metrics` is the same data as JSON.
+**Metrics.** `GET /metrics` (admin token with the `metrics` scope) is the Prometheus text format: `kernel_requests_total{feature,op,status}`, `kernel_request_duration_seconds` (histogram), `kernel_in_flight`, `kernel_circuit_state{feature}`, and with a sign-in config `kernel_auth_requests_total{provider,result}`. `GET /admin/metrics` is the same data as JSON.
 
 **Tracing.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` and every operation call becomes an OpenTelemetry span `feature.op`. A call from one feature to another is a child span, so a single trace follows a whole request, and an incoming `traceparent` header continues the caller's trace. In code: `kernel.WithTracer(otel.New(tracerProvider, nil))` from `adapters/otel`.
 
