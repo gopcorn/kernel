@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.4](https://github.com/gopcorn/kernel/compare/sdk/v0.1.3...sdk/v0.1.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **sdk:** keep the status of an sdk.Err from Validate ([4519aba](https://github.com/gopcorn/kernel/commit/4519aba04181ec6b13303d4a1452c0972b3a0936))
+* Validate errors, kernel install, remote versions, kernelctl formatting ([b199219](https://github.com/gopcorn/kernel/commit/b199219e1c7fa2682019fdb5d63d3851f3af2300))
+
 ## [0.1.3](https://github.com/gopcorn/kernel/compare/sdk/v0.1.2...sdk/v0.1.3) (2026-12-08)
 
 
