@@ -1076,7 +1076,7 @@ go get github.com/gopcorn/kernel/kernel@latest     # in the repository that buil
 go get github.com/gopcorn/kernel/adapters@latest   # for Postgres, Redis, brokers and the other adapters
 ```
 
-Current releases: `sdk` v0.1.3, `kernel` v0.1.2, `adapters` v0.1.1, `conformance` v0.1.2, `client` v0.1.3, `proto` v0.1.1 and `kernelctl` v0.1.1. To find newer releases, use `git tag`.
+Current releases: `sdk` v0.1.3, `kernel` v0.1.2, `adapters` v0.1.2, `conformance` v0.1.2, `client` v0.1.3, `proto` v0.1.1 and `kernelctl` v0.1.1. To find newer releases, use `git tag`.
 
 > **NOTE:** Scopes, guards, the sign-in config (`kernel/auth`) and the policy file need `sdk` v0.1.3, `kernel` v0.1.2, `client` v0.1.3 and `kernelctl` v0.1.1, or later.
 
@@ -1631,7 +1631,7 @@ Publish (in a request)  ->  outbox row (same transaction as your data)
 - **Retries and dead letters.** The kernel tries a failed handler again, up to 5 times. The pause starts at 200 ms and doubles, up to 10 s. After that, the event goes to `<topic>.dlq` and the kernel continues. Other handlers of the same event are not affected. Repair the cause, then use `broker.Replay` to move the dead letters back.
 - **A switched-off feature** does not run its handlers. Its events go to the dead-letter topic after the retries. Switch the feature on again, then replay them.
 - **Without Postgres** (MariaDB or no database), events go to the broker directly, with no outbox. If the process stops between a commit and its publish, the event is lost. The kernel logs a warning.
-- RabbitMQ uses one durable topic exchange (`kernel.events`) and one durable queue for each group and topic. Kafka uses one topic for each event topic, with one partition by default. It commits an offset only after the handler succeeds.
+- RabbitMQ uses one durable topic exchange (`kernel.events`) and one durable queue for each group and topic. Kafka uses one topic for each event topic, with one partition by default. It commits an offset only after the handler succeeds. When it makes a new topic, it waits until the topic has a leader before the first publish. Use `adapters` v0.1.2 or later: older versions can fail the first publish to a new topic on a slow broker.
 
 ### Select storage and brokers
 
