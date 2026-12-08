@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/format"
 	"io"
 	"os"
 	"os/exec"
@@ -79,6 +80,11 @@ func writeFiles(root string, files map[string]string, data any) error {
 		b, err := render(rel, text, data)
 		if err != nil {
 			return err
+		}
+		if strings.HasSuffix(rel, ".go") {
+			if b, err = format.Source(b); err != nil {
+				return fmt.Errorf("format %s: %w", rel, err)
+			}
 		}
 		path := filepath.Join(root, rel)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -186,7 +192,11 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	src := string(mainSrc)
 	src = strings.Replace(src, "\t"+importMarker, imp+"\n\t"+importMarker, 1)
 	src = strings.Replace(src, "\t"+featureMarker, fmt.Sprintf("\tmust(k.Use(%s.Feature{}))\n\t%s", name, featureMarker), 1)
-	if err := os.WriteFile(mainPath, []byte(src), 0o644); err != nil {
+	formatted, err := format.Source([]byte(src)) // gofmt also sorts the imports
+	if err != nil {
+		return fmt.Errorf("format cmd/server/main.go: %w", err)
+	}
+	if err := os.WriteFile(mainPath, formatted, 0o644); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "created features/%s and wired it into cmd/server/main.go\n", name)

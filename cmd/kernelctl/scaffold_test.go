@@ -82,6 +82,15 @@ func TestNewFeatureIsWiredIntoMainAndBuilds(t *testing.T) {
 	goIn(t, dir, "vet", "./...")
 	goIn(t, dir, "test", "-race", "./...")
 
+	// Every generated file is gofmt-clean, also main.go after the imports
+	// were added (gofmt sorts them).
+	if out := goIn(t, dir, "fmt", "./..."); strings.TrimSpace(out) != "" {
+		t.Fatalf("gofmt changed generated files:\n%s", out)
+	}
+	if strings.Index(string(main), "/features/billing\"") > strings.Index(string(main), "/features/hello\"") {
+		t.Fatalf("imports are not sorted:\n%s", main)
+	}
+
 	// the same feature twice, and bad names, are refused without touching files
 	if err := run([]string{"new", "feature", "orders"}, &out); err == nil {
 		t.Fatal("adding a feature twice must fail")
