@@ -103,7 +103,8 @@
     var ul = el("ul");
     c.ops.forEach(function (o) {
       var fields = (o.request || []).map(function (x) { return x.name + ": " + x.type; }).join(", ");
-      ul.appendChild(el("li", {}, [el("code", { text: o.name }), el("span", { text: " (" + o.access + ")" + (fields ? " takes " + fields : "") })]));
+      var needs = (o.requires || []).join(", ");
+      ul.appendChild(el("li", {}, [el("code", { text: o.name }), el("span", { text: " (" + o.access + (needs ? ", needs " + needs : "") + ")" + (fields ? " takes " + fields : "") })]));
     });
     return el("details", {}, [el("summary", { text: c.ops.length + " operation" + (c.ops.length === 1 ? "" : "s") }), ul]);
   }

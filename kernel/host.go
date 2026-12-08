@@ -35,6 +35,10 @@ func (h *scopedHost) Handle(op sdk.Op) {
 	if _, dup := h.e.ops[op.Name]; dup {
 		panic("declared " + op.Name + " twice")
 	}
+	if err := op.ValidateRequires(); err != nil {
+		panic(err.Error())
+	}
+	op.Requires = op.NormalizedRequires() // our own copy: the feature's slice can no longer change it
 	h.e.ops[op.Name] = op
 }
 

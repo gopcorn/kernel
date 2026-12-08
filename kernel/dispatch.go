@@ -50,6 +50,10 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	case 403:
 		return sdk.Fail(403, "forbidden", "you may not call this operation")
 	}
+	// 4b. The caller holds every scope the operation requires.
+	if scope, missing := missingScope(op, r.Caller); missing {
+		return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)
+	}
 
 	// 5. The body is within the size limit.
 	if len(r.Body) > k.maxBody {

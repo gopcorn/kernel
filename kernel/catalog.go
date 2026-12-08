@@ -17,6 +17,7 @@ type fieldInfo struct {
 type opInfo struct {
 	Name     string      `json:"name"`
 	Access   string      `json:"access"`
+	Requires []string    `json:"requires,omitempty"` // scopes the caller must hold, sorted
 	Request  []fieldInfo `json:"request,omitempty"`
 	Response []fieldInfo `json:"response,omitempty"`
 }
@@ -44,6 +45,7 @@ func (k *Kernel) catalog(w http.ResponseWriter, r *http.Request) {
 			fc.Ops = append(fc.Ops, opInfo{
 				Name:     op.Name,
 				Access:   op.Access.String(),
+				Requires: op.Requires,
 				Request:  describe(op.Request),
 				Response: describe(op.Response),
 			})
