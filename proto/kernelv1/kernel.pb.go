@@ -26,7 +26,8 @@ const (
 type OpInfo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Access        int32                  `protobuf:"varint,2,opt,name=access,proto3" json:"access,omitempty"` // the number of an sdk.Access: 1 public, 2 user, 3 admin, 4 internal
+	Access        int32                  `protobuf:"varint,2,opt,name=access,proto3" json:"access,omitempty"`    // the number of an sdk.Access: 1 public, 2 user, 3 admin, 4 internal
+	Requires      []string               `protobuf:"bytes,3,rep,name=requires,proto3" json:"requires,omitempty"` // scopes the caller must hold (sdk.Op.Requires)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -73,6 +74,13 @@ func (x *OpInfo) GetAccess() int32 {
 		return x.Access
 	}
 	return 0
+}
+
+func (x *OpInfo) GetRequires() []string {
+	if x != nil {
+		return x.Requires
+	}
+	return nil
 }
 
 type HelloRequest struct {
@@ -1159,6 +1167,7 @@ type InvokeRequest struct {
 	CallerSubject string                 `protobuf:"bytes,6,opt,name=caller_subject,json=callerSubject,proto3" json:"caller_subject,omitempty"`
 	CallerFeature string                 `protobuf:"bytes,7,opt,name=caller_feature,json=callerFeature,proto3" json:"caller_feature,omitempty"`
 	CallerTenant  string                 `protobuf:"bytes,8,opt,name=caller_tenant,json=callerTenant,proto3" json:"caller_tenant,omitempty"`
+	CallerScopes  []string               `protobuf:"bytes,9,rep,name=caller_scopes,json=callerScopes,proto3" json:"caller_scopes,omitempty"` // sdk.Caller.Scopes, one name per entry
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1249,6 +1258,13 @@ func (x *InvokeRequest) GetCallerTenant() string {
 	return ""
 }
 
+func (x *InvokeRequest) GetCallerScopes() []string {
+	if x != nil {
+		return x.CallerScopes
+	}
+	return nil
+}
+
 type Reply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Status        int32                  `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"`
@@ -1305,10 +1321,11 @@ var File_kernel_proto protoreflect.FileDescriptor
 
 const file_kernel_proto_rawDesc = "" +
 	"\n" +
-	"\fkernel.proto\x12\tkernel.v1\"4\n" +
+	"\fkernel.proto\x12\tkernel.v1\"P\n" +
 	"\x06OpInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
-	"\x06access\x18\x02 \x01(\x05R\x06access\"\x8e\x02\n" +
+	"\x06access\x18\x02 \x01(\x05R\x06access\x12\x1a\n" +
+	"\brequires\x18\x03 \x03(\tR\brequires\"\x8e\x02\n" +
 	"\fHelloRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12'\n" +
 	"\x0ffeatures_socket\x18\x02 \x01(\tR\x0efeaturesSocket\x12#\n" +
@@ -1385,7 +1402,7 @@ const file_kernel_proto_rawDesc = "" +
 	"\afeature\x18\x02 \x01(\tR\afeature\x12\x0e\n" +
 	"\x02op\x18\x03 \x01(\tR\x02op\x12\x10\n" +
 	"\x03key\x18\x04 \x01(\tR\x03key\x12\x12\n" +
-	"\x04body\x18\x05 \x01(\fR\x04body\"\xf3\x01\n" +
+	"\x04body\x18\x05 \x01(\fR\x04body\"\x98\x02\n" +
 	"\rInvokeRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12\x0e\n" +
 	"\x02op\x18\x02 \x01(\tR\x02op\x12\x10\n" +
@@ -1395,7 +1412,8 @@ const file_kernel_proto_rawDesc = "" +
 	"callerKind\x12%\n" +
 	"\x0ecaller_subject\x18\x06 \x01(\tR\rcallerSubject\x12%\n" +
 	"\x0ecaller_feature\x18\a \x01(\tR\rcallerFeature\x12#\n" +
-	"\rcaller_tenant\x18\b \x01(\tR\fcallerTenant\"3\n" +
+	"\rcaller_tenant\x18\b \x01(\tR\fcallerTenant\x12#\n" +
+	"\rcaller_scopes\x18\t \x03(\tR\fcallerScopes\"3\n" +
 	"\x05Reply\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x12\x12\n" +
 	"\x04body\x18\x02 \x01(\fR\x04body2\xb4\x04\n" +
