@@ -29,6 +29,10 @@ func (h *host) Handle(op sdk.Op) {
 	if _, dup := h.ops[op.Name]; dup {
 		panic("declared " + op.Name + " twice")
 	}
+	if err := op.ValidateRequires(); err != nil { // fail here, before saying hello
+		panic(err.Error())
+	}
+	op.Requires = op.NormalizedRequires()
 	h.ops[op.Name] = op
 }
 

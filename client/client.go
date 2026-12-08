@@ -80,7 +80,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 			req.Subscriptions = append(req.Subscriptions, topic)
 		}
 		for _, op := range h.ops {
-			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access)})
+			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access), Requires: op.Requires})
 		}
 		if _, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true)); err != nil {
 			return fmt.Errorf("hello for %s: %w", h.name, err)
@@ -120,7 +120,8 @@ func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kern
 	}
 	res := safely(ctx, op, sdk.Request{
 		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
-		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature(), Tenant: in.GetCallerTenant()},
+		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature(), Tenant: in.GetCallerTenant(),
+			Scopes: sdk.Scopes(in.GetCallerScopes()...)},
 	})
 	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
 }
