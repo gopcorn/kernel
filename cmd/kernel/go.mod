@@ -4,11 +4,11 @@ go 1.27.1
 
 require (
 	github.com/gopcorn/kernel/adapters v0.1.2
-	github.com/gopcorn/kernel/client v0.1.3
+	github.com/gopcorn/kernel/client v0.1.4
 	github.com/gopcorn/kernel/conformance v0.1.2
 	github.com/gopcorn/kernel/kernel v0.1.3
-	github.com/gopcorn/kernel/proto v0.1.1
-	github.com/gopcorn/kernel/sdk v0.1.3
+	github.com/gopcorn/kernel/proto v0.1.2
+	github.com/gopcorn/kernel/sdk v0.1.4
 	github.com/redis/go-redis/v9 v9.24.1
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
