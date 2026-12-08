@@ -46,7 +46,7 @@ func Authenticate(r *http.Request) sdk.Caller {
 func all() []sdk.Feature {
 	return []sdk.Feature{
 		testfeatures.Echo(), testfeatures.Panic(), testfeatures.Slow(),
-		testfeatures.Secret(), testfeatures.Relay(), testfeatures.Counter(),
+		testfeatures.Secret(), testfeatures.Relay(), testfeatures.Counter(), testfeatures.Hook(),
 	}
 }
 
@@ -64,6 +64,10 @@ func Run(t *testing.T, newKernel Factory) {
 		{"required scopes", requiredScopes},
 		{"required scopes are not checked between features", scopesBetweenFeatures},
 		{"the catalog lists required scopes", catalogRequires},
+		{"only listed headers reach an operation", listedHeaders},
+		{"a failing guard is 401", guardRefuses},
+		{"a guard cannot sign anyone in", guardGrantsNothing},
+		{"guards do not run between features", guardsBetweenFeatures},
 		{"the caller reaches the handler", callerReachesHandler},
 		{"oversized body is 413", bodyTooLarge},
 		{"slow handler is 504", slowHandler},

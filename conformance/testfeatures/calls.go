@@ -31,6 +31,16 @@ func Relay() sdk.Feature {
 				}
 				return res
 			}})
+		// hook calls hook.guarded, which has a guard. Guards do not run for
+		// calls from features, so this succeeds without the token.
+		h.Handle(sdk.Op{Name: "hook", Access: sdk.Public,
+			Handle: func(ctx context.Context, _ sdk.Request) sdk.Response {
+				res, err := h.Call(ctx, "hook", "guarded", "", nil)
+				if err != nil {
+					return sdk.Fail(502, "call_failed", err.Error())
+				}
+				return res
+			}})
 		// shout calls echo.shout, which requires a scope. A call from a
 		// feature is not checked for scopes, so this succeeds for anyone.
 		h.Handle(sdk.Op{Name: "shout", Access: sdk.Public,
