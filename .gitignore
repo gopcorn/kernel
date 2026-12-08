@@ -1,1 +1,5 @@
 go.work
+
+# build outputs of go build in a module directory
+cmd/kernel/kernel
+cmd/kernelctl/kernelctl
