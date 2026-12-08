@@ -25,6 +25,8 @@ func run(args []string, out io.Writer) error {
 		return runNew(args[1:], out)
 	case "features":
 		return runFeatures(args[1:], out)
+	case "auth":
+		return runAuth(args[1:], out)
 	case "ops":
 		if len(args) > 2 {
 			return errors.New("usage: kernelctl ops [feature]")

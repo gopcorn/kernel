@@ -33,6 +33,10 @@ Scaffolding
         --no-get              do not run "go get" / "go mod tidy"
   kernelctl new feature <name>                add features/<name> to the project in the current directory
 
+Sign-in config
+  kernelctl auth check [--no-env] <file>      check a KERNEL_AUTH_CONFIG file as the kernel would at startup
+        --no-env              do not require the secrets it names to be set here
+
 A running kernel (set KERNEL_URL, default http://127.0.0.1:8080, and KERNEL_ADMIN_TOKEN)
   kernelctl features                          list features, state, rollout and tenant switches
   kernelctl features on|off <name>            switch a feature on or off for everyone
