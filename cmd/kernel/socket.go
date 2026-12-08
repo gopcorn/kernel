@@ -110,6 +110,8 @@ func (f remoteFeature) Init(h sdk.Host) error {
 			Name:     o.GetName(),
 			Access:   sdk.Access(o.GetAccess()),
 			Requires: o.GetRequires(), // checked by Handle like any in-process op
+			Headers:  o.GetHeaders(),
+			Guards:   guardsFrom(o.GetGuards()), // built-ins run here with the kernel's secrets
 			Handle:   f.forward(o.GetName()),
 		})
 	}
@@ -118,10 +120,12 @@ func (f remoteFeature) Init(h sdk.Host) error {
 
 func (f remoteFeature) forward(op string) sdk.Handler {
 	return func(ctx context.Context, r sdk.Request) sdk.Response {
+		headers, remote := kernel.ForwardedRequest(ctx)
 		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
 			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,
 			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature, CallerTenant: r.Caller.Tenant,
 			CallerScopes: r.Caller.Scopes.List(),
+			Headers:      headers, RemoteAddr: remote, // for guards that run in the features process
 		})
 		if err != nil {
 			// The other process is down, or the connection broke. Say so plainly.
@@ -170,4 +174,17 @@ func awaitFeatures(ctx context.Context, k *kernel.Kernel, s *socketServer, n int
 	}
 	s.started.Store(true)
 	return nil
+}
+
+// guardsFrom rebuilds guards sent in a hello. A "custom" guard has no
+// function here: the kernel passes it, and the features process runs it.
+func guardsFrom(specs []*kernelv1.GuardSpec) []sdk.Guard {
+	var out []sdk.Guard
+	for _, s := range specs {
+		out = append(out, sdk.GuardFromSpec(sdk.GuardSpec{Kind: s.GetKind(), Header: s.GetHeader(),
+			Secret: sdk.Secret(s.GetSecret()), TimestampHeader: s.GetTimestampHeader(),
+			Window: time.Duration(s.GetWindowSeconds()) * time.Second, Prefix: s.GetPrefix(),
+			Encoding: s.GetEncoding(), CIDRs: s.GetCidrs(), Headers: s.GetHeaders()}))
+	}
+	return out
 }

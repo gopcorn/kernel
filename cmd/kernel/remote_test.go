@@ -4,10 +4,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +39,21 @@ func (remoteFeatureUnderTest) Init(h sdk.Host) error {
 	// scoped proves Requires and Caller.Scopes both cross the socket.
 	h.Handle(sdk.Op{Name: "scoped", Access: sdk.User, Requires: []string{"remote:read"},
 		Handle: func(_ context.Context, r sdk.Request) sdk.Response { return ok(r.Caller.Scopes.String()) }})
+	// keyed has a built-in guard: the kernel runs it with its own secret.
+	// custom has a guard written here: it runs in this process.
+	echo := func(_ context.Context, r sdk.Request) sdk.Response {
+		b, _ := json.Marshal(r.Headers)
+		return ok(string(b))
+	}
+	h.Handle(sdk.Op{Name: "keyed", Access: sdk.Public, Headers: []string{"X-Event"},
+		Guards: []sdk.Guard{sdk.StaticKey("X-Hook-Key", "REMOTE_TEST_HOOK_KEY")}, Handle: echo})
+	h.Handle(sdk.Op{Name: "custom", Access: sdk.Public,
+		Guards: []sdk.Guard{sdk.Custom([]string{"X-Token"}, func(_ context.Context, g sdk.GuardRequest) error {
+			if g.Headers.Get("X-Token") != "open-sesame" || g.RemoteAddr == "" || string(g.Body) != "hi" {
+				return errors.New("no")
+			}
+			return nil
+		})}, Handle: echo})
 	op("put", func(ctx context.Context, b string) sdk.Response {
 		if err := h.Store().Put(ctx, "k", []byte(b)); err != nil {
 			return sdk.Fail(500, "internal", err.Error())
@@ -107,6 +126,7 @@ func TestRemoteFeatureUsesStoreCacheAndBus(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	kSock, fSock := filepath.Join(dir, "k.sock"), filepath.Join(dir, "f.sock")
+	t.Setenv("REMOTE_TEST_HOOK_KEY", "remote-hook-key-0123456789") // read by the kernel only
 
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	k := kernel.New(kernel.WithLogger(quiet))
@@ -189,6 +209,29 @@ func TestRemoteFeatureUsesStoreCacheAndBus(t *testing.T) {
 	}
 	if r := as(sdk.Scopes("remote:read", "other:x")); r.Status != 200 || body(r) != "other:x remote:read" {
 		t.Fatalf("scoped with remote:read: %d %s", r.Status, r.Body)
+	}
+
+	// Guards over HTTP: built-in in the kernel, custom in the features process.
+	httpCall := func(op, body string, hdr map[string]string) (int, string) {
+		r := httptest.NewRequest("POST", "/v1/remote/"+op, strings.NewReader(body))
+		for k, v := range hdr {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		k.Handler().ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	if c, b := httpCall("keyed", "", map[string]string{"X-Hook-Key": "remote-hook-key-0123456789", "X-Event": "paid", "X-Other": "x"}); c != 200 || b != `{"X-Event":"paid"}` {
+		t.Fatalf("keyed with the key: %d %s", c, b)
+	}
+	if c, b := httpCall("keyed", "", map[string]string{"X-Hook-Key": "wrong"}); c != 401 || !strings.Contains(b, "guard_failed") {
+		t.Fatalf("keyed without the key: %d %s", c, b)
+	}
+	if c, b := httpCall("custom", "hi", map[string]string{"X-Token": "open-sesame"}); c != 200 || b != "null" {
+		t.Fatalf("custom guard passing: %d %s", c, b)
+	}
+	if c, b := httpCall("custom", "hi", map[string]string{"X-Token": "nope"}); c != 401 || !strings.Contains(b, "guard_failed") {
+		t.Fatalf("custom guard refusing: %d %s", c, b)
 	}
 
 	cancel()
