@@ -107,7 +107,7 @@ type GuardSpec struct {
 	Header          string                 `protobuf:"bytes,2,opt,name=header,proto3" json:"header,omitempty"`
 	Secret          string                 `protobuf:"bytes,3,opt,name=secret,proto3" json:"secret,omitempty"`
 	TimestampHeader string                 `protobuf:"bytes,4,opt,name=timestamp_header,json=timestampHeader,proto3" json:"timestamp_header,omitempty"`
-	WindowSeconds   int64                  `protobuf:"varint,5,opt,name=window_seconds,json=windowSeconds,proto3" json:"window_seconds,omitempty"`
+	WindowMillis    int64                  `protobuf:"varint,5,opt,name=window_millis,json=windowMillis,proto3" json:"window_millis,omitempty"`
 	Prefix          string                 `protobuf:"bytes,6,opt,name=prefix,proto3" json:"prefix,omitempty"`
 	Encoding        string                 `protobuf:"bytes,7,opt,name=encoding,proto3" json:"encoding,omitempty"`
 	Cidrs           []string               `protobuf:"bytes,8,rep,name=cidrs,proto3" json:"cidrs,omitempty"`
@@ -174,9 +174,9 @@ func (x *GuardSpec) GetTimestampHeader() string {
 	return ""
 }
 
-func (x *GuardSpec) GetWindowSeconds() int64 {
+func (x *GuardSpec) GetWindowMillis() int64 {
 	if x != nil {
-		return x.WindowSeconds
+		return x.WindowMillis
 	}
 	return 0
 }
@@ -1171,8 +1171,12 @@ func (x *EventRequest) GetPayload() []byte {
 	return nil
 }
 
+// HelloReply says which checks this kernel enforces on the feature's ops, so a
+// features process can refuse to run its ops unprotected on an older kernel.
+// An older kernel sends an empty reply: no capabilities.
 type HelloReply struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
+	Enforces      []string               `protobuf:"bytes,1,rep,name=enforces,proto3" json:"enforces,omitempty"` // "requires", "headers", "guards"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1205,6 +1209,13 @@ func (x *HelloReply) ProtoReflect() protoreflect.Message {
 // Deprecated: Use HelloReply.ProtoReflect.Descriptor instead.
 func (*HelloReply) Descriptor() ([]byte, []int) {
 	return file_kernel_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *HelloReply) GetEnforces() []string {
+	if x != nil {
+		return x.Enforces
+	}
+	return nil
 }
 
 type CallRequest struct {
@@ -1469,13 +1480,13 @@ const file_kernel_proto_rawDesc = "" +
 	"\x06access\x18\x02 \x01(\x05R\x06access\x12\x1a\n" +
 	"\brequires\x18\x03 \x03(\tR\brequires\x12\x18\n" +
 	"\aheaders\x18\x04 \x03(\tR\aheaders\x12,\n" +
-	"\x06guards\x18\x05 \x03(\v2\x14.kernel.v1.GuardSpecR\x06guards\"\x85\x02\n" +
+	"\x06guards\x18\x05 \x03(\v2\x14.kernel.v1.GuardSpecR\x06guards\"\x83\x02\n" +
 	"\tGuardSpec\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x12\x16\n" +
 	"\x06secret\x18\x03 \x01(\tR\x06secret\x12)\n" +
-	"\x10timestamp_header\x18\x04 \x01(\tR\x0ftimestampHeader\x12%\n" +
-	"\x0ewindow_seconds\x18\x05 \x01(\x03R\rwindowSeconds\x12\x16\n" +
+	"\x10timestamp_header\x18\x04 \x01(\tR\x0ftimestampHeader\x12#\n" +
+	"\rwindow_millis\x18\x05 \x01(\x03R\fwindowMillis\x12\x16\n" +
 	"\x06prefix\x18\x06 \x01(\tR\x06prefix\x12\x1a\n" +
 	"\bencoding\x18\a \x01(\tR\bencoding\x12\x14\n" +
 	"\x05cidrs\x18\b \x03(\tR\x05cidrs\x12\x18\n" +
@@ -1548,9 +1559,10 @@ const file_kernel_proto_rawDesc = "" +
 	"\fEventRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12\x14\n" +
 	"\x05topic\x18\x02 \x01(\tR\x05topic\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\fR\apayload\"\f\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\"(\n" +
 	"\n" +
-	"HelloReply\"\x80\x01\n" +
+	"HelloReply\x12\x1a\n" +
+	"\benforces\x18\x01 \x03(\tR\benforces\"\x80\x01\n" +
 	"\vCallRequest\x12!\n" +
 	"\ffrom_feature\x18\x01 \x01(\tR\vfromFeature\x12\x18\n" +
 	"\afeature\x18\x02 \x01(\tR\afeature\x12\x0e\n" +

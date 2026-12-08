@@ -48,7 +48,7 @@ message GuardSpec {
   string header = 2;
   string secret = 3;
   string timestamp_header = 4;
-  int64 window_seconds = 5;
+  int64 window_millis = 5;
   string prefix = 6;
   string encoding = 7;
   repeated string cidrs = 8;
@@ -144,7 +144,12 @@ message EventRequest {
   bytes payload = 3;
 }
 
-message HelloReply {}
+// HelloReply says which checks this kernel enforces on the feature's ops, so a
+// features process can refuse to run its ops unprotected on an older kernel.
+// An older kernel sends an empty reply: no capabilities.
+message HelloReply {
+  repeated string enforces = 1; // "requires", "headers", "guards"
+}
 
 message CallRequest {
   string from_feature = 1;
