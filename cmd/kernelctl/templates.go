@@ -178,6 +178,7 @@ func (Feature) Init(h sdk.Host) error {
 	h.Handle(sdk.Op{
 		Name:     "say",
 		Access:   sdk.Public, // Public | User | Admin | Internal: always set it
+		// Requires: []string{"<<.Feature>>:write"}, // with User or Admin: scopes the caller must also hold
 		Request:  sayRequest{},
 		Response: sayResponse{},
 		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in sayRequest) (sayResponse, error) {

@@ -144,6 +144,45 @@ func (c *adminClient) report(out io.Writer, f feature) {
 	fmt.Fprintf(out, "%s: %s\n", f.Name, state(f))
 }
 
+// catalogFeature is the part of GET /admin/catalog that "ops" prints.
+type catalogFeature struct {
+	Name string `json:"name"`
+	Ops  []struct {
+		Name     string   `json:"name"`
+		Access   string   `json:"access"`
+		Requires []string `json:"requires"`
+	} `json:"ops"`
+}
+
+// ops prints every operation with who may call it: the access level and the
+// scopes it requires. With a feature name it prints only that feature.
+func (c *adminClient) ops(out io.Writer, only string) error {
+	var cat []catalogFeature
+	if err := c.do("GET", "/admin/catalog", nil, &cat); err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "FEATURE\tOPERATION\tACCESS\tREQUIRES")
+	found := false
+	for _, f := range cat {
+		if only != "" && f.Name != only {
+			continue
+		}
+		found = true
+		for _, op := range f.Ops {
+			req := strings.Join(op.Requires, ",")
+			if req == "" {
+				req = "-"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", f.Name, op.Name, op.Access, req)
+		}
+	}
+	if only != "" && !found {
+		return fmt.Errorf("no feature named %q", only)
+	}
+	return w.Flush()
+}
+
 func (c *adminClient) setEnabled(out io.Writer, name string, on bool) error {
 	var f feature
 	if err := c.do("PUT", "/admin/features/"+url.PathEscape(name), map[string]any{"enabled": on}, &f); err != nil {
