@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.2](https://github.com/gopcorn/kernel/compare/kernel/v0.1.1...kernel/v0.1.2) (2026-12-08)
+
+
+### Features
+
+* **kernel:** add a policy file that makes operations stricter ([06ef63b](https://github.com/gopcorn/kernel/commit/06ef63b6d9bacba811acb45a4fab9314e6b07e07))
+* **kernel:** add kernel/auth, sign-in providers from a config file ([0454508](https://github.com/gopcorn/kernel/commit/0454508816d854624f825ae6577fde80d6179eda))
+* **kernel:** enforce Op.Requires and list it in the catalog ([6735188](https://github.com/gopcorn/kernel/commit/673518810e5ad747e1b2def5de829136edbdc596))
+* **kernel:** pass only listed headers and run operation guards ([2d49a6c](https://github.com/gopcorn/kernel/commit/2d49a6c703e91fa1a454ec0ff8e88ce53b4ae82b))
+* pluggable authentication and authorization (auth phases 1-4) ([7c6ef2c](https://github.com/gopcorn/kernel/commit/7c6ef2cf3789ef2e56fed6a6d9d10023022cb9e6))
+* sign-in providers from a config file (auth phase 2) ([e7d297f](https://github.com/gopcorn/kernel/commit/e7d297fa3256a1b86e2e6ac6a2a88760f3cc4380))
+
+
+### Bug Fixes
+
+* **kernel:** stop request headers and credentials reaching the wrong code ([684d31a](https://github.com/gopcorn/kernel/commit/684d31a00846ca6b3b622a97cedb08cf2c2551ea))
+* require the released sdk v0.1.3 and proto v0.1.1 ([84a9800](https://github.com/gopcorn/kernel/commit/84a980067532e84af9e40075af63900e85200ec3))
+* require the released sdk v0.1.3 and proto v0.1.1 ([fda0fc8](https://github.com/gopcorn/kernel/commit/fda0fc833402c20ff3b7bc1e121290ff82c20a3b))
+
 ## [0.1.1](https://github.com/gopcorn/kernel/compare/kernel/v0.1.0...kernel/v0.1.1) (2026-12-03)
 
 
