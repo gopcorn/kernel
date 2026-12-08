@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.1](https://github.com/gopcorn/kernel/compare/proto/v0.1.0...proto/v0.1.1) (2026-12-08)
+
+
+### Features
+
+* pluggable authentication and authorization (auth phases 1-4) ([7c6ef2c](https://github.com/gopcorn/kernel/commit/7c6ef2cf3789ef2e56fed6a6d9d10023022cb9e6))
+* **proto:** carry op headers, guard specs and forwarded headers ([c3abc21](https://github.com/gopcorn/kernel/commit/c3abc217abe5bdb136cd3f0c191b9f6eaa6518a8))
+* **proto:** carry required scopes and caller scopes ([5397706](https://github.com/gopcorn/kernel/commit/5397706f07f6e985990780f6b893cbaf071ba362))
+
+
+### Bug Fixes
+
+* **proto:** confirm enforced checks in HelloReply, send the HMAC window in ms ([6889001](https://github.com/gopcorn/kernel/commit/68890011d59613e79b45922c6798a8e7445fbdf5))
+
 ## 0.1.0 (2026-12-03)
 
 
