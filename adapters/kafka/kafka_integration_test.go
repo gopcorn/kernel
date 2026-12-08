@@ -76,6 +76,20 @@ func TestNewGroupReadsEarlierMessages(t *testing.T) {
 	}
 }
 
+// A publish right after a topic is created must succeed. The brokers learn of
+// a new topic shortly after the controller accepts it; on a slow machine the
+// first write used to fail with "Unknown Topic Or Partition".
+func TestPublishToNewTopicsRightAway(t *testing.T) {
+	b := open(t)
+	ctx := context.Background()
+	for i := range 50 {
+		topic := fmt.Sprintf("it.new.%d.%d", time.Now().UnixNano(), i)
+		if err := b.Publish(ctx, broker.Message{Topic: topic, Payload: []byte("x")}); err != nil {
+			t.Fatalf("publish %d to a new topic: %v", i, err)
+		}
+	}
+}
+
 func TestOutboxSurvivesBrokerOutage(t *testing.T) {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
