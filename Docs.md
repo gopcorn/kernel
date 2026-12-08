@@ -992,7 +992,7 @@ An order with too little money returns `409 insufficient_funds` from the wallet.
 ### Limits of a features process
 
 - Features in a separate process call each other with `sdk.CallJSON` or `h.Call`. Typed calls (`sdk.Provide` and `sdk.Require`) work only in one process.
-- `h.Store().(sdk.SQL)` is not available there. A feature that needs its own SQL tables must run in the kernel process. Load it with `k.Use`, and give its migrations with `h.Schema`. See [section 6](#6-storage-cache-and-events).
+- SQL (`tx.(sdk.SQL)` inside `InTx`) is not available there. A feature that needs its own SQL tables must run in the kernel process. Load it with `k.Use`, and give its migrations with `h.Schema`. See [section 6](#6-storage-cache-and-events).
 - To call a third-party API, for example a payment provider, use your own HTTP client in the feature. Use the `ctx` of the handler for the timeout. Only the store, cache and bus go through the kernel.
 
 ### Watch and control it
@@ -1137,6 +1137,7 @@ Rules:
 - Always set `Access`. If you do not set it, all callers get 403.
 - `Requires` is optional. It lists scopes that the caller must also hold. See [Scopes](#scopes).
 - `sdk.JSON` changes a typed function into a `Handler`. It decodes the body into your request type, calls your function and encodes the response.
+- If the request type has a `Validate() error` method, `sdk.JSON` calls it before your function. A plain error, for example `errors.New("name is required")`, gives 422 `invalid_request` with the text of the error as the message. An `sdk.Err` from `Validate` keeps its own status, code and message (`sdk` v0.1.4 or later; older versions make it 422 too).
 - To return an error with a status, return `sdk.Err(status, code, msg)`. For full control, write a `Handler` that returns `sdk.Response{Status: ..., Body: ...}`. `sdk.Fail(status, code, msg)` makes an error response.
 - `sdk.Request` gives you `Feature`, `Op`, `Key`, `Body`, `Caller` and `Headers`. `Key` is the idempotency key from the `Idempotency-Key` header. `Headers` holds only the headers that the operation lists. See [Guards](#guards-webhooks-and-callbacks).
 - Your handler gets a context. The kernel cancels it when the timeout ends. Give it to all calls that can block, because Go cannot stop a function from outside.
@@ -1355,11 +1356,21 @@ Notes:
 
 `cmd/kernel` is a ready-made `main`. It sets all of the options above from the environment.
 
-1. Build it:
+1. Get it. Use one of these:
 
-   ```sh
-   go build -ldflags "-X main.version=v0.1.0" -o kernel ./cmd/kernel
-   ```
+   - Install it with Go:
+
+     ```sh
+     go install github.com/gopcorn/kernel/cmd/kernel@latest
+     ```
+
+   - On Linux, download `kernel-linux-amd64` or `kernel-linux-arm64` from the newest `kernel/v...` release, and check it with `checksums.txt`.
+
+   - In a checkout of this repository, build it:
+
+     ```sh
+     go build -ldflags "-X main.version=v0.1.0" -o kernel ./cmd/kernel
+     ```
 
 2. Run it:
 
@@ -1557,21 +1568,66 @@ err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
 
 ### Postgres: schema, migrations, transactions
 
-When the kernel has Postgres storage, each feature gets its **own schema and database role**. A feature gives its SQL migrations to the kernel in `Init`:
+When the kernel has Postgres storage, each feature gets its **own schema and database role**. A feature can have its own SQL tables. It gives its SQL migrations to the kernel in `Init`.
+
+Example: a `reviews` feature with two migrations. The first makes the table. The second changes it later.
+
+`features/reviews/migrations/0001_create_reviews.sql`:
+
+```sql
+-- One review for each product and author.
+CREATE TABLE reviews (
+	product_id text NOT NULL,
+	author     text NOT NULL,
+	stars      int  NOT NULL CHECK (stars BETWEEN 1 AND 5),
+	PRIMARY KEY (product_id, author)
+);
+```
+
+`features/reviews/migrations/0002_add_comment.sql`:
+
+```sql
+-- A later change: reviews can have a comment.
+ALTER TABLE reviews ADD COLUMN comment text NOT NULL DEFAULT '';
+```
+
+The feature gives the files to the kernel, and uses SQL inside a transaction:
 
 ```go
 //go:embed migrations/*.sql
 var migrations embed.FS
 
 func (f Feature) Init(h sdk.Host) error {
-	sub, _ := fs.Sub(migrations, "migrations")
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return err
+	}
 	h.Schema(sdk.Schema{Migrations: sub})
-	// ...
+
+	h.Handle(sdk.Op{
+		Name:   "add",
+		Access: sdk.User,
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in addReq) (struct{}, error) {
+			return struct{}{}, h.Store().InTx(ctx, func(tx sdk.Tx) error {
+				db, ok := tx.(sdk.SQL) // SQL comes from the transaction, not from the Store
+				if !ok {
+					return sdk.Err(501, "no_sql", "this storage has no SQL")
+				}
+				_, err := db.Exec(ctx,
+					`INSERT INTO reviews (product_id, author, stars, comment) VALUES ($1, $2, $3, $4)
+					 ON CONFLICT (product_id, author) DO UPDATE SET stars = EXCLUDED.stars, comment = EXCLUDED.comment`,
+					in.Product, r.Caller.Subject, in.Stars, in.Comment)
+				return err
+			})
+		}),
+	})
+	return nil
 }
 ```
 
-- Name the files `NNNN_name.sql`, for example `0001_create_wallets.sql`.
-- The kernel applies each file one time, in name order, and only forward. It uses an advisory lock. A checksum finds files that changed after they were applied.
+- Name the files `NNNN_name.sql`, for example `0001_create_reviews.sql`.
+- The kernel applies each file one time, in name order, and only forward. It uses an advisory lock. A checksum finds files that changed after they were applied: never change an applied file. To change a table, add a new file.
+- `tx.(sdk.SQL)` gives `Exec`, `Query` and `QueryRow`. The `Store` itself does not implement `sdk.SQL`. MariaDB and SQLite also give SQL, with `?` for values. MongoDB gives no SQL and refuses migrations.
 - The kernel uses **one transaction for each request**. It opens the transaction before the handler. It commits the transaction if the handler succeeds.
 - To use Postgres in your own `main`, add this code. The `main.go` of `cmd/kernel` shows the full version.
 
@@ -1747,12 +1803,13 @@ The kernel waits until `-expect` features connect, then it starts. A feature in 
 
 - `Store`, `Keys`/`Key`, `Cache`, `Bus` and `Schema` go through the kernel. The kernel uses the scope of the feature: its own schema or database and its own key prefix. The data stays in the database of the kernel. The features process has no database credentials.
 - `Store.InTx` is one transaction on the kernel for the time of the call. Each `Get`, `Put` or `Delete` call is a separate transaction. None of them join the request transaction of the kernel.
-- `h.Store().(sdk.SQL)` is **not** available, because rows cannot go across the socket. A feature that needs its own SQL tables must run in the kernel process.
+- SQL (`tx.(sdk.SQL)` inside `InTx`) is **not** available, because rows cannot go across the socket. A feature that needs its own SQL tables must run in the kernel process.
 - `Subscribe` handlers run in the features process. The kernel sends the events to them over the socket. If a handler returns an error, the bus tries again.
 - Declare `Keys`, `Schema` and `Subscribe` in `Init`. The feature sends them to the kernel when it connects, before the kernel starts.
 - Sign-in, scopes, built-in guards and the policy file run in the kernel. `Custom` guards run in the features process.
 - When the features process connects, the kernel tells it which checks it enforces. If an operation uses `Requires`, `Headers` or `Guards` and the kernel does not enforce them, the features process does not start. Upgrade the kernel.
 - A call from one feature to another never carries the headers of the original HTTP request.
+- The features process sends the `Version()` of each feature to the kernel. `kernelctl features`, the catalog and the dashboard show it. This needs `client` v0.1.4 or later. With an older `client`, the kernel shows no version.
 
 To try it with the example feature:
 

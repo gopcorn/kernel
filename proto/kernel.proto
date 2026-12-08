@@ -62,6 +62,7 @@ message HelloRequest {
   repeated KeySpaceInfo key_spaces = 4;
   repeated MigrationFile migrations = 5;
   repeated string subscriptions = 6; // topics the feature listens to
+  string version = 7; // from sdk.Versioned, or "" when the feature has no version
 }
 
 message KeySpaceInfo {

@@ -13,10 +13,11 @@ import (
 
 // host is the sdk.Host a feature gets in a features process.
 type host struct {
-	name   string
-	kernel kernelv1.KernelClient
-	log    *slog.Logger
-	ops    map[string]sdk.Op
+	name    string
+	version string // from sdk.Versioned, or ""
+	kernel  kernelv1.KernelClient
+	log     *slog.Logger
+	ops     map[string]sdk.Op
 
 	// Collected during Init and sent to the kernel in Hello.
 	spaces     []*kernelv1.KeySpaceInfo

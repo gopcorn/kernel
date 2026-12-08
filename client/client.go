@@ -47,6 +47,9 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	for _, f := range features {
 		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{},
 			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}}
+		if v, ok := f.(sdk.Versioned); ok {
+			h.version = v.Version()
+		}
 		if err := initFeature(f, h); err != nil {
 			return err
 		}
@@ -76,6 +79,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 			Feature: h.name, FeaturesSocket: cfg.OwnSocket,
 			KeySpaces: h.spaces, Migrations: h.migrations,
 		}
+		setHelloVersion(req, h.version)
 		for topic := range h.subs {
 			req.Subscriptions = append(req.Subscriptions, topic)
 		}

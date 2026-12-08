@@ -16,8 +16,18 @@ type Rows interface {
 }
 
 // SQL is the small part of a database a feature needs to use its own tables.
-// A SQL-backed Store (and each Tx it hands out) also implements SQL: get it
-// with db, ok := h.Store().(sdk.SQL).
+// Each Tx that a SQL-backed Store gives inside InTx implements SQL. The Store
+// itself does not, because the rows of a query must not outlive their
+// transaction:
+//
+//	err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+//		db, ok := tx.(sdk.SQL)
+//		if !ok {
+//			return sdk.Err(501, "no_sql", "this storage has no SQL")
+//		}
+//		_, err := db.Exec(ctx, `UPDATE reviews SET stars = $1 WHERE author = $2`, 5, "alice")
+//		return err
+//	})
 type SQL interface {
 	Exec(ctx context.Context, query string, args ...any) (rowsAffected int64, err error)
 	Query(ctx context.Context, query string, args ...any) (Rows, error)

@@ -38,9 +38,9 @@ jobs:
           cache: false
       - name: Test each module against released versions
         run: |
-          # every module here requires only released versions (cmd/kernel is not a Go-installable module). Add
-          # client and adapters once their require lines point at released versions.
-          for m in sdk kernel conformance cmd/kernelctl client adapters; do
+          # every module here requires only released versions, so `go install` and `go get` work on each
+          # of them. cmd/kernel is here too, so that `go install .../cmd/kernel@latest` keeps working.
+          for m in sdk kernel conformance cmd/kernelctl cmd/kernel client adapters; do
             (cd $m && go test -race ./...)
           done
 

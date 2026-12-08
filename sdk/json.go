@@ -26,8 +26,13 @@ func JSON[Req, Resp any](fn func(ctx context.Context, r Request, in Req) (Resp, 
 			}
 		}
 
+		// Validate may return an sdk.Err to choose the status and code. Any
+		// other error is a 422 with the text of the error as the message.
 		if v, ok := any(&in).(interface{ Validate() error }); ok {
 			if err := v.Validate(); err != nil {
+				if e, ok := asError(err); ok {
+					return Fail(e.Status, e.Code, e.Message)
+				}
 				return Fail(422, "invalid_request", err.Error())
 			}
 		}

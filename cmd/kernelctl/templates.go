@@ -209,6 +209,7 @@ package <<.Feature>>
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -223,10 +224,11 @@ type sayRequest struct {
 	Name string ` + "`json:\"name\"`" + `
 }
 
-// Validate is called by sdk.JSON; an error becomes a 422 answer.
+// Validate is called by sdk.JSON; an error becomes a 422 answer with the
+// error text as its message.
 func (r *sayRequest) Validate() error {
 	if r.Name == "" {
-		return sdk.Err(422, "invalid_request", "name is required")
+		return errors.New("name is required")
 	}
 	return nil
 }
