@@ -18,3 +18,9 @@
 - JWKS keys are never fetched while a request waits. A token with an unknown key id is rejected and starts a background refresh, at most once per `jwks_min_refresh`. The first requests after a key rotation can fail for the length of one fetch; in exchange, no request is slowed by the identity provider and a flood of bad tokens cannot reach it.
 - A gateway's identity headers are trusted only by the connection's own address, never `X-Forwarded-For`, and they are removed from requests from anywhere else. A gateway identity is always an end user.
 - `kernelctl` depends on the `kernel` module so that `kernelctl auth check` runs exactly the checks the kernel runs at startup, instead of a copy that could drift.
+- Guards can only refuse. A guard returns an error or nothing; it cannot change the caller, so a webhook check can never become a way to sign in. Every refusal is the same 401 `guard_failed`, and the reason goes only to the debug log, so a caller cannot probe which check failed.
+- An operation has a list of guards (`Op.Guards`), all of which must pass, rather than a single guard. A callback can then be held to an IP list and a key at once.
+- A feature sees only the headers its operation lists. `Authorization`, `Cookie` and `Proxy-Authorization` can never be listed: they carry sign-in credentials, and a feature reading them could reuse a caller's token.
+- Guards run after the access, scope and body-size checks, and not for calls between features, matching `Requires`.
+- Guard secrets name environment variables (`sdk.Secret`) and support rotation through a `_PREVIOUS` variable. Built-in guards run in the kernel, also for socket features, so secrets stay in one process; custom guards run where the feature is.
+- M-Pesa does not sign its callbacks, so the documented pattern is an IP allow-list plus confirming the payment through Daraja before giving value, not an HMAC check.

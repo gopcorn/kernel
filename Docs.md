@@ -45,7 +45,7 @@ kernelctl features                          # list: state, version, rollout, ten
 kernelctl features off orders               # now 503 feature_disabled
 kernelctl features percent hello 10         # only 10% of users get hello
 kernelctl features tenant hello acme off    # acme alone is switched off
-kernelctl ops                               # every operation, its access level and required scopes
+kernelctl ops                               # every operation, its access level, required scopes and guards
 kernelctl auth check auth.yaml              # check a sign-in config before deploying it
 ```
 
@@ -709,6 +709,7 @@ Request and response bodies are **opaque bytes**. The kernel never parses them; 
 | 4 | Caller is allowed by the access level | 401 `unauthorized` / 403 `forbidden` |
 | 4b | Caller holds every scope in `Requires` (skipped for calls between features) | 403 `missing_scope` |
 | 5 | Body within the size limit | 413 `too_large` |
+| 5b | The operation's guards pass (skipped for calls between features) | 401 `guard_failed` |
 | 6 | The feature's circuit is closed (only when circuit breakers are on) | 503 `circuit_open` |
 | 7 | Handler runs with a timeout and panic recovery | 504 `timeout`, 500 `internal`, or the handler's own status |
 
@@ -798,7 +799,7 @@ Key points:
 - Always set `Access`. Forgetting it means every caller gets 403.
 - `Requires` (optional) lists scopes the caller must also hold. See Scopes below.
 - `sdk.JSON` wraps a typed function as a `Handler`: it decodes the body into your request type, calls you, and encodes the response. Return `sdk.Err(status, code, msg)` for an error with a status, or `sdk.Response{Status: ..., Body: ...}` from a hand-written `Handler` if you want full control. `sdk.Fail(status, code, msg)` builds an error response.
-- `sdk.Request` gives you `Feature`, `Op`, `Key` (the idempotency key from the `Idempotency-Key` header), `Body` and `Caller`.
+- `sdk.Request` gives you `Feature`, `Op`, `Key` (the idempotency key from the `Idempotency-Key` header), `Body`, `Caller`, and `Headers` (only those the op lists; see Guards below).
 - Your handler receives a context that is cancelled when the timeout expires. Pass it to everything that can block, because Go cannot stop a function from outside.
 
 ### Scopes
@@ -822,6 +823,53 @@ h.Handle(sdk.Op{
 - Name scopes `feature:action`, for example `payments:refund`. A name is 1 to 128 letters, digits and `_ . : - /`.
 - `sdk.Caller.Scopes` is an `sdk.ScopeSet`. Build one with `sdk.Scopes("a:b", "c:d")` or `sdk.ParseScopes("a:b c:d")`, and test it with `Has`, `HasAll` or `Missing` inside a handler that needs a rule of its own.
 - The catalog, `kernelctl ops` and the admin page list each operation's required scopes.
+
+### Guards: webhooks and callbacks
+
+Some requests prove themselves rather than coming from a signed-in caller: a payment provider's callback, a signed webhook. A guard checks such a request before the handler runs.
+
+```go
+h.Handle(sdk.Op{
+	Name:    "event",
+	Access:  sdk.Public,
+	Headers: []string{"X-Event-Type"}, // the only header the handler sees
+	Guards: []sdk.Guard{sdk.HMACSHA256("X-Signature", "WEBHOOK_SECRET", sdk.HMACOptions{
+		Prefix:          "sha256=",
+		TimestampHeader: "X-Timestamp", // signed "<timestamp>.<body>"; older than 5 minutes is refused
+	})},
+	Handle: onEvent,
+})
+```
+
+- **Guards only refuse.** Every guard in `Guards` must pass, or the answer is 401 `guard_failed`. The response never says which check failed; the reason is logged at debug level. Passing changes nothing about the caller: a guard on a `User` operation does not sign anyone in, and `Access` and `Requires` are checked first.
+- **Order.** Guards run after the access, scope and body-size checks (see the table in section 1), so a guard never reads an oversized body. They do not run for calls from other features, and are not allowed on `Internal` operations.
+- **Headers.** A handler sees only the headers its operation lists in `Headers`, through `r.Headers.Get(name)`. A guard also sees the headers it reads itself. `Authorization`, `Cookie` and `Proxy-Authorization` can never be listed: they carry sign-in credentials, which belong to the kernel. At most 16 headers per operation.
+- **Built-in guards.**
+  - `sdk.HMACSHA256(header, secret, opts)` checks a signature of the body, hex (default) or base64, with an optional `Prefix` and an optional timestamp header that stops replays.
+  - `sdk.StaticKey(header, secret)` compares a shared key in constant time. Prefer a signature when the sender can make one.
+  - `sdk.AllowIPs(cidrs...)` accepts only connections from the listed networks. It uses the connection's own address, never `X-Forwarded-For`; behind a proxy that is the proxy's address, so put the rule in the proxy instead.
+  - `sdk.Custom(headers, func)` runs your own check. It sees the headers it lists.
+- **Secrets.** `sdk.Secret("WEBHOOK_SECRET")` names an environment variable of the process that runs the guard. It must hold at least 16 characters, and a missing one stops startup. To rotate a secret without downtime, put the new value in `WEBHOOK_SECRET` and the old one in `WEBHOOK_SECRET_PREVIOUS`; both are accepted until you remove the old one.
+- **Features in a separate process.** Built-in guards travel to the kernel as data and run there, with the kernel's environment holding the secret; the features process never needs it. A `Custom` guard runs in the features process, before the handler.
+- **Testing.** `sdktest.Host.RunGuards(ctx, op, sdk.GuardRequest{...})` runs an operation's guards as the kernel would.
+- `kernelctl ops`, the catalog and the admin page show each operation's guards, never their secrets.
+
+**M-Pesa callbacks.** Safaricom's Daraja API does not sign its callbacks (STK push results, C2B confirmations), so there is no signature to check. The usual protection is to accept callbacks only from Safaricom's published IP addresses, and to treat the callback as a hint: confirm the payment with Daraja's query API before giving value.
+
+```go
+// MPESA_CALLBACK_CIDRS holds Safaricom's current callback ranges, comma-separated,
+// taken from the Daraja documentation. Keep it outside the code: the list changes.
+cidrs := strings.Split(os.Getenv("MPESA_CALLBACK_CIDRS"), ",")
+
+h.Handle(sdk.Op{
+	Name:   "stk_callback",
+	Access: sdk.Public,
+	Guards: []sdk.Guard{sdk.AllowIPs(cidrs...)},
+	Handle: onSTKCallback, // record it, then confirm with the STK query API before crediting
+})
+```
+
+If the kernel runs behind a load balancer, the connection's address is the load balancer's, and `AllowIPs` would refuse Safaricom. Then enforce the allow-list at the load balancer, and keep the confirm-before-crediting step either way.
 
 ### Registering
 
@@ -1397,6 +1445,8 @@ type Op struct {
 	Name     string
 	Access   Access   // Public | User | Admin | Internal
 	Requires []string // scopes the caller must hold; User or Admin only
+	Headers  []string // request headers the handler may read
+	Guards   []Guard  // checks on the request itself: HMACSHA256, StaticKey, AllowIPs, Custom
 	Request  any      // sample value, for the catalog
 	Response any      // sample value, for the catalog
 	Handle   Handler
@@ -1413,6 +1463,7 @@ Helpers: `sdk.Scopes`, `sdk.ParseScopes`, `sdk.JSON`, `sdk.CallJSON`, `sdk.GetJS
 | --- | --- | --- |
 | 401 | `unauthorized` | Operation needs a signed-in caller. |
 | 403 | `forbidden` | Signed in but not allowed (or no access level set). |
+| 401 | `guard_failed` | A guard refused the request (a bad signature, key or address). |
 | 403 | `missing_scope` | Allowed by the access level, but missing a scope the operation requires. |
 | 404 | `unknown_feature` / `unknown_op` | Missing, or `Internal` called from outside. |
 | 413 | `too_large` | Body over `WithMaxBody`. |
