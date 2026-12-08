@@ -69,14 +69,16 @@ type Kernel struct {
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
 
-	now      func() time.Time            // the clock; tests replace it
-	getenv   func(string) (string, bool) // where guard secrets are read; os.LookupEnv
-	limiter  *limiter                    // nil means no rate limiting
-	breakers *breakerSet                 // nil means no circuit breakers
-	tracer   Tracer                      // never nil: a no-op unless WithTracer
-	checks   []namedCheck                // readiness checks
-	ready    atomic.Bool                 // true once Start has finished
-	draining atomic.Bool                 // true after Drain
+	now        func() time.Time            // the clock; tests replace it
+	getenv     func(string) (string, bool) // where guard secrets are read; os.LookupEnv
+	policyPath string                      // WithPolicyFile; "" means no policy
+	policy     atomic.Pointer[policyState] // nil until a policy is loaded
+	limiter    *limiter                    // nil means no rate limiting
+	breakers   *breakerSet                 // nil means no circuit breakers
+	tracer     Tracer                      // never nil: a no-op unless WithTracer
+	checks     []namedCheck                // readiness checks
+	ready      atomic.Bool                 // true once Start has finished
+	draining   atomic.Bool                 // true after Drain
 }
 
 // Option changes one setting of a new Kernel.
@@ -159,6 +161,8 @@ func (k *Kernel) routes() {
 	k.mux.HandleFunc("PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
 	k.mux.HandleFunc("PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
 	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly("read", k.catalog))
+	k.mux.HandleFunc("GET /admin/policy", k.adminOnly("read", k.showPolicy))
+	k.mux.HandleFunc("POST /admin/policy/reload", k.adminOnly("policy:write", k.reloadPolicy))
 	k.mux.HandleFunc("GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
 	k.mux.HandleFunc("GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
 	k.mux.HandleFunc("GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
@@ -186,6 +190,11 @@ func (k *Kernel) Start() error {
 	}
 	if err := k.load(sdk.Registered()...); err != nil {
 		return err
+	}
+	if k.policyPath != "" { // after every feature is loaded, so unknown operations are caught
+		if _, err := k.loadPolicy(); err != nil {
+			return err
+		}
 	}
 	if err := k.prepareStorage(context.Background()); err != nil { // NEW
 		return err

@@ -43,8 +43,13 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 		return sdk.Fail(503, "feature_disabled", r.Feature)
 	}
 
-	// 4. The caller is allowed.
-	switch authorize(op.Access, r.Caller) {
+	// 4. The caller is allowed. A policy rule can raise the access level.
+	access := op.Access
+	rule, hasRule := k.ruleFor(r.Feature, r.Op)
+	if hasRule && rule.access > access {
+		access = rule.access
+	}
+	switch authorize(access, r.Caller) {
 	case 401:
 		return sdk.Fail(401, "unauthorized", "sign in first")
 	case 403:
@@ -53,6 +58,11 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	// 4b. The caller holds every scope the operation requires.
 	if scope, missing := missingScope(op, r.Caller); missing {
 		return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)
+	}
+	if hasRule && r.Caller.Kind != sdk.FromFeature { // the policy's scopes, on top of the op's own
+		if scope, missing := r.Caller.Scopes.Missing(rule.requires); missing {
+			return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)
+		}
 	}
 
 	// 5. The body is within the size limit.
