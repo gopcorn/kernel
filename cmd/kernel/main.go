@@ -57,17 +57,17 @@ func run(args []string) error {
 	ctx, cancelRun := context.WithCancel(context.Background())
 	defer cancelRun()
 
+	// Sign-in comes from KERNEL_AUTH_CONFIG (or the older KERNEL_JWT_* and
+	// KERNEL_USER_TOKEN variables); adding a provider needs no code change.
+	chain, err := setupAuth(ctx, log, os.Getenv)
+	if err != nil {
+		return fmt.Errorf("sign-in: %w", err)
+	}
 	opts := []kernel.Option{
 		kernel.WithLogger(log),
 		kernel.WithAdminToken(adminToken),
-		kernel.WithAuthenticate(authConfig{
-			JWTSecret: []byte(os.Getenv("KERNEL_JWT_SECRET")),
-			Issuer:    os.Getenv("KERNEL_JWT_ISSUER"),
-			UserToken: os.Getenv("KERNEL_USER_TOKEN"),
-		}.authenticator()),
-	}
-	if len(os.Getenv("KERNEL_JWT_SECRET")) > 0 && len(os.Getenv("KERNEL_JWT_SECRET")) < 32 {
-		return errors.New("KERNEL_JWT_SECRET must be at least 32 bytes")
+		kernel.WithAuthenticate(chain.Authenticate),
+		kernel.WithMetrics(chain),
 	}
 	opsOpts, closeOps, err := operations(ctx, log, adminToken)
 	if err != nil {

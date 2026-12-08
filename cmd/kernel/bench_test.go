@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gopcorn/kernel/kernel"
+	"github.com/gopcorn/kernel/kernel/auth"
 	"github.com/gopcorn/kernel/sdk"
 )
 
@@ -28,10 +29,14 @@ func (f benchFeature) Init(h sdk.Host) error { h.Handle(f.op); return nil }
 func benchServeOp(b *testing.B, op sdk.Op, claims map[string]any) {
 	b.Helper()
 	secret := []byte("bench-secret-bench-secret-bench-secret")
+	chain, err := auth.New(authConfig{JWTSecret: secret}.config()) // the real clock, as the binary uses
+	if err != nil {
+		b.Fatal(err)
+	}
 	op.Name, op.Handle = "op", func(context.Context, sdk.Request) sdk.Response { return sdk.Response{Status: 204} }
 	k := kernel.New(
 		kernel.WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		kernel.WithAuthenticate(authConfig{JWTSecret: secret}.authenticator()),
+		kernel.WithAuthenticate(chain.Authenticate),
 	)
 	if err := k.Use(benchFeature{op}); err != nil {
 		b.Fatal(err)
@@ -53,7 +58,8 @@ func benchServeOp(b *testing.B, op sdk.Op, claims map[string]any) {
 
 // BenchmarkServeOpJWT is the Phase 0 baseline: one signed-in call to a User
 // operation with no scope requirement. It compiles against the kernel from
-// before scopes existed, so the same file measures old and new.
+// before scopes existed (with authenticator() in place of the chain), which
+// is how the Phase 0 baseline was taken.
 func BenchmarkServeOpJWT(b *testing.B) {
 	benchServeOp(b, sdk.Op{Access: sdk.User}, map[string]any{})
 }
