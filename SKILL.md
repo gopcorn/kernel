@@ -210,7 +210,7 @@ client.Run(ctx, client.Config{
 }, hello.Feature{})
 ```
 
-Kernel side: `kernel -socket /run/kernel/kernel.sock -expect <n features>`. In that process `Store` (including `InTx`), `Keys`/`Key`, `Cache`, `Bus` and `Schema` work through the kernel. Limitations: `h.Store().(sdk.SQL)` is not available (use an in-process feature for own SQL tables), plain Store calls do not join the kernel's per-request transaction, and `Keys`, `Schema` and `Subscribe` must be declared in `Init`.
+Kernel side: `kernel -socket /run/kernel/kernel.sock -expect <n features>`. In that process `Store` (including `InTx`), `Keys`/`Key`, `Cache`, `Bus` and `Schema` work through the kernel. Limitations: SQL (`tx.(sdk.SQL)` inside `InTx`) is not available (use an in-process feature for own SQL tables), plain Store calls do not join the kernel's per-request transaction, and `Keys`, `Schema` and `Subscribe` must be declared in `Init`.
 
 ## Testing
 
