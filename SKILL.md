@@ -233,7 +233,7 @@ Kernel-level test: `k := kernel.New(...)`, `k.Use(f)`, `k.Start()`, then `k.Disp
 
 ## Gotchas
 
-- Depend on released versions in your own project: `sdk` v0.1.3+, `kernel` v0.1.2+, `client` v0.1.3+, `adapters` v0.1.2+ and `kernelctl` v0.1.1+. Scopes, guards, the sign-in config and the policy file need these versions; `adapters` v0.1.2 fixes the first Kafka publish to a new topic. The admin dashboard and `GET /admin/whoami` need `kernel` v0.1.3+. `client` v0.1.1 is uninstallable; skip it.
+- Depend on released versions in your own project: `sdk` v0.1.4+, `kernel` v0.1.3+, `client` v0.1.4+, `adapters` v0.1.2+ and `kernelctl` v0.1.2+. Install the ready-made kernel with `go install github.com/gopcorn/kernel/cmd/kernel@latest`. Scopes, guards, the sign-in config and the policy file need these versions; `adapters` v0.1.2 fixes the first Kafka publish to a new topic. The admin dashboard and `GET /admin/whoami` need `kernel` v0.1.3+. `client` v0.1.1 is uninstallable; skip it.
 - `go work use` silently skips folders without a `go.mod`; every module needs at least one `.go` file or `go vet ./...` reports "matched no packages".
 - `Use` after `Start` is an error. Load every feature before starting.
 - A handler's timeout is a request: handlers must watch `ctx.Done()`, or the caller still gets 504 but the work keeps running.
