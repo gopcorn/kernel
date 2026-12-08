@@ -67,9 +67,9 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 	}
 	// Only the headers the op and its guards listed go any further. This runs
 	// after authenticate, so headers a sign-in provider stripped are gone.
-	visible, all := k.pickHeaders(r, r.PathValue("feature"), r.PathValue("op"))
-	if all != nil {
-		ctx = context.WithValue(ctx, guardInputKey{}, guardInput{headers: all, remote: r.RemoteAddr})
+	visible, in, guarded := k.pickHeaders(r, r.PathValue("feature"), r.PathValue("op"))
+	if guarded {
+		ctx = context.WithValue(ctx, guardInputKey{}, in)
 	}
 	res := k.Dispatch(ctx, sdk.Request{ // was k.Dispatch(r.Context(), ...
 		Feature: r.PathValue("feature"),

@@ -169,6 +169,27 @@ func (c *Chain) Reload() error {
 	return nil
 }
 
+// CredentialHeaders lists the request headers the providers read, besides
+// Authorization: the api_key headers and the trusted_header headers. Pass
+// them to kernel.WithProtectedHeaders, so no operation can read a caller's
+// key or a gateway's identity.
+func (c *Chain) CredentialHeaders() []string {
+	var out []string
+	for _, p := range c.providers {
+		switch p := p.(type) {
+		case *apiKeyProvider:
+			out = append(out, p.header)
+		case *trustedHeaderProvider:
+			for _, h := range []string{p.header, p.tenantHdr, p.scopeHdr} {
+				if h != "" {
+					out = append(out, h)
+				}
+			}
+		}
+	}
+	return out
+}
+
 // Names lists the providers in the order they are tried.
 func (c *Chain) Names() []string {
 	out := make([]string, len(c.providers))

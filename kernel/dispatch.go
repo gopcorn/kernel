@@ -26,6 +26,11 @@ func (k *Kernel) Dispatch(ctx context.Context, r sdk.Request) sdk.Response {
 // dispatch holds the checks. Their order is part of the contract: change it
 // and the tests must fail.
 func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response) {
+	// A call from another feature carries the caller's context, which may hold
+	// the outer HTTP request's headers. They belong to that request only.
+	if r.Caller.Kind == sdk.FromFeature && ctx.Value(guardInputKey{}) != nil {
+		ctx = context.WithValue(ctx, guardInputKey{}, guardInput{})
+	}
 	// 1. The feature exists.
 	e := k.features[r.Feature]
 	if e == nil {

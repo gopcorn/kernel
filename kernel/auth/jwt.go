@@ -350,9 +350,14 @@ func decodePart(s string, v any) bool {
 // present reports whether a claim was given with a non-null value.
 func present(raw json.RawMessage) bool { return raw != nil && string(raw) != "null" }
 
+// number reads a NumericDate. A value outside the int64 range is refused:
+// converting it would give a different result on different CPUs.
 func number(raw json.RawMessage) (int64, bool) {
 	var f float64
 	if raw == nil || json.Unmarshal(raw, &f) != nil {
+		return 0, false
+	}
+	if f >= 1<<63 || f < -(1<<63) {
 		return 0, false
 	}
 	return int64(f), true

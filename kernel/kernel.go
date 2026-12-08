@@ -31,8 +31,10 @@ type entry struct {
 
 // guardedOp is what the kernel prepared for an op's headers and guards.
 type guardedOp struct {
-	read   []string        // every header the op or its guards read, canonical
-	guards []sdk.GuardFunc // ready to run: secrets already read
+	read    []string        // every header the op or its guards read, canonical
+	forward []string        // the headers a features process may receive
+	guards  []sdk.GuardFunc // ready to run: secrets already read
+	sees    [][]string      // for each guard, the headers it may see
 }
 
 // Kernel holds the loaded features and the limits Dispatch applies.
@@ -73,6 +75,8 @@ type Kernel struct {
 	getenv     func(string) (string, bool) // where guard secrets are read; os.LookupEnv
 	policyPath string                      // WithPolicyFile; "" means no policy
 	policy     atomic.Pointer[policyState] // nil until a policy is loaded
+	policyMu   sync.Mutex                  // one policy reload at a time
+	protected  map[string]bool             // headers sign-in uses (WithProtectedHeaders)
 	limiter    *limiter                    // nil means no rate limiting
 	breakers   *breakerSet                 // nil means no circuit breakers
 	tracer     Tracer                      // never nil: a no-op unless WithTracer
@@ -135,6 +139,7 @@ func New(opts ...Option) *Kernel {
 
 		now:         time.Now,
 		getenv:      os.LookupEnv,
+		protected:   map[string]bool{"Authorization": true, "Cookie": true, "Proxy-Authorization": true},
 		tracer:      noopTracer{},
 		tenantFlags: map[string]map[string]bool{},
 		rollout:     map[string]int{},

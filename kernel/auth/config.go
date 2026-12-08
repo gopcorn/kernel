@@ -154,7 +154,7 @@ func (c Config) Validate() error {
 	names := map[string]bool{}
 	issuers := map[string]bool{}
 	headers := map[string]string{}
-	jwts := 0
+	jwts, bearers := 0, 0
 	for i := range c.Providers {
 		p := &c.Providers[i]
 		if !nameRE.MatchString(p.Name) {
@@ -205,7 +205,13 @@ func (c Config) Validate() error {
 				}
 			}
 		case p.BearerToken != nil:
-			err = p.BearerToken.validate()
+			// The first bearer_token provider claims every bearer token that is
+			// not a JWT, and its rejection is final: a second one is never reached.
+			if bearers++; bearers > 1 {
+				err = errors.New("bearer_token: only one bearer_token provider is allowed; a second one would never be tried")
+			} else {
+				err = p.BearerToken.validate()
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("provider %s: %w", p.Name, err)

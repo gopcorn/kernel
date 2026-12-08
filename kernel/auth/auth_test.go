@@ -712,3 +712,41 @@ func TestJWTProviderInterfaceMatchesClaimVerify(t *testing.T) {
 		}
 	}
 }
+
+// Finding 3: the chain names the headers the kernel must protect.
+func TestCredentialHeaders(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.yaml")
+	writeKeys(t, path, "keys: []\n")
+	c := mustChain(t, Config{Providers: []ProviderConfig{
+		hs256("idp", ""),
+		{Name: "keys", APIKey: &APIKeyConfig{KeysFile: path, Header: "x-partner-key"}},
+		{Name: "gw", TrustedHeader: &TrustedHeaderConfig{Header: "X-User", TenantHeader: "X-Tenant", FromCIDRs: []string{"10.0.0.0/8"}}},
+	}})
+	if got := strings.Join(c.CredentialHeaders(), ","); got != "X-Partner-Key,X-User,X-Tenant" {
+		t.Fatalf("CredentialHeaders = %s", got)
+	}
+}
+
+// Finding 5: a second bearer_token provider would never be reached.
+func TestOnlyOneBearerToken(t *testing.T) {
+	_, err := Parse([]byte("providers:\n- name: a\n  bearer_token: {token_env: A}\n- name: b\n  bearer_token: {token_env: B}\n"), ".")
+	if err == nil || !strings.Contains(err.Error(), "only one bearer_token") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Finding 8: an exp or nbf outside the int64 range is refused on every CPU.
+func TestHugeNumericDatesAreRefused(t *testing.T) {
+	c := mustChain(t, Config{Providers: []ProviderConfig{hs256("idp", "")}})
+	hs := map[string]string{"alg": "HS256"}
+	for name, cl := range map[string]map[string]any{
+		"huge exp":     claims(map[string]any{"exp": 1e300}),
+		"exp at 2^63":  claims(map[string]any{"exp": 9.223372036854775808e18}),
+		"huge nbf":     claims(map[string]any{"nbf": 1e300}),
+		"negative nbf": claims(map[string]any{"nbf": -1e300}),
+	} {
+		if got := c.Authenticate(bearerReq(signHS(secret, hs, cl))); got != (sdk.Caller{}) {
+			t.Errorf("%s: accepted as %+v", name, got)
+		}
+	}
+}

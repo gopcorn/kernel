@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -222,5 +223,31 @@ func BenchmarkDispatchWithPolicy(b *testing.B) {
 	ctx := context.Background()
 	for b.Loop() {
 		_ = k.Dispatch(ctx, sdk.Request{Feature: "pay", Op: "refund", Caller: auditor})
+	}
+}
+
+// Finding 9: reloads are serialised, so the audit's "from" and "to" always
+// match the policy left in force. A reload waits while another holds the lock.
+func TestPolicyReloadsAreSerialised(t *testing.T) {
+	k, _, _, err := policyKernel(t, "operations:\n  pay.info: {access: user}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.policyMu.Lock() // another reload is in progress
+	done := make(chan int, 1)
+	go func() { s, _ := adminReq(k, "POST", "/admin/policy/reload", "ops-token"); done <- s }()
+	select {
+	case <-done:
+		t.Fatal("a reload ran while another held the lock")
+	case <-time.After(100 * time.Millisecond):
+	}
+	k.policyMu.Unlock()
+	select {
+	case s := <-done:
+		if s != 200 {
+			t.Fatalf("reload after the lock was released: %d", s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the reload never ran")
 	}
 }

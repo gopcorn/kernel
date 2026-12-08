@@ -175,6 +175,9 @@ func (k *Kernel) reloadPolicy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no policy file is configured (KERNEL_POLICY_FILE)"})
 		return
 	}
+	// One reload at a time, so the audit's "from" and "to" match the policy left in force.
+	k.policyMu.Lock()
+	defer k.policyMu.Unlock()
 	old := "none"
 	if st := k.policy.Load(); st != nil {
 		old = st.sum
