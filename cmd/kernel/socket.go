@@ -51,7 +51,9 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 		name: in.GetFeature(), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
 	}:
-		return &kernelv1.HelloReply{}, nil
+		// Tell the features process which checks this kernel enforces, so it
+		// can refuse to run its ops unprotected on a kernel that does not.
+		return &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards"}}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -121,6 +123,9 @@ func (f remoteFeature) Init(h sdk.Host) error {
 func (f remoteFeature) forward(op string) sdk.Handler {
 	return func(ctx context.Context, r sdk.Request) sdk.Response {
 		headers, remote := kernel.ForwardedRequest(ctx)
+		if r.Caller.Kind == sdk.FromFeature { // a call from a feature carries no HTTP request
+			headers, remote = nil, ""
+		}
 		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
 			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,
 			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature, CallerTenant: r.Caller.Tenant,
@@ -183,7 +188,7 @@ func guardsFrom(specs []*kernelv1.GuardSpec) []sdk.Guard {
 	for _, s := range specs {
 		out = append(out, sdk.GuardFromSpec(sdk.GuardSpec{Kind: s.GetKind(), Header: s.GetHeader(),
 			Secret: sdk.Secret(s.GetSecret()), TimestampHeader: s.GetTimestampHeader(),
-			Window: time.Duration(s.GetWindowSeconds()) * time.Second, Prefix: s.GetPrefix(),
+			Window: time.Duration(s.GetWindowMillis()) * time.Millisecond, Prefix: s.GetPrefix(),
 			Encoding: s.GetEncoding(), CIDRs: s.GetCidrs(), Headers: s.GetHeaders()}))
 	}
 	return out

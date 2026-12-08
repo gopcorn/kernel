@@ -50,7 +50,8 @@ func stockKernel(t *testing.T, vars map[string]string) (http.Handler, error) {
 		return nil, err
 	}
 	k := kernel.New(kernel.WithLogger(quiet), kernel.WithAdminToken("admin-token"),
-		kernel.WithAuthenticate(chain.Authenticate), kernel.WithMetrics(chain))
+		kernel.WithAuthenticate(chain.Authenticate), kernel.WithMetrics(chain),
+		kernel.WithProtectedHeaders(chain.CredentialHeaders()...))
 	if err := k.Use(whoFeature{}); err != nil {
 		t.Fatal(err)
 	}
@@ -158,5 +159,28 @@ func TestAuthSetupRefusesMistakes(t *testing.T) {
 	}
 	if _, err := stockKernel(t, nil); err != nil {
 		t.Errorf("nothing set means anonymous, not an error: %v", err)
+	}
+}
+
+// keyReader is a feature that tries to read the API key header.
+type keyReader struct{}
+
+func (keyReader) Name() string { return "reader" }
+func (keyReader) Init(h sdk.Host) error {
+	h.Handle(sdk.Op{Name: "peek", Access: sdk.Public, Headers: []string{"X-Api-Key"},
+		Handle: func(context.Context, sdk.Request) sdk.Response { return sdk.Response{Status: 204} }})
+	return nil
+}
+
+// Finding 3: with an api_key provider, no operation may read the key header.
+func TestStockKernelProtectsCredentialHeaders(t *testing.T) {
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	chain, err := setupAuth(context.Background(), quiet, env(map[string]string{"KERNEL_AUTH_CONFIG": writeConfig(t), "SETUP_TEST_SECRET": setupSecret}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := kernel.New(kernel.WithLogger(quiet), kernel.WithProtectedHeaders(chain.CredentialHeaders()...))
+	if err := k.Use(keyReader{}); err == nil || !strings.Contains(err.Error(), "X-Api-Key") {
+		t.Fatalf("an op that reads X-Api-Key must stop startup: %v", err)
 	}
 }

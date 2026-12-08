@@ -4,6 +4,9 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,12 +14,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gopcorn/kernel/client"
 	"github.com/gopcorn/kernel/kernel"
+	"github.com/gopcorn/kernel/proto/kernelv1"
 	"github.com/gopcorn/kernel/sdk"
 )
 
@@ -47,6 +52,19 @@ func (remoteFeatureUnderTest) Init(h sdk.Host) error {
 	}
 	h.Handle(sdk.Op{Name: "keyed", Access: sdk.Public, Headers: []string{"X-Event"},
 		Guards: []sdk.Guard{sdk.StaticKey("X-Hook-Key", "REMOTE_TEST_HOOK_KEY")}, Handle: echo})
+	// mixed has a StaticKey and a custom guard. The custom guard, in this
+	// process, must never see the key (finding 2).
+	h.Handle(sdk.Op{Name: "mixed", Access: sdk.Public, Headers: []string{"X-Event"},
+		Guards: []sdk.Guard{
+			sdk.StaticKey("X-Hook-Key", "REMOTE_TEST_HOOK_KEY"),
+			sdk.HMACSHA256("X-Sig", "REMOTE_TEST_HOOK_KEY", sdk.HMACOptions{TimestampHeader: "X-Ts", Window: 1500 * time.Millisecond}),
+			sdk.Custom(nil, func(_ context.Context, g sdk.GuardRequest) error {
+				if g.Headers.Get("X-Hook-Key") != "" || g.Headers.Get("X-Sig") != "" {
+					return errors.New("a custom guard saw a built-in guard's header")
+				}
+				return nil
+			}),
+		}, Handle: echo})
 	h.Handle(sdk.Op{Name: "custom", Access: sdk.Public,
 		Guards: []sdk.Guard{sdk.Custom([]string{"X-Token"}, func(_ context.Context, g sdk.GuardRequest) error {
 			if g.Headers.Get("X-Token") != "open-sesame" || g.RemoteAddr == "" || string(g.Body) != "hi" {
@@ -146,6 +164,9 @@ func TestRemoteFeatureUsesStoreCacheAndBus(t *testing.T) {
 	if err := awaitFeatures(ctx, k, s, 1, 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
+	if err := k.Use(localRelay{}); err != nil { // an in-process feature that calls the remote one
+		t.Fatal(err)
+	}
 	if err := k.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -234,8 +255,49 @@ func TestRemoteFeatureUsesStoreCacheAndBus(t *testing.T) {
 		t.Fatalf("custom guard refusing: %d %s", c, b)
 	}
 
+	// Finding 2: built-in headers stay in the kernel. Finding 7: a 1.5s window
+	// with a window that is not whole seconds still works over the socket.
+	ts := strconv.FormatInt(time.Now().Unix(), 10)
+	m := hmac.New(sha256.New, []byte("remote-hook-key-0123456789"))
+	m.Write([]byte(ts + "."))
+	sig := hex.EncodeToString(m.Sum(nil))
+	if c, b := httpCall("mixed", "", map[string]string{"X-Hook-Key": "remote-hook-key-0123456789", "X-Sig": sig, "X-Ts": ts, "X-Event": "paid"}); c != 200 || b != `{"X-Event":"paid"}` {
+		t.Fatalf("mixed: %d %s", c, b)
+	}
+	// Finding 1: a call from an in-process feature to a remote one carries no
+	// headers from the outer HTTP request.
+	r := httptest.NewRequest("POST", "/v1/local/relay", nil)
+	r.Header.Set("X-Event", "outer")
+	w := httptest.NewRecorder()
+	k.Handler().ServeHTTP(w, r)
+	if w.Code != 200 || w.Body.String() != "null" {
+		t.Fatalf("a call between features reached the remote op with headers: %d %s", w.Code, w.Body)
+	}
+
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("client.Run: %v", err)
+	}
+}
+
+// localRelay runs in the kernel's process. Its relay op lists X-Event and
+// calls the remote feature's keyed op, which echoes the headers it got.
+type localRelay struct{}
+
+func (localRelay) Name() string { return "local" }
+func (localRelay) Init(h sdk.Host) error {
+	h.Handle(sdk.Op{Name: "relay", Access: sdk.Public, Headers: []string{"X-Event"},
+		Handle: func(ctx context.Context, _ sdk.Request) sdk.Response {
+			res, _ := h.Call(ctx, "remote", "keyed", "", nil)
+			return res
+		}})
+	return nil
+}
+
+// Finding 7: the HMAC window crosses the socket in milliseconds.
+func TestGuardWindowCrossesInMillis(t *testing.T) {
+	g := guardsFrom([]*kernelv1.GuardSpec{{Kind: "hmac_sha256", Header: "X-Sig", Secret: "S", TimestampHeader: "X-Ts", Encoding: "hex", WindowMillis: 1500}})
+	if g[0].Err() != nil || g[0].Spec().Window != 1500*time.Millisecond {
+		t.Fatalf("window = %v, err = %v", g[0].Spec().Window, g[0].Err())
 	}
 }

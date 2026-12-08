@@ -68,6 +68,7 @@ func run(args []string) error {
 		kernel.WithAdminToken(adminToken),
 		kernel.WithAuthenticate(chain.Authenticate),
 		kernel.WithMetrics(chain),
+		kernel.WithProtectedHeaders(chain.CredentialHeaders()...), // no op may read an API key or gateway identity
 	}
 	// Operators can make operations stricter without a release; see Docs.md.
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
