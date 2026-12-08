@@ -60,6 +60,11 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 		return sdk.Fail(413, "too_large", "request body exceeds the limit")
 	}
 
+	// 5b. The request passes the op's guards (webhook signatures and the like).
+	if res, refused := k.runGuards(ctx, op, r); refused {
+		return res
+	}
+
 	// 6. Run the handler with a timeout and panic recovery.
 	if k.breakers != nil {
 		allowed, wait := k.breakers.allow(r.Feature)

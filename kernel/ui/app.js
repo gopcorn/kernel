@@ -104,7 +104,8 @@
     c.ops.forEach(function (o) {
       var fields = (o.request || []).map(function (x) { return x.name + ": " + x.type; }).join(", ");
       var needs = (o.requires || []).join(", ");
-      ul.appendChild(el("li", {}, [el("code", { text: o.name }), el("span", { text: " (" + o.access + (needs ? ", needs " + needs : "") + ")" + (fields ? " takes " + fields : "") })]));
+      var guards = (o.guards || []).join(", ");
+      ul.appendChild(el("li", {}, [el("code", { text: o.name }), el("span", { text: " (" + o.access + (needs ? ", needs " + needs : "") + (guards ? ", guarded by " + guards : "") + ")" + (fields ? " takes " + fields : "") })]));
     });
     return el("details", {}, [el("summary", { text: c.ops.length + " operation" + (c.ops.length === 1 ? "" : "s") }), ul]);
   }

@@ -10,6 +10,7 @@ import (
 	"io/fs" // NEW
 	"log/slog"
 	"net/http"
+	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,13 @@ type entry struct {
 	spaces     map[string]sdk.KeySpace // NEW: the cache key spaces the feature declared
 	migrations fs.FS                   // the feature's SQL files; nil if it has none
 	version    string                  // from sdk.Versioned, or ""
+	guarded    map[string]guardedOp    // ops that read headers or have guards
+}
+
+// guardedOp is what the kernel prepared for an op's headers and guards.
+type guardedOp struct {
+	read   []string        // every header the op or its guards read, canonical
+	guards []sdk.GuardFunc // ready to run: secrets already read
 }
 
 // Kernel holds the loaded features and the limits Dispatch applies.
@@ -61,13 +69,14 @@ type Kernel struct {
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
 
-	now      func() time.Time // the clock; tests replace it
-	limiter  *limiter         // nil means no rate limiting
-	breakers *breakerSet      // nil means no circuit breakers
-	tracer   Tracer           // never nil: a no-op unless WithTracer
-	checks   []namedCheck     // readiness checks
-	ready    atomic.Bool      // true once Start has finished
-	draining atomic.Bool      // true after Drain
+	now      func() time.Time            // the clock; tests replace it
+	getenv   func(string) (string, bool) // where guard secrets are read; os.LookupEnv
+	limiter  *limiter                    // nil means no rate limiting
+	breakers *breakerSet                 // nil means no circuit breakers
+	tracer   Tracer                      // never nil: a no-op unless WithTracer
+	checks   []namedCheck                // readiness checks
+	ready    atomic.Bool                 // true once Start has finished
+	draining atomic.Bool                 // true after Drain
 }
 
 // Option changes one setting of a new Kernel.
@@ -123,6 +132,7 @@ func New(opts ...Option) *Kernel {
 		bus:       memory.NewBus(),
 
 		now:         time.Now,
+		getenv:      os.LookupEnv,
 		tracer:      noopTracer{},
 		tenantFlags: map[string]map[string]bool{},
 		rollout:     map[string]int{},
@@ -203,7 +213,7 @@ func (k *Kernel) load(fs ...sdk.Feature) (err error) {
 		if _, dup := k.features[name]; dup {
 			return fmt.Errorf("feature %s: loaded twice", name)
 		}
-		e := &entry{ops: map[string]sdk.Op{}, spaces: map[string]sdk.KeySpace{}} // NEW: spaces
+		e := &entry{ops: map[string]sdk.Op{}, spaces: map[string]sdk.KeySpace{}, guarded: map[string]guardedOp{}}
 		if v, ok := f.(sdk.Versioned); ok {
 			e.version = v.Version()
 		}

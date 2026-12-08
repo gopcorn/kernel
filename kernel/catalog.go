@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+
+	"github.com/gopcorn/kernel/sdk"
 )
 
 type fieldInfo struct {
@@ -18,6 +20,8 @@ type opInfo struct {
 	Name     string      `json:"name"`
 	Access   string      `json:"access"`
 	Requires []string    `json:"requires,omitempty"` // scopes the caller must hold, sorted
+	Headers  []string    `json:"headers,omitempty"`  // request headers the handler may read
+	Guards   []string    `json:"guards,omitempty"`   // guard kinds, in order
 	Request  []fieldInfo `json:"request,omitempty"`
 	Response []fieldInfo `json:"response,omitempty"`
 }
@@ -46,6 +50,8 @@ func (k *Kernel) catalog(w http.ResponseWriter, r *http.Request) {
 				Name:     op.Name,
 				Access:   op.Access.String(),
 				Requires: op.Requires,
+				Headers:  op.Headers,
+				Guards:   guardKinds(op.Guards),
 				Request:  describe(op.Request),
 				Response: describe(op.Response),
 			})
@@ -91,6 +97,15 @@ func describe(example any) []fieldInfo {
 			}
 		}
 		out = append(out, fieldInfo{Name: name, Type: f.Type.String()})
+	}
+	return out
+}
+
+// guardKinds names an op's guards for the catalog, never their secrets.
+func guardKinds(gs []sdk.Guard) []string {
+	var out []string
+	for _, g := range gs {
+		out = append(out, g.Spec().Kind)
 	}
 	return out
 }

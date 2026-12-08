@@ -38,8 +38,25 @@ func (h *scopedHost) Handle(op sdk.Op) {
 	if err := op.ValidateRequires(); err != nil {
 		panic(err.Error())
 	}
-	op.Requires = op.NormalizedRequires() // our own copy: the feature's slice can no longer change it
+	if err := op.ValidateHeadersAndGuards(); err != nil {
+		panic(err.Error())
+	}
+	op.Requires = op.NormalizedRequires() // our own copies: the feature's slices can no longer change them
+	read := op.GuardHeaders()
+	op.Headers = op.CanonicalHeaders()
+	var guards []sdk.GuardFunc
+	for _, g := range op.Guards {
+		fn, err := g.Prepare(h.k.getenv) // reads the secret now, so a missing one stops startup
+		if err != nil {
+			panic("operation " + op.Name + ": " + err.Error())
+		}
+		guards = append(guards, fn)
+	}
+	op.Guards = append([]sdk.Guard(nil), op.Guards...)
 	h.e.ops[op.Name] = op
+	if len(read) > 0 || len(guards) > 0 {
+		h.e.guarded[op.Name] = guardedOp{read: read, guards: guards}
+	}
 }
 
 // Call runs another feature's operation through Dispatch. The caller is
