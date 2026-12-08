@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
@@ -65,10 +66,14 @@ func (h *Host) Handle(op sdk.Op) {
 	if _, dup := h.ops[op.Name]; dup {
 		panic("feature " + h.name + " declared " + op.Name + " twice")
 	}
-	if err := op.ValidateRequires(); err != nil { // the same check as the real kernel
+	if err := op.ValidateRequires(); err != nil { // the same checks as the real kernel
+		panic("feature " + h.name + ": " + err.Error())
+	}
+	if err := op.ValidateHeadersAndGuards(); err != nil {
 		panic("feature " + h.name + ": " + err.Error())
 	}
 	op.Requires = op.NormalizedRequires()
+	op.Headers = op.CanonicalHeaders()
 	h.ops[op.Name] = op
 }
 
@@ -153,4 +158,28 @@ type testWriter struct{ t testing.TB }
 func (w testWriter) Write(p []byte) (int, error) {
 	w.t.Log(string(p))
 	return len(p), nil
+}
+
+// RunGuards runs an operation's guards on r, as the kernel would, reading
+// secrets from this process's environment (set them with t.Setenv). It
+// returns the first refusal, or nil. Do does not run guards.
+func (h *Host) RunGuards(ctx context.Context, op string, r sdk.GuardRequest) error {
+	o, ok := h.ops[op]
+	if !ok {
+		return fmt.Errorf("sdktest: no operation %s", op)
+	}
+	if r.Time.IsZero() {
+		r.Time = time.Now()
+	}
+	r.Feature, r.Op = h.name, op
+	for _, g := range o.Guards {
+		check, err := g.Prepare(os.LookupEnv)
+		if err != nil {
+			return err
+		}
+		if err := check(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
 }

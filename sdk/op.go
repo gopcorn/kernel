@@ -17,6 +17,15 @@ type Op struct {
 	// features are not checked, as they are not checked for Access either.
 	// Each name must pass ValidScope, or startup fails.
 	Requires []string
+	// Headers lists request headers the handler may read through
+	// Request.Headers. No other header reaches a feature, and headers that
+	// carry sign-in credentials (Authorization, Cookie) cannot be listed.
+	Headers []string
+	// Guards check the request's own credential, such as a webhook
+	// signature, after Access and Requires and before the handler. All must
+	// pass, or the answer is 401 guard_failed. They can only refuse. They do
+	// not run for calls from other features, and not on Internal operations.
+	Guards   []Guard
 	Request  any
 	Response any
 	Handle   Handler
