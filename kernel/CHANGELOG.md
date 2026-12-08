@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.3](https://github.com/gopcorn/kernel/compare/kernel/v0.1.2...kernel/v0.1.3) (2026-12-08)
+
+
+### Features
+
+* **kernel:** admin dashboard ([e44d423](https://github.com/gopcorn/kernel/commit/e44d423027619f449c086485e3b1f50a04b9fa1c))
+* **kernel:** replace the admin page with a dashboard ([3023e19](https://github.com/gopcorn/kernel/commit/3023e191d54e96f24df06b81de2f1151714dd050))
+
 ## [0.1.2](https://github.com/gopcorn/kernel/compare/kernel/v0.1.1...kernel/v0.1.2) (2026-12-08)
 
 
