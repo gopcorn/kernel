@@ -32,7 +32,11 @@ func (h *host) Handle(op sdk.Op) {
 	if err := op.ValidateRequires(); err != nil { // fail here, before saying hello
 		panic(err.Error())
 	}
+	if err := op.ValidateHeadersAndGuards(); err != nil {
+		panic(err.Error())
+	}
 	op.Requires = op.NormalizedRequires()
+	op.Headers = op.CanonicalHeaders()
 	h.ops[op.Name] = op
 }
 

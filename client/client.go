@@ -80,7 +80,8 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 			req.Subscriptions = append(req.Subscriptions, topic)
 		}
 		for _, op := range h.ops {
-			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access), Requires: op.Requires})
+			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access), Requires: op.Requires,
+				Headers: op.Headers, Guards: guardSpecs(op.Guards)})
 		}
 		if _, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true)); err != nil {
 			return fmt.Errorf("hello for %s: %w", h.name, err)
@@ -118,11 +119,21 @@ func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kern
 	if !ok {
 		return nil, status.Error(codes.NotFound, "no such operation")
 	}
-	res := safely(ctx, op, sdk.Request{
+	r := sdk.Request{
 		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
 		Caller: sdk.Caller{Kind: sdk.CallerKind(in.GetCallerKind()), Subject: in.GetCallerSubject(), Feature: in.GetCallerFeature(), Tenant: in.GetCallerTenant(),
 			Scopes: sdk.Scopes(in.GetCallerScopes()...)},
-	})
+	}
+	forwarded := sdk.Headers(in.GetHeaders())
+	for _, name := range op.Headers { // the handler sees only what the op listed
+		if v, ok := forwarded[name]; ok {
+			if r.Headers == nil {
+				r.Headers = sdk.Headers{}
+			}
+			r.Headers[name] = v
+		}
+	}
+	res := guarded(ctx, op, r, forwarded, in.GetRemoteAddr())
 	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
 }
 
@@ -142,6 +153,48 @@ func (s *invoker) Event(ctx context.Context, in *kernelv1.EventRequest) (*kernel
 }
 
 // safely runs a handler and turns a panic into a 500, as the kernel does.
+// guarded runs the op's custom guards, then the handler. Built-in guards ran
+// in the kernel, which holds their secrets. Calls from other features skip
+// guards, as they do in the kernel.
+func guarded(ctx context.Context, op sdk.Op, r sdk.Request, headers sdk.Headers, remote string) (res sdk.Response) {
+	if r.Caller.Kind != sdk.FromFeature {
+		defer func() {
+			if p := recover(); p != nil {
+				slog.Error("guard panicked", "feature", r.Feature, "op", r.Op, "panic", p)
+				res = sdk.Fail(500, "internal", "internal error")
+			}
+		}()
+		gr := sdk.GuardRequest{Feature: r.Feature, Op: r.Op, Headers: headers, Body: r.Body,
+			RemoteAddr: remote, Caller: r.Caller, Time: time.Now()}
+		for _, g := range op.Guards {
+			if g.Spec().Kind != "custom" {
+				continue
+			}
+			check, err := g.Prepare(nil) // a custom guard reads no secret through the host
+			if err == nil {
+				err = check(ctx, gr)
+			}
+			if err != nil {
+				slog.Debug("guard refused the request", "feature", r.Feature, "op", r.Op, "reason", err.Error())
+				return sdk.Fail(401, "guard_failed", "the request could not be verified")
+			}
+		}
+	}
+	return safely(ctx, op, r)
+}
+
+// guardSpecs turns an op's guards into data for the hello.
+func guardSpecs(gs []sdk.Guard) []*kernelv1.GuardSpec {
+	var out []*kernelv1.GuardSpec
+	for _, g := range gs {
+		s := g.Spec()
+		out = append(out, &kernelv1.GuardSpec{Kind: s.Kind, Header: s.Header, Secret: string(s.Secret),
+			TimestampHeader: s.TimestampHeader, WindowSeconds: int64(s.Window / time.Second), Prefix: s.Prefix,
+			Encoding: s.Encoding, Cidrs: s.CIDRs, Headers: s.Headers})
+	}
+	return out
+}
+
 func safely(ctx context.Context, op sdk.Op, r sdk.Request) (res sdk.Response) {
 	defer func() {
 		if p := recover(); p != nil {
