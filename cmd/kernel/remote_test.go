@@ -32,6 +32,9 @@ func (remoteFeatureUnderTest) Init(h sdk.Host) error {
 		}})
 	}
 	ok := func(s string) sdk.Response { return sdk.Response{Status: 200, Body: []byte(s)} }
+	// scoped proves Requires and Caller.Scopes both cross the socket.
+	h.Handle(sdk.Op{Name: "scoped", Access: sdk.User, Requires: []string{"remote:read"},
+		Handle: func(_ context.Context, r sdk.Request) sdk.Response { return ok(r.Caller.Scopes.String()) }})
 	op("put", func(ctx context.Context, b string) sdk.Response {
 		if err := h.Store().Put(ctx, "k", []byte(b)); err != nil {
 			return sdk.Fail(500, "internal", err.Error())
@@ -174,6 +177,18 @@ func TestRemoteFeatureUsesStoreCacheAndBus(t *testing.T) {
 			t.Fatal("the event never reached the remote subscriber")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+
+	// Requires came across in the hello, and the caller's scopes reach the handler.
+	as := func(scopes sdk.ScopeSet) sdk.Response {
+		return k.Dispatch(ctx, sdk.Request{Feature: "remote", Op: "scoped",
+			Caller: sdk.Caller{Kind: sdk.EndUser, Subject: "u1", Scopes: scopes}})
+	}
+	if r := as(sdk.Scopes("other:x")); r.Status != 403 {
+		t.Fatalf("scoped without remote:read: %d %s", r.Status, r.Body)
+	}
+	if r := as(sdk.Scopes("remote:read", "other:x")); r.Status != 200 || body(r) != "other:x remote:read" {
+		t.Fatalf("scoped with remote:read: %d %s", r.Status, r.Body)
 	}
 
 	cancel()

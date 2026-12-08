@@ -107,9 +107,10 @@ func (f remoteFeature) Init(h sdk.Host) error {
 	}
 	for _, o := range f.ops {
 		h.Handle(sdk.Op{
-			Name:   o.GetName(),
-			Access: sdk.Access(o.GetAccess()),
-			Handle: f.forward(o.GetName()),
+			Name:     o.GetName(),
+			Access:   sdk.Access(o.GetAccess()),
+			Requires: o.GetRequires(), // checked by Handle like any in-process op
+			Handle:   f.forward(o.GetName()),
 		})
 	}
 	return nil
@@ -120,6 +121,7 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
 			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,
 			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature, CallerTenant: r.Caller.Tenant,
+			CallerScopes: r.Caller.Scopes.List(),
 		})
 		if err != nil {
 			// The other process is down, or the connection broke. Say so plainly.

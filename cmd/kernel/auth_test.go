@@ -68,6 +68,43 @@ func TestJWT(t *testing.T) {
 	}
 }
 
+func TestJWTScopes(t *testing.T) {
+	secret := []byte("s3cret-s3cret-s3cret")
+	cfg := authConfig{JWTSecret: secret, Now: func() time.Time { return testNow }}
+	hs := map[string]string{"alg": "HS256", "typ": "JWT"}
+	exp := testNow.Add(time.Hour).Unix()
+	claims := func(scope any) map[string]any {
+		c := map[string]any{"sub": "u1", "exp": exp}
+		if scope != nil {
+			c["scope"] = scope
+		}
+		return c
+	}
+	cases := []struct {
+		name  string
+		scope any
+		want  sdk.ScopeSet
+	}{
+		{"none", nil, ""},
+		{"empty string", "", ""},
+		{"one", "payments:refund", "payments:refund"},
+		{"several, any order, repeats", "orders:read  payments:refund orders:read", "orders:read payments:refund"},
+		{"list form", []string{"payments:refund", "orders:read"}, "orders:read payments:refund"},
+		{"invalid names dropped", "ok:1 bad\"name", "ok:1"},
+	}
+	for _, tc := range cases {
+		got := callerFor(cfg, sign(secret, hs, claims(tc.scope)))
+		want := sdk.Caller{Kind: sdk.EndUser, Subject: "u1", Scopes: tc.want}
+		if got != want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, want)
+		}
+	}
+	// A scope claim of the wrong type makes the token unreadable: anonymous, never partly trusted.
+	if got := callerFor(cfg, sign(secret, hs, claims(42))); got != (sdk.Caller{}) {
+		t.Errorf("numeric scope: got %+v, want anonymous", got)
+	}
+}
+
 func TestLegacyUserToken(t *testing.T) {
 	cfg := authConfig{UserToken: "tok"}
 	if c := callerFor(cfg, "tok"); c.Kind != sdk.EndUser {

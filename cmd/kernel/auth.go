@@ -50,12 +50,33 @@ func (c authConfig) authenticator() kernel.Authenticate {
 }
 
 type jwtClaims struct {
-	Sub    string `json:"sub"`
-	Iss    string `json:"iss"`
-	Role   string `json:"role"` // "operator" or anything else (an end user)
-	Tenant string `json:"tenant"`
-	Exp    int64  `json:"exp"`
-	Nbf    int64  `json:"nbf"`
+	Sub    string     `json:"sub"`
+	Iss    string     `json:"iss"`
+	Role   string     `json:"role"` // "operator" or anything else (an end user)
+	Tenant string     `json:"tenant"`
+	Scope  scopeClaim `json:"scope"` // OAuth scopes: "a:b c:d", or ["a:b","c:d"]
+	Exp    int64      `json:"exp"`
+	Nbf    int64      `json:"nbf"`
+}
+
+// scopeClaim reads the "scope" claim. RFC 8693 makes it one space-separated
+// string; some identity providers send a list instead. Both are accepted, so
+// a provider's choice never turns a valid token into an anonymous caller.
+// Names that are not valid scopes are dropped by sdk.Scopes.
+type scopeClaim sdk.ScopeSet
+
+func (s *scopeClaim) UnmarshalJSON(b []byte) error {
+	var one string
+	if err := json.Unmarshal(b, &one); err == nil {
+		*s = scopeClaim(sdk.ParseScopes(one))
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return err
+	}
+	*s = scopeClaim(sdk.Scopes(many...))
+	return nil
 }
 
 // verifyJWT checks an HS256 token: the header must name HS256 (so "alg":"none"
@@ -100,7 +121,7 @@ func (c authConfig) verifyJWT(token string) (sdk.Caller, bool) {
 	if cl.Role == "operator" {
 		kind = sdk.Operator
 	}
-	return sdk.Caller{Kind: kind, Subject: cl.Sub, Tenant: cl.Tenant}, true
+	return sdk.Caller{Kind: kind, Subject: cl.Sub, Tenant: cl.Tenant, Scopes: sdk.ScopeSet(cl.Scope)}, true
 }
 
 func decodePart(s string, v any) bool {
