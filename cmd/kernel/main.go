@@ -69,6 +69,10 @@ func run(args []string) error {
 		kernel.WithAuthenticate(chain.Authenticate),
 		kernel.WithMetrics(chain),
 	}
+	// Operators can make operations stricter without a release; see Docs.md.
+	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
+		opts = append(opts, kernel.WithPolicyFile(path))
+	}
 	opsOpts, closeOps, err := operations(ctx, log, adminToken)
 	if err != nil {
 		return err
