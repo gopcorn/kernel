@@ -217,6 +217,7 @@ type HelloRequest struct {
 	KeySpaces      []*KeySpaceInfo        `protobuf:"bytes,4,rep,name=key_spaces,json=keySpaces,proto3" json:"key_spaces,omitempty"`
 	Migrations     []*MigrationFile       `protobuf:"bytes,5,rep,name=migrations,proto3" json:"migrations,omitempty"`
 	Subscriptions  []string               `protobuf:"bytes,6,rep,name=subscriptions,proto3" json:"subscriptions,omitempty"` // topics the feature listens to
+	Version        string                 `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`             // from sdk.Versioned, or "" when the feature has no version
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -291,6 +292,13 @@ func (x *HelloRequest) GetSubscriptions() []string {
 		return x.Subscriptions
 	}
 	return nil
+}
+
+func (x *HelloRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
 }
 
 type KeySpaceInfo struct {
@@ -1490,7 +1498,7 @@ const file_kernel_proto_rawDesc = "" +
 	"\x06prefix\x18\x06 \x01(\tR\x06prefix\x12\x1a\n" +
 	"\bencoding\x18\a \x01(\tR\bencoding\x12\x14\n" +
 	"\x05cidrs\x18\b \x03(\tR\x05cidrs\x12\x18\n" +
-	"\aheaders\x18\t \x03(\tR\aheaders\"\x8e\x02\n" +
+	"\aheaders\x18\t \x03(\tR\aheaders\"\xa8\x02\n" +
 	"\fHelloRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12'\n" +
 	"\x0ffeatures_socket\x18\x02 \x01(\tR\x0efeaturesSocket\x12#\n" +
@@ -1500,7 +1508,8 @@ const file_kernel_proto_rawDesc = "" +
 	"\n" +
 	"migrations\x18\x05 \x03(\v2\x18.kernel.v1.MigrationFileR\n" +
 	"migrations\x12$\n" +
-	"\rsubscriptions\x18\x06 \x03(\tR\rsubscriptions\"_\n" +
+	"\rsubscriptions\x18\x06 \x03(\tR\rsubscriptions\x12\x18\n" +
+	"\aversion\x18\a \x01(\tR\aversion\"_\n" +
 	"\fKeySpaceInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tttl_nanos\x18\x02 \x01(\x03R\bttlNanos\x12\x1e\n" +
