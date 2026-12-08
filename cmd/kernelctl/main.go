@@ -43,7 +43,7 @@ A running kernel (set KERNEL_URL, default http://127.0.0.1:8080, and KERNEL_ADMI
   kernelctl features percent <name> <0-100>   roll a feature out to a share of users (100 removes the limit)
   kernelctl features tenant <name> <tenant> on|off|clear
                                               give one tenant its own switch (clear removes it)
-  kernelctl ops [feature]                     list operations with their access level and required scopes
+  kernelctl ops [feature]                     list operations with their access level, required scopes and guards
   kernelctl version
 `
 

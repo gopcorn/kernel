@@ -151,18 +151,19 @@ type catalogFeature struct {
 		Name     string   `json:"name"`
 		Access   string   `json:"access"`
 		Requires []string `json:"requires"`
+		Guards   []string `json:"guards"`
 	} `json:"ops"`
 }
 
-// ops prints every operation with who may call it: the access level and the
-// scopes it requires. With a feature name it prints only that feature.
+// ops prints every operation with who may call it: the access level, the
+// scopes it requires and its guards. With a feature name it prints only that feature.
 func (c *adminClient) ops(out io.Writer, only string) error {
 	var cat []catalogFeature
 	if err := c.do("GET", "/admin/catalog", nil, &cat); err != nil {
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "FEATURE\tOPERATION\tACCESS\tREQUIRES")
+	fmt.Fprintln(w, "FEATURE\tOPERATION\tACCESS\tREQUIRES\tGUARDS")
 	found := false
 	for _, f := range cat {
 		if only != "" && f.Name != only {
@@ -174,7 +175,11 @@ func (c *adminClient) ops(out io.Writer, only string) error {
 			if req == "" {
 				req = "-"
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", f.Name, op.Name, op.Access, req)
+			guards := strings.Join(op.Guards, ",")
+			if guards == "" {
+				guards = "-"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", f.Name, op.Name, op.Access, req, guards)
 		}
 	}
 	if only != "" && !found {
