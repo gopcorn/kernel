@@ -31,7 +31,7 @@ This procedure takes approximately five minutes. It makes a project with one fea
    go install github.com/gopcorn/kernel/cmd/kernelctl@latest
    ```
 
-   > **NOTE:** Scopes, guards, the sign-in config and the policy file are not released yet. To use them, install from a checkout. See [Install from a checkout](#install-from-a-checkout).
+   > **NOTE:** Scopes, guards, the sign-in config and the policy file need `kernelctl` v0.1.1 or later. To find your version, run `kernelctl version`.
 
 2. Make a project. The project has a feature with the name `hello`:
 
@@ -80,7 +80,7 @@ To get a local database, cache and broker, run `make dev-up` in a checkout of th
 
 ### Install from a checkout
 
-Use this procedure until the next release. It gives you the newest `kernelctl` and makes projects that use your local copy of the kernel.
+Use this procedure to work on the kernel itself, or to use changes that are not released yet. It gives you the `kernelctl` from the checkout and makes projects that use your local copy of the kernel.
 
 1. Get the code and make the Go workspace:
 
@@ -273,7 +273,7 @@ POST /v1/orders/place  ->  kernel  ->  orders  --wallet.Debit-->  kernel  ->  wa
 
 **Before you start:**
 
-- Install `kernelctl` from a checkout. This guide uses scopes and the sign-in config, which are not released yet. See [Install from a checkout](#install-from-a-checkout).
+- Install `kernelctl` v0.1.1 or later. This guide uses scopes and the sign-in config. See the [Quick start](#quick-start).
 - Make a project. This guide uses the module name `github.com/acme/shop`.
 - Make sure that `openssl` and `shasum` are available. On Linux, you can use `sha256sum` in place of `shasum -a 256`.
 
@@ -1076,9 +1076,9 @@ go get github.com/gopcorn/kernel/kernel@latest     # in the repository that buil
 go get github.com/gopcorn/kernel/adapters@latest   # for Postgres, Redis, brokers and the other adapters
 ```
 
-Current releases: `sdk` v0.1.2, `kernel` v0.1.1, `adapters` v0.1.1, `conformance` v0.1.1, `client` v0.1.2, `proto` v0.1.0 and `kernelctl` v0.1.0. To find newer releases, use `git tag`.
+Current releases: `sdk` v0.1.3, `kernel` v0.1.2, `adapters` v0.1.1, `conformance` v0.1.2, `client` v0.1.3, `proto` v0.1.1 and `kernelctl` v0.1.1. To find newer releases, use `git tag`.
 
-> **NOTE:** Scopes, guards, the sign-in config (`kernel/auth`) and the policy file are not in these releases. Until the next releases, use a checkout. See [Install from a checkout](#install-from-a-checkout).
+> **NOTE:** Scopes, guards, the sign-in config (`kernel/auth`) and the policy file need `sdk` v0.1.3, `kernel` v0.1.2, `client` v0.1.3 and `kernelctl` v0.1.1, or later.
 
 > **NOTE:** You cannot install `client` v0.1.1, because it requires an `sdk` version that was not published. Use v0.1.2 or later. Before version 1.0, a minor release can change the API.
 
