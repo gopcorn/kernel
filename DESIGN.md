@@ -24,3 +24,7 @@
 - Guards run after the access, scope and body-size checks, and not for calls between features, matching `Requires`.
 - Guard secrets name environment variables (`sdk.Secret`) and support rotation through a `_PREVIOUS` variable. Built-in guards run in the kernel, also for socket features, so secrets stay in one process; custom guards run where the feature is.
 - M-Pesa does not sign its callbacks, so the documented pattern is an IP allow-list plus confirming the payment through Daraja before giving value, not an HMAC check.
+- A policy file can only tighten: raise an operation's access level and add required scopes. It cannot lower access, remove a feature's own scopes, or touch an `Internal` operation, so a policy mistake can only lock people out, never let them in. Rules that would loosen are refused at load, not ignored, so the operator learns the rule had no effect.
+- A policy reload replaces the whole policy at once, or nothing: a file with any mistake is refused and the previous policy stays. A half-applied policy would be harder to reason about than either version.
+- Policy reloads go through the admin API (scope `policy:write`), not SIGHUP, so each one is audited with the admin token's name and the file's hash.
+- The `feature` sign-in provider (plan phase 5) is not built. Without a concrete case that the `jwt`, `api_key`, `trusted_header` and `bearer_token` providers cannot cover, a provider that lets a feature mint identities, operators included, adds risk without a use. Build it when such a case appears.

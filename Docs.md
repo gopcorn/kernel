@@ -1,6 +1,6 @@
-# Using the kernel in your own projects
+# Use the kernel in your own projects
 
-The kernel is a Go host for independent **features** (deposits, wallet, withdrawals and so on). You write a feature as a normal Go package that implements `sdk.Feature`. The kernel routes every call to it through one function, `Dispatch`, applies the same checks to every call, and lets you switch features on and off at runtime from an admin API.
+The kernel is a Go host for independent **features**, for example deposits, a wallet or withdrawals. A feature is a normal Go package that implements `sdk.Feature`. The kernel sends every call to a feature through one function, `Dispatch`. `Dispatch` does the same checks on every call. You can switch features on and off at runtime through an admin API.
 
 - [Quick start](#quick-start)
 - [Guide 1: one feature](#guide-1-one-feature)
@@ -13,7 +13,7 @@ The kernel is a Go host for independent **features** (deposits, wallet, withdraw
   - [4. Run the kernel](#4-run-the-kernel)
   - [5. Call it over HTTP](#5-call-it-over-http)
   - [6. Storage, cache and events](#6-storage-cache-and-events)
-  - [7. Features calling features](#7-features-calling-features)
+  - [7. Calls between features](#7-calls-between-features)
   - [8. Run features in a separate process](#8-run-features-in-a-separate-process)
   - [9. Admin API](#9-admin-api)
   - [10. Test your feature](#10-test-your-feature)
@@ -23,185 +23,310 @@ The kernel is a Go host for independent **features** (deposits, wallet, withdraw
 
 ## Quick start
 
-Install the CLI, create a project and run it (about five minutes the first time):
+This procedure takes approximately five minutes. It makes a project with one feature and runs it.
 
-```sh
-go install github.com/gopcorn/kernel/cmd/kernelctl@latest
+1. Install the CLI:
 
-kernelctl new project github.com/acme/shop     # creates ./shop with a "hello" feature
-cd shop
-kernelctl new feature orders                   # adds features/orders and wires it into cmd/server
+   ```sh
+   go install github.com/gopcorn/kernel/cmd/kernelctl@latest
+   ```
 
-KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server
-curl -XPOST localhost:8080/v1/hello/say -d '{"name":"world"}'
-curl -XPOST localhost:8080/v1/orders/say -d '{"name":"Sam"}'
-```
+   > **NOTE:** Scopes, guards, the sign-in config and the policy file are not released yet. To use them, install from a checkout. See [Install from a checkout](#install-from-a-checkout).
 
-Then, in another terminal, control it while it runs:
+2. Make a project. The project has a feature with the name `hello`:
 
-```sh
-export KERNEL_ADMIN_TOKEN=change-me-please-0123
-kernelctl features                          # list: state, version, rollout, tenant switches
-kernelctl features off orders               # now 503 feature_disabled
-kernelctl features percent hello 10         # only 10% of users get hello
-kernelctl features tenant hello acme off    # acme alone is switched off
-kernelctl ops                               # every operation, its access level, required scopes and guards
-kernelctl auth check auth.yaml              # check a sign-in config before deploying it
-```
+   ```sh
+   kernelctl new project github.com/acme/shop
+   cd shop
+   ```
 
-The admin page is at `http://localhost:8080/admin/ui`. For a local database, cache and broker, run `make dev-up` in a checkout of the kernel repository (it prints the environment variables to export).
+3. Add a second feature with the name `orders`. The command also adds the feature to `cmd/server/main.go`:
 
-To work on the kernel itself, `kernelctl new project <module> --kernel-path <checkout>` uses your local copy instead of released versions.
+   ```sh
+   kernelctl new feature orders
+   ```
+
+4. Start the server:
+
+   ```sh
+   KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server
+   ```
+
+5. In a second terminal, call the two features:
+
+   ```sh
+   curl -XPOST localhost:8080/v1/hello/say -d '{"name":"world"}'
+   curl -XPOST localhost:8080/v1/orders/say -d '{"name":"Sam"}'
+   ```
+
+   Result: each call returns a JSON message. These operations are `Public`, so no sign-in is necessary.
+
+6. Control the server while it runs:
+
+   ```sh
+   export KERNEL_ADMIN_TOKEN=change-me-please-0123
+   kernelctl features                          # state, version, rollout and tenant switches
+   kernelctl features off orders               # orders now answers 503 feature_disabled
+   kernelctl features percent hello 10         # only 10% of users get hello
+   kernelctl features tenant hello acme off    # hello is off for the tenant acme only
+   kernelctl ops                               # each operation, its access level, scopes, guards and policy
+   kernelctl auth check auth.yaml              # check a sign-in config before you deploy it
+   kernelctl policy show                       # the policy file in force; "policy reload" reads it again
+   ```
+
+The admin page is at `http://localhost:8080/admin/ui`.
+
+To get a local database, cache and broker, run `make dev-up` in a checkout of the kernel repository. The command shows the environment variables to export.
+
+### Install from a checkout
+
+Use this procedure until the next release. It gives you the newest `kernelctl` and makes projects that use your local copy of the kernel.
+
+1. Get the code and make the Go workspace:
+
+   ```sh
+   git clone https://github.com/gopcorn/kernel.git
+   cd kernel
+   make init
+   ```
+
+2. Install `kernelctl` from the checkout:
+
+   ```sh
+   go install ./cmd/kernelctl
+   ```
+
+3. Make projects with `--kernel-path`:
+
+   ```sh
+   kernelctl new project github.com/acme/shop ~/src/shop --kernel-path "$PWD"
+   ```
 
 ---
 
 ## Guides
 
-Three guides, each building on the last. Each one ends with something you can run. The numbered sections after them are the reference.
+Each guide uses the result of the guide before it. Each guide ends with something that you can run. The numbered sections after the guides are the reference.
 
-| Guide | You build | You learn |
+| Guide | You make | You learn |
 | --- | --- | --- |
 | [1. One feature](#guide-1-one-feature) | A hit counter | Operations, access levels, the store, a test |
-| [2. Two features that call each other](#guide-2-two-features-that-call-each-other) | Orders that charge a wallet | Typed calls, the provider's on/off switch, startup checks |
-| [3. A project with services](#guide-3-a-project-with-interconnected-features-and-services) | Orders, wallet and notifier on Postgres, Redis and Kafka | Separate processes, calls and events through the kernel, running it for real |
+| [2. Two features that call each other](#guide-2-two-features-that-call-each-other) | Orders that charge a wallet | Typed calls, the on/off switch of a provider, sign-in with API keys, scopes |
+| [3. A project with services](#guide-3-a-project-with-interconnected-features-and-services) | Orders, wallet and notifier on Postgres, Redis and Kafka | Separate processes, calls and events through the kernel, a production setup |
 
 ---
 
 ## Guide 1: one feature
 
-Goal: one feature, `counter`, that counts hits per name. It uses the kernel's store, so the same code works on memory, SQLite, Postgres or MongoDB.
+In this guide, you make one feature, `counter`. It counts hits for each name. It uses the store of the kernel, so the same code works on memory, SQLite, Postgres or MongoDB.
 
-Make a project (see the quick start), then add `features/counter/counter.go`:
+**Before you start:** make a project. See the [Quick start](#quick-start).
 
-```go
-package counter
+### Step 1: Write the feature
 
-import (
-	"context"
-	"errors"
+1. Make the feature and add it to `cmd/server/main.go`:
 
-	"github.com/gopcorn/kernel/sdk"
-)
+   ```sh
+   kernelctl new feature counter
+   ```
 
-type Feature struct{}
+2. Replace the contents of `features/counter/counter.go` with this code:
 
-func (Feature) Name() string { return "counter" }
+   ```go
+   package counter
 
-type Count struct {
-	N int `json:"n"`
-}
+   import (
+   	"context"
+   	"errors"
 
-type hitReq struct {
-	Name string `json:"name"`
-}
+   	"github.com/gopcorn/kernel/sdk"
+   )
 
-func (Feature) Init(h sdk.Host) error {
-	h.Handle(sdk.Op{
-		Name:     "hit",
-		Access:   sdk.Public,
-		Request:  hitReq{},
-		Response: Count{},
-		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in hitReq) (Count, error) {
-			if in.Name == "" {
-				return Count{}, sdk.Err(400, "bad_request", "name is required")
-			}
-			var out Count
-			err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
-				cur, err := sdk.GetJSON[Count](ctx, tx, "count:"+in.Name)
-				if err != nil && !errors.Is(err, sdk.ErrNotFound) {
-					return err
-				}
-				cur.N++
-				out = cur
-				return sdk.PutJSON(ctx, tx, "count:"+in.Name, cur)
-			})
-			return out, err
-		}),
-	})
-	return nil
-}
-```
+   type Feature struct{}
 
-What to notice:
+   func (Feature) Name() string { return "counter" }
 
-- `Access: sdk.Public` lets anyone call it. `sdk.User` needs a signed-in user, `sdk.Admin` an operator. Leave it out and every caller gets 403.
-- For a finer rule add `Requires: []string{"counter:reset"}`: the caller must also hold that scope, or gets 403 `missing_scope` (see Scopes in section 3).
+   type Count struct {
+   	N int `json:"n"`
+   }
+
+   type hitReq struct {
+   	Name string `json:"name"`
+   }
+
+   func (Feature) Init(h sdk.Host) error {
+   	h.Handle(sdk.Op{
+   		Name:     "hit",
+   		Access:   sdk.Public,
+   		Request:  hitReq{},
+   		Response: Count{},
+   		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in hitReq) (Count, error) {
+   			if in.Name == "" {
+   				return Count{}, sdk.Err(400, "bad_request", "name is required")
+   			}
+   			var out Count
+   			err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+   				cur, err := sdk.GetJSON[Count](ctx, tx, "count:"+in.Name)
+   				if err != nil && !errors.Is(err, sdk.ErrNotFound) {
+   					return err
+   				}
+   				cur.N++
+   				out = cur
+   				return sdk.PutJSON(ctx, tx, "count:"+in.Name, cur)
+   			})
+   			return out, err
+   		}),
+   	})
+   	return nil
+   }
+   ```
+
+Important points in this code:
+
+- `Access: sdk.Public` lets all callers use the operation. `sdk.User` needs a signed-in user. `sdk.Admin` needs an operator. If you do not set `Access`, all callers get 403.
+- For a finer rule, add `Requires: []string{"counter:reset"}`. Then the caller must also hold that scope. A caller without it gets 403 `missing_scope`. See [Scopes](#scopes).
 - `sdk.JSON` decodes the body, calls your function and encodes the answer. `sdk.Err(400, ...)` becomes an error response with that status.
-- `InTx` writes all or nothing. A missing key returns `sdk.ErrNotFound`.
-- The handler gets a context that is cancelled when the timeout passes. Hand it to everything that can wait.
+- `InTx` writes all changes or no changes. A missing key returns `sdk.ErrNotFound`.
+- The handler gets a context. The kernel cancels the context when the timeout ends. Give the context to all calls that can wait.
 
-Load it in `cmd/server/main.go` with `must(k.Use(counter.Feature{}))` (`kernelctl new feature counter` does this for you), run `go run ./cmd/server` and call it:
+### Step 2: Run it
 
-```sh
-curl -XPOST localhost:8080/v1/counter/hit -d '{"name":"home"}'     # {"n":1}
-curl -XPOST localhost:8080/v1/counter/hit -d '{"name":"home"}'     # {"n":2}
-kernelctl features off counter                                    # now 503 feature_disabled
-```
+1. Start the server:
 
-Test it without a database, using a kernel in the test:
+   ```sh
+   KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server
+   ```
 
-```go
-package counter
+2. In a second terminal, call the operation two times:
 
-import (
-	"context"
-	"strings"
-	"testing"
-	"time"
+   ```sh
+   curl -XPOST localhost:8080/v1/counter/hit -d '{"name":"home"}'
+   curl -XPOST localhost:8080/v1/counter/hit -d '{"name":"home"}'
+   ```
 
-	"github.com/gopcorn/kernel/kernel"
-	"github.com/gopcorn/kernel/sdk"
-)
+   Result: the first call returns `{"n":1}`. The second call returns `{"n":2}`.
 
-func TestHitCounts(t *testing.T) {
-	k := kernel.New(kernel.WithTimeout(time.Second))
-	if err := k.Use(Feature{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := k.Start(); err != nil {
-		t.Fatal(err)
-	}
-	hit := func() sdk.Response {
-		return k.Dispatch(context.Background(), sdk.Request{Feature: "counter", Op: "hit", Body: []byte(`{"name":"home"}`)})
-	}
-	hit()
-	if r := hit(); r.Status != 200 || !strings.Contains(string(r.Body), `"n":2`) {
-		t.Fatalf("got %d %s", r.Status, r.Body)
-	}
-}
-```
+3. Switch the feature off:
 
-Run it with `go test -race ./...`. Data lives in memory until you give the kernel a storage (Guide 3).
+   ```sh
+   KERNEL_ADMIN_TOKEN=change-me-please-0123 kernelctl features off counter
+   ```
+
+   Result: the next call returns 503 `feature_disabled`.
+
+This server has no sign-in config, so all callers are anonymous. That is correct for a `Public` operation. Guide 2 adds sign-in.
+
+### Step 3: Test it
+
+You can test the feature without a database. The test uses a kernel in memory.
+
+1. Replace the contents of `features/counter/counter_test.go` with this code:
+
+   ```go
+   package counter
+
+   import (
+   	"context"
+   	"strings"
+   	"testing"
+   	"time"
+
+   	"github.com/gopcorn/kernel/kernel"
+   	"github.com/gopcorn/kernel/sdk"
+   )
+
+   func TestHitCounts(t *testing.T) {
+   	k := kernel.New(kernel.WithTimeout(time.Second))
+   	if err := k.Use(Feature{}); err != nil {
+   		t.Fatal(err)
+   	}
+   	if err := k.Start(); err != nil {
+   		t.Fatal(err)
+   	}
+   	hit := func() sdk.Response {
+   		return k.Dispatch(context.Background(), sdk.Request{Feature: "counter", Op: "hit", Body: []byte(`{"name":"home"}`)})
+   	}
+   	hit()
+   	if r := hit(); r.Status != 200 || !strings.Contains(string(r.Body), `"n":2`) {
+   		t.Fatalf("got %d %s", r.Status, r.Body)
+   	}
+   }
+   ```
+
+2. Run the tests:
+
+   ```sh
+   go test -race ./...
+   ```
+
+The data stays in memory until you give the kernel a storage. Guide 3 shows how.
 
 ---
 
 ## Guide 2: two features that call each other
 
-Goal: `orders` charges a `wallet` before it accepts an order. Orders never imports the wallet's code. They share a small interface, and the kernel connects them.
+In this guide, `orders` charges a `wallet` before it accepts an order. The orders feature does not import the code of the wallet. The two features share a small interface, and the kernel connects them. Then you add sign-in, so that each request comes from a known user.
 
 ```
 POST /v1/orders/place  ->  kernel  ->  orders  --wallet.Debit-->  kernel  ->  wallet
 ```
 
-**Step 1: the contract.** Put the interface in its own package. In a real project make it its own Go module (`wallet/api`), so callers depend on the contract and never on the wallet:
+**Before you start:**
+
+- Install `kernelctl` from a checkout. This guide uses scopes and the sign-in config, which are not released yet. See [Install from a checkout](#install-from-a-checkout).
+- Make a project. This guide uses the module name `github.com/acme/shop`.
+- Make sure that `openssl` and `shasum` are available. On Linux, you can use `sha256sum` in place of `shasum -a 256`.
+
+### Step 1: Make the two features
+
+1. Make the features and add them to `cmd/server/main.go`:
+
+   ```sh
+   kernelctl new feature wallet
+   kernelctl new feature orders
+   ```
+
+2. Remove the example test of the orders feature. The test is for an operation that you replace:
+
+   ```sh
+   rm features/orders/orders_test.go
+   ```
+
+### Step 2: Write the contract
+
+The contract is a small interface. Callers use the contract. They never use the wallet code directly.
+
+Make the file `api/wallet.go`:
 
 ```go
-// Package api is the small contract between wallet and its callers. In a real
-// project this is its own module, so callers never import the wallet itself.
+// Package api is the contract between the wallet and its callers.
 package api
 
 import "context"
 
+// Wallet is the service that the wallet feature provides.
 type Wallet interface {
-	// Debit takes amount from the user's balance, or fails if it is too low.
+	// Debit takes amount from the balance of the user.
+	// It fails if the balance is too low.
 	Debit(ctx context.Context, userID string, amount int64) error
+	// Balance returns the balance of the user.
 	Balance(ctx context.Context, userID string) (int64, error)
 }
 ```
 
-**Step 2: the provider.** The wallet implements `sdk.Provides` and publishes the interface. The `guarded` wrapper asks the gate first, so a switched-off wallet gives a clear error instead of running:
+> **NOTE:** In a large project, put the contract in its own Go module. Then callers depend on the contract only.
+
+### Step 3: Write the wallet
+
+The wallet does two things:
+
+- It provides the `api.Wallet` service to other features (`Provide`).
+- It has two HTTP operations (`Init`). Staff use `credit` to add money. A user uses `balance` to read their balance.
+
+Replace the contents of `features/wallet/wallet.go` with this code:
 
 ```go
+// Package wallet keeps one balance for each user.
 package wallet
 
 import (
@@ -212,73 +337,132 @@ import (
 	"github.com/gopcorn/kernel/sdk"
 )
 
-type Feature struct{ h sdk.Host }
+type Feature struct{}
 
-func (*Feature) Name() string { return "wallet" }
+func (Feature) Name() string { return "wallet" }
 
-// Provide runs before any Init, so other features can Require the service.
-func (f *Feature) Provide(h sdk.Host) error {
-	sdk.Provide[api.Wallet](h, impl{f}, func(get func() api.Wallet, gate sdk.Gate) api.Wallet {
+// Provide publishes the api.Wallet service.
+// The kernel calls Provide on all features before it calls Init.
+func (Feature) Provide(h sdk.Host) error {
+	sdk.Provide[api.Wallet](h, store{h}, func(get func() api.Wallet, gate sdk.Gate) api.Wallet {
 		return guarded{get: get, gate: gate}
 	})
 	return nil
 }
 
-func (f *Feature) Init(h sdk.Host) error { f.h = h; return nil }
+type creditReq struct {
+	User   string `json:"user"`
+	Amount int64  `json:"amount"`
+}
 
-type impl struct{ f *Feature }
-
-type balance struct {
+type balanceResp struct {
 	Amount int64 `json:"amount"`
 }
 
-func (i impl) Balance(ctx context.Context, userID string) (int64, error) {
-	b, err := sdk.GetJSON[balance](ctx, i.f.h.Store(), "bal:"+userID)
+// Init declares the operations that clients call over HTTP.
+func (Feature) Init(h sdk.Host) error {
+	w := store{h}
+
+	// credit adds money to the wallet of a user.
+	// Only an operator with the scope wallet:credit can call it.
+	h.Handle(sdk.Op{
+		Name:     "credit",
+		Access:   sdk.Admin,
+		Requires: []string{"wallet:credit"},
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in creditReq) (balanceResp, error) {
+			if in.User == "" || in.Amount <= 0 {
+				return balanceResp{}, sdk.Err(400, "bad_request", "user and a positive amount are required")
+			}
+			n, err := w.credit(ctx, in.User, in.Amount)
+			return balanceResp{Amount: n}, err
+		}),
+	})
+
+	// balance returns the balance of the user who calls it.
+	h.Handle(sdk.Op{
+		Name:   "balance",
+		Access: sdk.User,
+		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, _ struct{}) (balanceResp, error) {
+			n, err := w.Balance(ctx, r.Caller.Subject)
+			return balanceResp{Amount: n}, err
+		}),
+	})
+	return nil
+}
+
+// store keeps the balances in the store of the wallet feature.
+type store struct{ h sdk.Host }
+
+type stored struct {
+	Amount int64 `json:"amount"`
+}
+
+func (s store) Balance(ctx context.Context, userID string) (int64, error) {
+	b, err := sdk.GetJSON[stored](ctx, s.h.Store(), "bal:"+userID)
 	if errors.Is(err, sdk.ErrNotFound) {
 		return 0, nil
 	}
 	return b.Amount, err
 }
 
-func (i impl) Debit(ctx context.Context, userID string, amount int64) error {
-	return i.f.h.Store().InTx(ctx, func(tx sdk.Tx) error {
-		b, err := sdk.GetJSON[balance](ctx, tx, "bal:"+userID)
+func (s store) Debit(ctx context.Context, userID string, amount int64) error {
+	return s.h.Store().InTx(ctx, func(tx sdk.Tx) error {
+		b, err := sdk.GetJSON[stored](ctx, tx, "bal:"+userID)
 		if err != nil && !errors.Is(err, sdk.ErrNotFound) {
 			return err
 		}
 		if b.Amount < amount {
-			return sdk.Err(409, "insufficient_funds", "balance too low")
+			return sdk.Err(409, "insufficient_funds", "the balance is too low")
 		}
 		b.Amount -= amount
 		return sdk.PutJSON(ctx, tx, "bal:"+userID, b)
 	})
 }
 
-// guarded asks the gate first, so a switched-off wallet answers with a clear
-// error instead of running.
+func (s store) credit(ctx context.Context, userID string, amount int64) (int64, error) {
+	var out int64
+	err := s.h.Store().InTx(ctx, func(tx sdk.Tx) error {
+		b, err := sdk.GetJSON[stored](ctx, tx, "bal:"+userID)
+		if err != nil && !errors.Is(err, sdk.ErrNotFound) {
+			return err
+		}
+		b.Amount += amount
+		out = b.Amount
+		return sdk.PutJSON(ctx, tx, "bal:"+userID, b)
+	})
+	return out, err
+}
+
+// guarded checks the on/off switch of the wallet before each call.
+// If the wallet is switched off, the call fails with a clear error.
 type guarded struct {
 	get  func() api.Wallet
 	gate sdk.Gate
 }
 
-func (g guarded) Balance(ctx context.Context, u string) (int64, error) {
+func (g guarded) Balance(ctx context.Context, userID string) (int64, error) {
 	if err := g.gate(); err != nil {
 		return 0, err
 	}
-	return g.get().Balance(ctx, u)
+	return g.get().Balance(ctx, userID)
 }
 
-func (g guarded) Debit(ctx context.Context, u string, n int64) error {
+func (g guarded) Debit(ctx context.Context, userID string, amount int64) error {
 	if err := g.gate(); err != nil {
 		return err
 	}
-	return g.get().Debit(ctx, u, n)
+	return g.get().Debit(ctx, userID, amount)
 }
 ```
 
-**Step 3: the caller.** `orders` asks for the interface in `Init`. It gets a value that checks the wallet's switch on every call:
+### Step 4: Write the orders feature
+
+The orders feature gets the wallet service in `Init`. Each call to the service checks the on/off switch of the wallet.
+
+Replace the contents of `features/orders/orders.go` with this code:
 
 ```go
+// Package orders takes orders. It charges the wallet before it accepts one.
 package orders
 
 import (
@@ -296,16 +480,24 @@ type placeReq struct {
 	Item  string `json:"item"`
 	Price int64  `json:"price"`
 }
+
 type placeResp struct {
 	OK bool `json:"ok"`
 }
 
 func (Feature) Init(h sdk.Host) error {
-	wallet := sdk.Require[api.Wallet](h) // fails startup if no feature provides it
+	// Require gets the wallet service. If no feature provides it,
+	// the kernel does not start.
+	wallet := sdk.Require[api.Wallet](h)
+
 	h.Handle(sdk.Op{
 		Name:   "place",
 		Access: sdk.User,
 		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in placeReq) (placeResp, error) {
+			if in.Item == "" || in.Price <= 0 {
+				return placeResp{}, sdk.Err(400, "bad_request", "item and a positive price are required")
+			}
+			// Charge the user who signed in.
 			if err := wallet.Debit(ctx, r.Caller.Subject, in.Price); err != nil {
 				return placeResp{}, err
 			}
@@ -316,63 +508,175 @@ func (Feature) Init(h sdk.Host) error {
 }
 ```
 
-**Step 4: load both.** Order does not matter, because the kernel calls every `Provide` before any `Init`:
+`r.Caller.Subject` is the user who signed in. The kernel sets it from the sign-in config that you make in Step 6.
 
-```go
-must(k.Use(&wallet.Feature{}))
-must(k.Use(orders.Feature{}))
-```
+The kernel does these checks for you:
 
-What the kernel does for you:
+- If `orders` requires a wallet and no feature provides one, `Start` fails. You find the problem when the server starts, not on the first order.
+- If two features require each other, `Start` fails.
+- If you switch the wallet off, `place` returns the error from the gate. If you switch orders off, the wallet is not affected.
+- An error from the wallet, for example `409 insufficient_funds`, goes back to the caller of `place` with its status.
 
-- If `orders` requires a wallet and nothing provides one, `Start` fails. You find out at boot, not on the first order.
-- A dependency loop (orders needs wallet, wallet needs orders) is rejected at startup.
-- If you switch the wallet off (`kernelctl features off wallet`), `place` returns an error from the gate. Switching off orders does not touch the wallet.
-- An unrelated error in the wallet (`409 insufficient_funds`) travels back to the caller of `place` with its status.
+### Step 5: Test the two features together
 
-Test both together:
+1. Replace the contents of `features/wallet/wallet_test.go` with this code. The test sets the caller directly, so it needs no sign-in config:
 
-```go
-package wallet_test
+   ```go
+   package wallet_test
 
-import (
-	"context"
-	"testing"
-	"time"
+   import (
+   	"context"
+   	"testing"
+   	"time"
 
-	"github.com/acme/shop/orders"
-	"github.com/acme/shop/wallet"
-	"github.com/gopcorn/kernel/kernel"
-	"github.com/gopcorn/kernel/sdk"
-)
+   	"github.com/acme/shop/features/orders"
+   	"github.com/acme/shop/features/wallet"
+   	"github.com/gopcorn/kernel/kernel"
+   	"github.com/gopcorn/kernel/sdk"
+   )
 
-func TestOrderNeedsFunds(t *testing.T) {
-	k := kernel.New(kernel.WithTimeout(time.Second))
-	for _, f := range []sdk.Feature{&wallet.Feature{}, orders.Feature{}} {
-		if err := k.Use(f); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := k.Start(); err != nil {
-		t.Fatal(err)
-	}
-	r := k.Dispatch(context.Background(), sdk.Request{
-		Feature: "orders", Op: "place", Body: []byte(`{"item":"x","price":5}`),
-		Caller: sdk.Caller{Kind: sdk.EndUser, Subject: "u1"},
-	})
-	if r.Status != 409 {
-		t.Fatalf("an empty wallet must refuse: %d %s", r.Status, r.Body)
-	}
-}
-```
+   func TestOrderCharges(t *testing.T) {
+   	k := kernel.New(kernel.WithTimeout(time.Second))
+   	for _, f := range []sdk.Feature{wallet.Feature{}, orders.Feature{}} {
+   		if err := k.Use(f); err != nil {
+   			t.Fatal(err)
+   		}
+   	}
+   	if err := k.Start(); err != nil {
+   		t.Fatal(err)
+   	}
+   	call := func(feature, op, body string, c sdk.Caller) int {
+   		r := k.Dispatch(context.Background(), sdk.Request{Feature: feature, Op: op, Body: []byte(body), Caller: c})
+   		return r.Status
+   	}
+   	alice := sdk.Caller{Kind: sdk.EndUser, Subject: "alice"}
+   	staff := sdk.Caller{Kind: sdk.Operator, Subject: "staff-1", Scopes: sdk.Scopes("wallet:credit")}
 
-Typed calls work only when both features run in the same process. To split them across processes, use untyped calls, as in Guide 3.
+   	if got := call("orders", "place", `{"item":"book","price":5}`, alice); got != 409 {
+   		t.Fatalf("an empty wallet must refuse the order: got %d", got)
+   	}
+   	if got := call("wallet", "credit", `{"user":"alice","amount":20}`, staff); got != 200 {
+   		t.Fatalf("staff credit: got %d", got)
+   	}
+   	if got := call("orders", "place", `{"item":"book","price":5}`, alice); got != 200 {
+   		t.Fatalf("order after credit: got %d", got)
+   	}
+   	if got := call("wallet", "credit", `{"user":"alice","amount":20}`, alice); got != 403 {
+   		t.Fatalf("a user must not credit: got %d", got)
+   	}
+   }
+   ```
+
+2. Update the module file and run the tests:
+
+   ```sh
+   go mod tidy
+   go test -race ./...
+   ```
+
+   Result: all tests pass.
+
+### Step 6: Set up sign-in
+
+Without sign-in, all callers are anonymous. Then `place`, `credit` and `balance` answer 401. In this step, you give two API keys to two callers:
+
+| Caller | Kind | Scopes | Can call |
+| --- | --- | --- | --- |
+| `alice` | End user | none | `orders.place`, `wallet.balance` |
+| `staff-1` | Operator | `wallet:credit` | `wallet.credit` and the operations above |
+
+The kernel keeps only a SHA-256 hash of each key. The keys stay with the callers.
+
+1. Make two random keys. Keep this terminal open, because the next steps use these variables:
+
+   ```sh
+   ALICE_KEY=$(openssl rand -hex 24)
+   STAFF_KEY=$(openssl rand -hex 24)
+   ```
+
+2. Write the keys file, `api-keys.yaml`. The file contains the hashes, not the keys:
+
+   ```sh
+   hash() { printf %s "$1" | shasum -a 256 | cut -d' ' -f1; }
+   cat > api-keys.yaml <<EOF
+   keys:
+     - name: alice
+       sha256: $(hash "$ALICE_KEY")
+       subject: alice
+     - name: staff
+       sha256: $(hash "$STAFF_KEY")
+       subject: staff-1
+       operator: true
+       scopes: [wallet:credit]
+   EOF
+   ```
+
+3. Write the sign-in config, `auth.yaml`:
+
+   ```yaml
+   providers:
+     - name: keys
+       api_key:
+         keys_file: api-keys.yaml
+   ```
+
+4. Check the config:
+
+   ```sh
+   kernelctl auth check auth.yaml
+   ```
+
+   Result: the command shows `auth.yaml is valid: 1 provider(s)`.
+
+> **WARNING:** Do not commit the keys. Commit `api-keys.yaml` only if your repository is private. The file contains hashes only, but it shows the names and permissions of the callers.
+
+### Step 7: Run it and call it
+
+1. Start the server with the sign-in config:
+
+   ```sh
+   KERNEL_ADMIN_TOKEN=change-me-please-0123 KERNEL_AUTH_CONFIG=auth.yaml go run ./cmd/server
+   ```
+
+   Result: the log shows `sign-in providers: [keys]`.
+
+2. In the terminal that has the keys, call the operations. Each comment shows the answer:
+
+   ```sh
+   # No key: the caller is anonymous.
+   curl -XPOST localhost:8080/v1/orders/place -d '{"item":"book","price":5}'
+   # 401 {"error":{"code":"unauthorized","message":"sign in first"}}
+
+   # Alice orders, but her wallet is empty.
+   curl -XPOST localhost:8080/v1/orders/place -H "X-Api-Key: $ALICE_KEY" -d '{"item":"book","price":5}'
+   # 409 {"error":{"code":"insufficient_funds","message":"the balance is too low"}}
+
+   # Staff add 20 to the wallet of Alice.
+   curl -XPOST localhost:8080/v1/wallet/credit -H "X-Api-Key: $STAFF_KEY" -d '{"user":"alice","amount":20}'
+   # 200 {"amount":20}
+
+   # Alice orders again, then reads her balance.
+   curl -XPOST localhost:8080/v1/orders/place -H "X-Api-Key: $ALICE_KEY" -d '{"item":"book","price":5}'
+   # 200 {"ok":true}
+   curl -XPOST localhost:8080/v1/wallet/balance -H "X-Api-Key: $ALICE_KEY"
+   # 200 {"amount":15}
+
+   # Alice tries to add money. She is not an operator.
+   curl -XPOST localhost:8080/v1/wallet/credit -H "X-Api-Key: $ALICE_KEY" -d '{"user":"alice","amount":100}'
+   # 403 {"error":{"code":"forbidden","message":"you may not call this operation"}}
+   ```
+
+3. Change the keys without a restart. Edit `api-keys.yaml`, then send `SIGHUP` to the server process. If the new file has an error, the server keeps the old keys and logs the error.
+
+> **NOTE:** API keys are good for this guide and for machine clients. For people who sign in through a login page, use a `jwt` provider with your identity provider. See [Sign-in](#sign-in).
+
+Typed calls work only when the two features are in the same process. To put features in different processes, use untyped calls. Guide 3 shows how.
 
 ---
 
 ## Guide 3: a project with interconnected features and services
 
-Goal: three features that talk to each other only through the kernel, and use Postgres, Redis and Kafka without importing any of them.
+In this guide, three features talk to each other only through the kernel. They use Postgres, Redis and Kafka, but they do not import any of them.
 
 ```
                     client
@@ -390,19 +694,23 @@ Goal: three features that talk to each other only through the kernel, and use Po
         +------------------------------+
 ```
 
-The features process holds no database passwords and no broker addresses. It asks the kernel to store, cache and publish. The kernel has the credentials and puts each feature in its own scope: its own schema or database, its own cache key prefix.
+The features process has no database passwords and no broker addresses. It asks the kernel to store, cache and publish. The kernel has the credentials. The kernel gives each feature its own scope: its own schema or database, and its own cache key prefix.
 
-| Feature | Does | Uses |
+| Feature | What it does | What it uses |
 | --- | --- | --- |
-| `wallet` | Holds balances. `credit` is for staff. `debit` is `Internal`, so only other features can call it. | Store |
-| `orders` | Takes an order: charges the wallet, saves the order, caches the user's latest, announces `order.placed`. | Store, cache (Redis), bus (Kafka), a call to `wallet` |
-| `notifier` | Reacts to `order.placed`. It is never called. | Bus, store |
+| `wallet` | Keeps the balances. `credit` is for staff. `debit` is `Internal`, so only other features can call it. | Store |
+| `orders` | Takes an order. It charges the wallet, saves the order, puts the latest order of the user in the cache and publishes `order.placed`. | Store, cache (Redis), bus (Kafka), a call to `wallet` |
+| `notifier` | Reacts to `order.placed`. No client calls it. | Bus, store |
 
-**Step 1: the features.** The wallet:
+**Before you start:** do Guide 2. This guide uses the sign-in files from Guide 2, Step 6.
+
+### Step 1: Write the features
+
+The wallet:
 
 ```go
 // Package wallet keeps balances. Its debit operation is Internal: only other
-// features can call it, never an outside caller.
+// features can call it. An outside caller cannot.
 package wallet
 
 import (
@@ -434,7 +742,7 @@ type creditReq struct {
 func (Feature) Init(h sdk.Host) error {
 	h.Handle(sdk.Op{
 		Name:   "credit",
-		Access: sdk.Admin, // staff top up a wallet
+		Access: sdk.Admin, // staff add money to a wallet
 		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in creditReq) (balance, error) {
 			var out balance
 			err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
@@ -473,11 +781,13 @@ func (Feature) Init(h sdk.Host) error {
 }
 ```
 
-Orders. Calls to other features use `sdk.CallJSON`, which goes back through the kernel, so flags, timeouts, limits and the circuit breaker apply to it. The key (`"debit:"+in.ID`) is passed to the wallet as the call's idempotency key. The wallet here does not dedupe on it, so a real wallet should store the key with the debit and skip repeats:
+The orders feature calls the wallet with `sdk.CallJSON`. The call goes back through the kernel, so flags, timeouts, limits and the circuit breaker apply to it. The key `"debit:"+in.ID` goes to the wallet as the idempotency key of the call.
+
+> **NOTE:** This wallet does not use the idempotency key. A real wallet must store the key with the debit and ignore repeats.
 
 ```go
-// Package orders takes an order: it charges the wallet, saves the order,
-// remembers it in the cache and announces it on the bus.
+// Package orders takes an order. It charges the wallet, saves the order,
+// keeps it in the cache and publishes it on the bus.
 package orders
 
 import (
@@ -506,7 +816,7 @@ type Order struct {
 }
 
 func (Feature) Init(h sdk.Host) error {
-	h.Keys(sdk.KeySpace{Name: "recent", TTL: 10 * time.Minute}) // lives in Redis when the kernel has REDIS_URL
+	h.Keys(sdk.KeySpace{Name: "recent", TTL: 10 * time.Minute}) // in Redis when the kernel has REDIS_URL
 
 	h.Handle(sdk.Op{
 		Name:   "place",
@@ -515,8 +825,8 @@ func (Feature) Init(h sdk.Host) error {
 			if in.ID == "" || in.Price <= 0 {
 				return Order{}, sdk.Err(400, "bad_request", "id and a positive price are required")
 			}
-			// Another feature, through the kernel: flags, timeouts, limits and
-			// the circuit breaker all apply to this call.
+			// A call to another feature, through the kernel. Flags, timeouts,
+			// limits and the circuit breaker apply to it.
 			if _, err := sdk.CallJSON[wallet.DebitReq, wallet.DebitResp](ctx, h,
 				"wallet", "debit", "debit:"+in.ID, wallet.DebitReq{User: r.Caller.Subject, Amount: in.Price}); err != nil {
 				return Order{}, err
@@ -572,11 +882,11 @@ type Feature struct{}
 func (Feature) Name() string { return "notifier" }
 
 func (Feature) Init(h sdk.Host) error {
-	// Delivery is at least once, so use the order ID to make this idempotent.
+	// Delivery is at least once. The order ID makes a second run do nothing.
 	h.Bus().Subscribe("order.placed", func(ctx context.Context, e sdk.Event) error {
 		var o orders.Order
 		if err := json.Unmarshal(e.Payload, &o); err != nil {
-			return nil // a malformed event can never succeed; do not retry it
+			return nil // a bad event can never succeed, so do not retry it
 		}
 		return h.Store().Put(ctx, "sent:"+o.ID, []byte(o.User))
 	})
@@ -584,7 +894,7 @@ func (Feature) Init(h sdk.Host) error {
 }
 ```
 
-**Step 2: one `main` for the features process.**
+### Step 2: Write one `main` for the features process
 
 ```go
 package main
@@ -615,140 +925,167 @@ func main() {
 }
 ```
 
-**Step 3: run the kernel with your services.** The ready-made kernel reads everything from its environment. Start local services with `make dev-up` in a checkout of the kernel repository (it prints these variables), or point them at your own. Postgres is the production default, and with it events go through the outbox (see section 6).
+### Step 3: Run the kernel with your services
+
+The ready-made kernel reads all of its settings from the environment. Postgres is the default for production. With Postgres, events go through the outbox. See [section 6](#6-storage-cache-and-events).
+
+1. Start the services. To start them on your computer, run `make dev-up` in a checkout of the kernel repository. The command shows the variables to export. Or use your own services.
+
+2. Copy `auth.yaml` and `api-keys.yaml` from Guide 2 into the directory where you start the kernel.
+
+3. Set the environment:
+
+   ```sh
+   export DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres   # store, migrations, outbox
+   export REDIS_URL=redis://localhost:6379                              # cache
+   export KAFKA_BROKERS=localhost:9092                                  # events (or RABBITMQ_URL, NATS_URL)
+   export KERNEL_ADMIN_TOKEN=change-me-please-0123
+   export KERNEL_AUTH_CONFIG=$PWD/auth.yaml                             # sign-in from Guide 2
+   ```
+
+4. Start the kernel first. `-expect 3` is the number of features that connect:
+
+   ```sh
+   ./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 3 -wait 30s &
+   ```
+
+5. Start the features process:
+
+   ```sh
+   KERNEL_SOCKET=/run/kernel/kernel.sock FEATURES_SOCKET=/run/kernel/features.sock go run ./cmd/features
+   ```
+
+   Result: `GET /readyz` answers 200 after the three features connect.
+
+> **CAUTION:** If the kernel restarts, restart the features process after it.
+
+### Step 4: Use it
+
+Use the keys from Guide 2. The staff key is an operator, so it can call `wallet.credit`, which needs `Admin`.
 
 ```sh
-export DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres   # store, migrations, outbox
-export REDIS_URL=redis://localhost:6379                              # cache
-export KAFKA_BROKERS=localhost:9092                                  # events (or RABBITMQ_URL, NATS_URL)
-export KERNEL_ADMIN_TOKEN=change-me-please-0123
-export KERNEL_AUTH_CONFIG=/etc/kernel/auth.yaml                       # sign-in; see section 4
+# Staff add money to the wallet of Alice.
+curl -XPOST localhost:8080/v1/wallet/credit -H "X-Api-Key: $STAFF_KEY" -d '{"user":"alice","amount":20}'
 
-# -expect is the number of features that will connect (here 3)
-./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 3 -wait 30s &
-KERNEL_SOCKET=/run/kernel/kernel.sock FEATURES_SOCKET=/run/kernel/features.sock go run ./cmd/features
-```
-
-Start the kernel first. If the kernel restarts, restart the features process after it.
-
-**Step 4: use it.** Tokens carry `sub` (the user) and, for staff, `"role":"operator"`.
-
-```sh
-# staff tops up alice's wallet
-curl -XPOST localhost:8080/v1/wallet/credit -H "Authorization: Bearer $STAFF" -d '{"user":"alice","amount":20}'
-
-# alice orders; the kernel charges her wallet, stores the order, caches it, publishes the event
-curl -XPOST localhost:8080/v1/orders/place -H "Authorization: Bearer $ALICE" \
+# Alice orders. The kernel charges her wallet, stores the order, caches it and publishes the event.
+curl -XPOST localhost:8080/v1/orders/place -H "X-Api-Key: $ALICE_KEY" \
      -d '{"id":"o1","item":"book","price":5}'
-curl -XPOST localhost:8080/v1/orders/recent -H "Authorization: Bearer $ALICE"
+curl -XPOST localhost:8080/v1/orders/recent -H "X-Api-Key: $ALICE_KEY"
 
-# an outside caller cannot reach an Internal operation
-curl -XPOST localhost:8080/v1/wallet/debit -H "Authorization: Bearer $ALICE" -d '{}'    # 404 unknown_op
+# An outside caller cannot call an Internal operation.
+curl -XPOST localhost:8080/v1/wallet/debit -H "X-Api-Key: $ALICE_KEY" -d '{}'    # 404 unknown_op
 ```
 
 An order with too little money returns `409 insufficient_funds` from the wallet.
 
-**What the kernel guarantees here**
+### What the kernel guarantees
 
 | Situation | What happens |
 | --- | --- |
-| The wallet is switched off | `place` fails with the wallet's `503 feature_disabled`. Nothing is saved. |
-| The wallet keeps failing | Its circuit opens (`503 circuit_open`), so orders stops waiting on it. It closes again after the cooldown. |
-| Kafka is down when an order is placed | The event waits in the Postgres outbox and goes out when Kafka is back. With no Postgres the event can be lost, and the kernel logs a warning. |
-| `notifier` sees the same event twice | Delivery is at least once. Its handler writes a key derived from the order ID, so a second run changes nothing. |
-| `notifier` keeps failing on an event | The event is retried with backoff, then moved to `order.placed.dlq`. |
-| Someone floods `place` | Set `KERNEL_RATE_LIMIT_OPS=orders.place=5:10` and callers beyond that get `429 rate_limited`. |
+| The wallet is switched off | `place` fails with `503 feature_disabled` from the wallet. Nothing is saved. |
+| The wallet fails again and again | Its circuit opens (`503 circuit_open`), so orders stops its wait for the wallet. The circuit closes after the cooldown. |
+| Kafka is down when an order arrives | The event waits in the Postgres outbox. It goes out when Kafka is available again. Without Postgres the event can be lost, and the kernel logs a warning. |
+| `notifier` gets the same event two times | Delivery is at least once. Its handler writes a key from the order ID, so a second run changes nothing. |
+| `notifier` fails on an event again and again | The kernel tries the event again, with a longer pause each time. Then it moves the event to `order.placed.dlq`. |
+| A client sends too many `place` calls | Set `KERNEL_RATE_LIMIT_OPS=orders.place=5:10`. Callers above that limit get `429 rate_limited`. |
 
-**Running a feature process has limits**
+### Limits of a features process
 
-- Features in a separate process call each other with `sdk.CallJSON` or `h.Call`. Typed calls (`sdk.Provide` and `sdk.Require`) work only in-process.
-- `h.Store().(sdk.SQL)` is not available there. A feature that needs its own SQL tables runs in the kernel's process, loaded with `k.Use`, and ships migrations with `h.Schema` (section 6).
-- A third-party API (a payment provider, an SMS gateway) is called with your own HTTP client inside the feature, using the handler's `ctx` as the timeout. Only the stores, cache and bus go through the kernel.
+- Features in a separate process call each other with `sdk.CallJSON` or `h.Call`. Typed calls (`sdk.Provide` and `sdk.Require`) work only in one process.
+- `h.Store().(sdk.SQL)` is not available there. A feature that needs its own SQL tables must run in the kernel process. Load it with `k.Use`, and give its migrations with `h.Schema`. See [section 6](#6-storage-cache-and-events).
+- To call a third-party API, for example a payment provider, use your own HTTP client in the feature. Use the `ctx` of the handler for the timeout. Only the store, cache and bus go through the kernel.
 
-**Watch and control it**
+### Watch and control it
 
 ```sh
 export KERNEL_ADMIN_TOKEN=change-me-please-0123
-kernelctl features                           # state of wallet, orders, notifier
-kernelctl features percent orders 10         # roll orders out to 10% of users
-kernelctl features tenant orders acme off    # switch it off for one tenant
-curl localhost:8080/metrics                  # Prometheus
-curl localhost:8080/readyz                   # ready after features have joined
+kernelctl features                           # state of wallet, orders and notifier
+kernelctl features percent orders 10         # give orders to 10% of users
+kernelctl features tenant orders acme off    # switch orders off for one tenant
+curl -H "Authorization: Bearer $KERNEL_ADMIN_TOKEN" localhost:8080/metrics   # Prometheus
+curl localhost:8080/readyz                   # 200 after the features connect
 ```
 
-Next: section 8 for the socket in detail, section 6 for Postgres migrations and broker choices, and the operations part of section 8 for limits, metrics and tracing.
+Next:
+
+- [Section 8](#8-run-features-in-a-separate-process) tells more about the socket.
+- [Section 6](#6-storage-cache-and-events) tells about Postgres migrations and the brokers.
+- [Operations](#operations-limits-breakers-health-metrics-traces-and-audit) tells about limits, metrics and tracing.
 
 ---
 
 ## Reference
 
-The sections below describe each part in detail.
+The sections that follow tell about each part in detail.
 
 ## 1. Concepts
 
 | Term | Meaning |
 | --- | --- |
 | Feature | A Go value with `Name()` and `Init(h sdk.Host)`. It declares operations in `Init`. |
-| Operation (`sdk.Op`) | One callable thing: a name, an access level and a handler. |
-| Host (`sdk.Host`) | Everything a feature may use: store, cache, bus, logger, calls to other features. A feature cannot reach anything not on this list. |
-| Access | `Public` (anyone), `User` (signed-in user or operator), `Admin` (operator only), `Internal` (other features only). |
-| Caller | Who is calling: `Anonymous`, `EndUser`, `Operator` or `FromFeature`, plus the subject, tenant and scopes. You supply the code that works this out. |
-| Scope | A named permission such as `payments:refund`. A caller holds a set of them (`Caller.Scopes`); an operation can require some (`Op.Requires`). |
+| Operation (`sdk.Op`) | One thing that a caller can call. It has a name, an access level and a handler. |
+| Host (`sdk.Host`) | All that a feature can use: the store, cache, bus, logger and calls to other features. A feature cannot get to anything that is not on this list. |
+| Access | `Public` (all callers), `User` (a signed-in user or an operator), `Admin` (an operator only), `Internal` (other features only). |
+| Caller | Who calls: `Anonymous`, `EndUser`, `Operator` or `FromFeature`, with the subject, tenant and scopes. Sign-in sets the caller. |
+| Scope | A named permission, for example `payments:refund`. A caller holds a set of scopes (`Caller.Scopes`). An operation can require some (`Op.Requires`). |
+| Guard | A check on the request itself, for example a webhook signature. A guard can only refuse a request. |
 
-Request and response bodies are **opaque bytes**. The kernel never parses them; each feature validates its own input.
+Request bodies and response bodies are **opaque bytes**. The kernel does not read them. Each feature validates its own input.
 
 ### What happens on every call
 
-`Dispatch` runs these checks in a fixed order. The first one that fails decides the answer.
+`Dispatch` does these checks in a fixed order. The first check that fails gives the answer.
 
 | # | Check | Status |
 | --- | --- | --- |
-| 1 | Feature exists | 404 `unknown_feature` |
-| 2 | Operation exists (an `Internal` op called from outside also gives 404) | 404 `unknown_op` |
-| 3 | Feature is switched on | 503 `feature_disabled` |
-| 4 | Caller is allowed by the access level | 401 `unauthorized` / 403 `forbidden` |
-| 4b | Caller holds every scope in `Requires` (skipped for calls between features) | 403 `missing_scope` |
-| 5 | Body within the size limit | 413 `too_large` |
-| 5b | The operation's guards pass (skipped for calls between features) | 401 `guard_failed` |
-| 6 | The feature's circuit is closed (only when circuit breakers are on) | 503 `circuit_open` |
-| 7 | Handler runs with a timeout and panic recovery | 504 `timeout`, 500 `internal`, or the handler's own status |
+| 1 | The feature exists | 404 `unknown_feature` |
+| 2 | The operation exists. An `Internal` operation that an outside caller calls also gives 404. | 404 `unknown_op` |
+| 3 | The feature is switched on | 503 `feature_disabled` |
+| 4 | The access level lets the caller in. The policy file can raise the level. | 401 `unauthorized` / 403 `forbidden` |
+| 4b | The caller holds each scope in `Requires` and in the policy file. Not checked for calls between features. | 403 `missing_scope` |
+| 5 | The body is within the size limit | 413 `too_large` |
+| 5b | The guards of the operation pass. Not checked for calls between features. | 401 `guard_failed` |
+| 6 | The circuit of the feature is closed (only when circuit breakers are on) | 503 `circuit_open` |
+| 7 | The handler runs with a timeout and panic recovery | 504 `timeout`, 500 `internal`, or the status of the handler |
 
-Before step 1, over HTTP only, the rate limiter (when on) can answer 429 `rate_limited`.
+Before step 1, for HTTP calls only, the rate limiter can answer 429 `rate_limited` (when it is on).
 
-A handler that returns status `0` is treated as `200`. An operation with no `Access` set (zero value) is refused: it fails closed.
+If a handler returns status `0`, the kernel sends `200`. If an operation has no `Access`, the kernel refuses all calls to it.
 
 ---
 
 ## 2. Modules and installation
 
-This repository holds several Go modules, each versioned and released separately:
+This repository has several Go modules. Each module has its own versions and releases:
 
-| Module | Import path | You use it for |
+| Module | Import path | You use it to |
 | --- | --- | --- |
-| `sdk` | `github.com/gopcorn/kernel/sdk` | Writing features. **Features import only this.** |
-| `kernel` | `github.com/gopcorn/kernel/kernel` | Building a kernel in your own `main`. |
-| `adapters` | `github.com/gopcorn/kernel/adapters` | Storage, cache and broker implementations: Postgres, MariaDB, SQLite, MongoDB, Redis/Valkey, RabbitMQ, Kafka, NATS, Redis Streams, and OpenTelemetry tracing. |
-| `cmd/kernelctl` | `github.com/gopcorn/kernel/cmd/kernelctl` | The CLI: scaffolds projects and features, and controls a running kernel. |
-| `client` | `github.com/gopcorn/kernel/client` | Running features in a separate process over a Unix socket. |
-| `conformance` | `github.com/gopcorn/kernel/conformance` | Test suite any kernel build must pass. |
-| `conformance/testfeatures` | `github.com/gopcorn/kernel/conformance/testfeatures` | Tiny features used in tests. |
+| `sdk` | `github.com/gopcorn/kernel/sdk` | Write features. **Features import only this module.** |
+| `kernel` | `github.com/gopcorn/kernel/kernel` | Make a kernel in your own `main`. The package `kernel/auth` reads sign-in configs. |
+| `adapters` | `github.com/gopcorn/kernel/adapters` | Connect to storage, a cache and brokers: Postgres, MariaDB, SQLite, MongoDB, Redis/Valkey, RabbitMQ, Kafka, NATS, Redis Streams, and OpenTelemetry tracing. |
+| `cmd/kernelctl` | `github.com/gopcorn/kernel/cmd/kernelctl` | Make projects and features, check sign-in configs, and control a running kernel. |
+| `client` | `github.com/gopcorn/kernel/client` | Run features in a separate process over a Unix socket. |
+| `conformance` | `github.com/gopcorn/kernel/conformance` | Test a kernel build. All builds must pass this suite. |
+| `conformance/testfeatures` | `github.com/gopcorn/kernel/conformance/testfeatures` | Small features for tests. |
 
-Install what you need at a released version:
+Install the modules that you need at a released version:
 
 ```sh
-go get github.com/gopcorn/kernel/sdk@latest        # in a feature repo
-go get github.com/gopcorn/kernel/kernel@latest     # in the repo that builds the kernel
+go get github.com/gopcorn/kernel/sdk@latest        # in a feature repository
+go get github.com/gopcorn/kernel/kernel@latest     # in the repository that builds the kernel
 go get github.com/gopcorn/kernel/adapters@latest   # for Postgres, Redis, brokers and the other adapters
 ```
 
-Current releases: `sdk` v0.1.2, `kernel` v0.1.1, `adapters` v0.1.1, `conformance` v0.1.1, `client` v0.1.2, `proto` v0.1.0 and `kernelctl` v0.1.0. Check `git tag` for newer ones.
+Current releases: `sdk` v0.1.2, `kernel` v0.1.1, `adapters` v0.1.1, `conformance` v0.1.1, `client` v0.1.2, `proto` v0.1.0 and `kernelctl` v0.1.0. To find newer releases, use `git tag`.
 
-> `client` v0.1.1 requires an unpublished `sdk` version and cannot be installed. Use v0.1.2 or later. Versions before 1.0 can change between minor releases.
+> **NOTE:** Scopes, guards, the sign-in config (`kernel/auth`) and the policy file are not in these releases. Until the next releases, use a checkout. See [Install from a checkout](#install-from-a-checkout).
 
-Rules to keep in mind:
+> **NOTE:** You cannot install `client` v0.1.1, because it requires an `sdk` version that was not published. Use v0.1.2 or later. Before version 1.0, a minor release can change the API.
 
-- `sdk` imports nothing else from this repository, and `kernel` imports only `sdk`. `make isolation MODPATH=github.com/gopcorn/kernel` checks this.
-- Your feature module should import `sdk` and, for typed calls, the other feature's small `api` module. It should never import the `kernel` module.
+Rules:
+
+- `sdk` imports no other module from this repository. `kernel` imports only `sdk`. To check this, run `make isolation MODPATH=github.com/gopcorn/kernel`.
+- Your feature module imports `sdk`. For typed calls, it also imports the small `api` module of the other feature. It never imports the `kernel` module.
 
 ---
 
@@ -780,8 +1117,8 @@ func (Feature) Init(h sdk.Host) error {
 	h.Handle(sdk.Op{
 		Name:     "say",
 		Access:   sdk.Public,
-		Request:  sayReq{},  // used by the catalog only
-		Response: sayResp{}, // used by the catalog only
+		Request:  sayReq{},  // for the catalog only
+		Response: sayResp{}, // for the catalog only
 		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in sayReq) (sayResp, error) {
 			if in.Name == "" {
 				return sayResp{}, sdk.Err(400, "bad_request", "name is required")
@@ -793,46 +1130,51 @@ func (Feature) Init(h sdk.Host) error {
 }
 ```
 
-Key points:
+Rules:
 
-- `Name()` must be unique and non-empty. `Init` is called once at startup and is where you call `h.Handle` for each operation.
-- Always set `Access`. Forgetting it means every caller gets 403.
-- `Requires` (optional) lists scopes the caller must also hold. See Scopes below.
-- `sdk.JSON` wraps a typed function as a `Handler`: it decodes the body into your request type, calls you, and encodes the response. Return `sdk.Err(status, code, msg)` for an error with a status, or `sdk.Response{Status: ..., Body: ...}` from a hand-written `Handler` if you want full control. `sdk.Fail(status, code, msg)` builds an error response.
-- `sdk.Request` gives you `Feature`, `Op`, `Key` (the idempotency key from the `Idempotency-Key` header), `Body`, `Caller`, and `Headers` (only those the op lists; see Guards below).
-- Your handler receives a context that is cancelled when the timeout expires. Pass it to everything that can block, because Go cannot stop a function from outside.
+- `Name()` must be unique and not empty.
+- The kernel calls `Init` one time, at startup. Call `h.Handle` for each operation in `Init`.
+- Always set `Access`. If you do not set it, all callers get 403.
+- `Requires` is optional. It lists scopes that the caller must also hold. See [Scopes](#scopes).
+- `sdk.JSON` changes a typed function into a `Handler`. It decodes the body into your request type, calls your function and encodes the response.
+- To return an error with a status, return `sdk.Err(status, code, msg)`. For full control, write a `Handler` that returns `sdk.Response{Status: ..., Body: ...}`. `sdk.Fail(status, code, msg)` makes an error response.
+- `sdk.Request` gives you `Feature`, `Op`, `Key`, `Body`, `Caller` and `Headers`. `Key` is the idempotency key from the `Idempotency-Key` header. `Headers` holds only the headers that the operation lists. See [Guards](#guards-webhooks-and-callbacks).
+- Your handler gets a context. The kernel cancels it when the timeout ends. Give it to all calls that can block, because Go cannot stop a function from outside.
 
 ### Scopes
 
-`Access` says what kind of caller may use an operation. `Requires` narrows it to callers who hold named permissions, called scopes:
+`Access` tells which kind of caller can use an operation. `Requires` adds a second rule: the caller must hold named permissions, called scopes.
 
 ```go
 h.Handle(sdk.Op{
 	Name:     "refund",
 	Access:   sdk.User,                      // signed in...
-	Requires: []string{"payments:refund"},   // ...and holding this scope
+	Requires: []string{"payments:refund"},   // ...and holds this scope
 	Handle:   refund,
 })
 ```
 
-- The caller must hold **every** listed scope. One missing gives 403 `missing_scope`, naming the scope.
-- Scopes come from `Caller.Scopes`, which your `authenticate` function fills in. With a sign-in config they come from the JWT `scope` claim (a space-separated string or a list), an API key's entry, or a gateway's scopes header.
-- Operators are not exempt: an operator needs the scope like anyone else.
-- A call from another feature (`FromFeature`) is not checked for scopes, just as it is not checked for `Access`. The calling feature has already checked its own caller.
-- `Requires` is allowed only with `sdk.User` or `sdk.Admin`. On `Public` or `Internal` it stops startup, as does a name that is not a valid scope.
-- Name scopes `feature:action`, for example `payments:refund`. A name is 1 to 128 letters, digits and `_ . : - /`.
-- `sdk.Caller.Scopes` is an `sdk.ScopeSet`. Build one with `sdk.Scopes("a:b", "c:d")` or `sdk.ParseScopes("a:b c:d")`, and test it with `Has`, `HasAll` or `Missing` inside a handler that needs a rule of its own.
-- The catalog, `kernelctl ops` and the admin page list each operation's required scopes.
+- The caller must hold **all** of the scopes in the list. If one is missing, the answer is 403 `missing_scope`. The answer names the scope.
+- The sign-in sets `Caller.Scopes`. With a sign-in config, the scopes come from one of these:
+  - the `scope` claim of a JWT (a string with spaces, or a list)
+  - the entry of an API key in the keys file
+  - the scopes header of a gateway
+- Operators are not exempt. An operator needs the scope too.
+- The kernel does not check scopes for a call from another feature (`FromFeature`). It does not check `Access` for those calls either. The feature that calls already checked its own caller.
+- You can use `Requires` only with `sdk.User` or `sdk.Admin`. On `Public` or `Internal`, the kernel does not start. A scope name that is not valid also stops the start.
+- Use the name format `feature:action`, for example `payments:refund`. A name has 1 to 128 characters. It can contain letters, digits and `_ . : - /`.
+- `Caller.Scopes` is an `sdk.ScopeSet`. Make one with `sdk.Scopes("a:b", "c:d")` or `sdk.ParseScopes("a:b c:d")`. To make your own rule in a handler, use `Has`, `HasAll` or `Missing`.
+- The catalog, `kernelctl ops` and the admin page show the scopes of each operation.
 
 ### Guards: webhooks and callbacks
 
-Some requests prove themselves rather than coming from a signed-in caller: a payment provider's callback, a signed webhook. A guard checks such a request before the handler runs.
+Some requests do not come from a signed-in caller. For example: a callback from a payment provider, or a signed webhook. A guard checks such a request before the handler runs.
 
 ```go
 h.Handle(sdk.Op{
 	Name:    "event",
 	Access:  sdk.Public,
-	Headers: []string{"X-Event-Type"}, // the only header the handler sees
+	Headers: []string{"X-Event-Type"}, // the only header that the handler sees
 	Guards: []sdk.Guard{sdk.HMACSHA256("X-Signature", "WEBHOOK_SECRET", sdk.HMACOptions{
 		Prefix:          "sha256=",
 		TimestampHeader: "X-Timestamp", // signed "<timestamp>.<body>"; older than 5 minutes is refused
@@ -841,63 +1183,88 @@ h.Handle(sdk.Op{
 })
 ```
 
-- **Guards only refuse.** Every guard in `Guards` must pass, or the answer is 401 `guard_failed`. The response never says which check failed; the reason is logged at debug level. Passing changes nothing about the caller: a guard on a `User` operation does not sign anyone in, and `Access` and `Requires` are checked first.
-- **Order.** Guards run after the access, scope and body-size checks (see the table in section 1), so a guard never reads an oversized body. They do not run for calls from other features, and are not allowed on `Internal` operations.
-- **Headers.** A handler sees only the headers its operation lists in `Headers`, through `r.Headers.Get(name)`. A guard also sees the headers it reads itself. `Authorization`, `Cookie` and `Proxy-Authorization` can never be listed: they carry sign-in credentials, which belong to the kernel. At most 16 headers per operation.
-- **Built-in guards.**
-  - `sdk.HMACSHA256(header, secret, opts)` checks a signature of the body, hex (default) or base64, with an optional `Prefix` and an optional timestamp header that stops replays.
-  - `sdk.StaticKey(header, secret)` compares a shared key in constant time. Prefer a signature when the sender can make one.
-  - `sdk.AllowIPs(cidrs...)` accepts only connections from the listed networks. It uses the connection's own address, never `X-Forwarded-For`; behind a proxy that is the proxy's address, so put the rule in the proxy instead.
-  - `sdk.Custom(headers, func)` runs your own check. It sees the headers it lists.
-- **Secrets.** `sdk.Secret("WEBHOOK_SECRET")` names an environment variable of the process that runs the guard. It must hold at least 16 characters, and a missing one stops startup. To rotate a secret without downtime, put the new value in `WEBHOOK_SECRET` and the old one in `WEBHOOK_SECRET_PREVIOUS`; both are accepted until you remove the old one.
-- **Features in a separate process.** Built-in guards travel to the kernel as data and run there, with the kernel's environment holding the secret; the features process never needs it. A `Custom` guard runs in the features process, before the handler.
-- **Testing.** `sdktest.Host.RunGuards(ctx, op, sdk.GuardRequest{...})` runs an operation's guards as the kernel would.
-- `kernelctl ops`, the catalog and the admin page show each operation's guards, never their secrets.
+How guards work:
 
-**M-Pesa callbacks.** Safaricom's Daraja API does not sign its callbacks (STK push results, C2B confirmations), so there is no signature to check. The usual protection is to accept callbacks only from Safaricom's published IP addresses, and to treat the callback as a hint: confirm the payment with Daraja's query API before giving value.
+- **A guard can only refuse.** All guards in `Guards` must pass. If one fails, the answer is 401 `guard_failed`. The answer does not tell which check failed. The kernel logs the reason at debug level.
+- **A guard does not sign a caller in.** On a `User` operation, the kernel checks `Access` and `Requires` first.
+- **Order.** Guards run after the checks for access, scopes and body size. Thus a guard never reads a body that is too large. Guards do not run for calls between features. You cannot put guards on an `Internal` operation.
+- **Headers.** A handler sees only the headers that its operation lists in `Headers`. It reads them with `r.Headers.Get(name)`. A guard also sees the headers that it reads itself. You cannot list `Authorization`, `Cookie` or `Proxy-Authorization`, because they contain sign-in credentials. An operation can list 16 headers or fewer.
+
+Built-in guards:
+
+| Guard | What it checks |
+| --- | --- |
+| `sdk.HMACSHA256(header, secret, opts)` | A signature of the body, hex (default) or base64. It can remove a `Prefix`. With a timestamp header, it refuses old requests, so a copied request cannot be sent again later. |
+| `sdk.StaticKey(header, secret)` | A shared key, compared in constant time. If the sender can sign, use a signature instead. |
+| `sdk.AllowIPs(cidrs...)` | The connection comes from one of the networks. It uses the address of the connection, never `X-Forwarded-For`. |
+| `sdk.Custom(headers, func)` | Your own check. It sees the headers that it lists. |
+
+Secrets:
+
+- `sdk.Secret("WEBHOOK_SECRET")` is the name of an environment variable. The process that runs the guard reads it.
+- The secret must have 16 characters or more. If the variable is missing, the kernel does not start.
+- To change a secret without downtime, put the new value in `WEBHOOK_SECRET`. Put the old value in `WEBHOOK_SECRET_PREVIOUS`. The guard accepts both values until you remove the old one.
+
+Other points:
+
+- **Features in a separate process.** Built-in guards go to the kernel as data and run there. The secret is in the environment of the kernel, so the features process does not need it. A `Custom` guard runs in the features process, before the handler.
+- **Tests.** `sdktest.Host.RunGuards(ctx, op, sdk.GuardRequest{...})` runs the guards of an operation as the kernel does.
+- `kernelctl ops`, the catalog and the admin page show the guards of each operation. They never show the secrets.
+
+**M-Pesa callbacks.** The Safaricom Daraja API does not sign its callbacks (STK push results and C2B confirmations). Thus there is no signature to check. Do these two things:
+
+1. Accept callbacks only from the IP addresses that Safaricom publishes.
+2. Before you give value to the customer, confirm the payment with the Daraja query API. Use the callback only as a signal.
 
 ```go
-// MPESA_CALLBACK_CIDRS holds Safaricom's current callback ranges, comma-separated,
-// taken from the Daraja documentation. Keep it outside the code: the list changes.
+// MPESA_CALLBACK_CIDRS holds the current callback ranges of Safaricom, with
+// commas between them. Get them from the Daraja documentation. Keep them out
+// of the code, because the list changes.
 cidrs := strings.Split(os.Getenv("MPESA_CALLBACK_CIDRS"), ",")
 
 h.Handle(sdk.Op{
 	Name:   "stk_callback",
 	Access: sdk.Public,
 	Guards: []sdk.Guard{sdk.AllowIPs(cidrs...)},
-	Handle: onSTKCallback, // record it, then confirm with the STK query API before crediting
+	Handle: onSTKCallback, // record it, then confirm it with the STK query API before you credit
 })
 ```
 
-If the kernel runs behind a load balancer, the connection's address is the load balancer's, and `AllowIPs` would refuse Safaricom. Then enforce the allow-list at the load balancer, and keep the confirm-before-crediting step either way.
+> **CAUTION:** Behind a load balancer, the address of the connection is the address of the load balancer. Then `AllowIPs` refuses Safaricom. In that case, put the allow-list in the load balancer. Always confirm the payment before you credit the customer.
 
-### Registering
+### Register a feature
 
-Either let the kernel's `main` call `k.Use(feature)` for each one, or register from your package so the kernel can load every linked feature at once:
+You can load features in two ways:
+
+- In the `main` of the kernel, call `k.Use(feature)` for each feature.
+- Or let each package register itself. Then the kernel loads all linked features at once.
+
+To register a feature, add this code to its package:
 
 ```go
 func init() { sdk.Register(Feature{}) }
 ```
 
-`k.Start()` loads everything registered with `sdk.Register`, in name order. A blank import in your `main` pulls the package in:
+`k.Start()` loads all features that `sdk.Register` received, in name order. To link the package, add a blank import in your `main`:
 
 ```go
 import _ "github.com/you/hello"
 ```
 
-`sdk.Register` panics on an empty or repeated name.
+`sdk.Register` panics if the name is empty or if two features have the same name.
 
 ---
 
 ## 4. Run the kernel
 
-The simplest kernel is your own `main`:
+You can write your own `main`. This example reads the sign-in config from `KERNEL_AUTH_CONFIG`:
 
 ```go
 package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -906,124 +1273,149 @@ import (
 	"time"
 
 	"github.com/gopcorn/kernel/kernel"
-	"github.com/gopcorn/kernel/sdk"
-	_ "github.com/you/hello"
+	"github.com/gopcorn/kernel/kernel/auth"
+
+	_ "github.com/you/hello" // this package calls sdk.Register
 )
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Sign-in comes from a config file. See "Sign-in" below.
+	cfg, err := auth.LoadFile(os.Getenv("KERNEL_AUTH_CONFIG"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	signIn, err := auth.New(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+	signIn.Start(ctx) // gets the JWKS keys, then keeps them up to date
+
 	k := kernel.New(
 		kernel.WithAdminToken(os.Getenv("KERNEL_ADMIN_TOKEN")),
-		kernel.WithAuthenticate(authenticate),
+		kernel.WithAuthenticate(signIn.Authenticate),
+		kernel.WithMetrics(signIn),
 		kernel.WithTimeout(5*time.Second),
 		kernel.WithMaxBody(1<<20),
 		kernel.WithMaxInFlight(500),
 	)
-	if err := k.Start(); err != nil { // loads sdk.Register'ed features, then seals the kernel
+	if err := k.Start(); err != nil { // loads the features from sdk.Register
 		log.Fatal(err)
 	}
 	srv := k.Server(":8080")
-	go srv.ListenAndServe()
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
 
-	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	<-ctx.Done()
+	k.Drain() // /readyz now answers 503
+	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	<-stop.Done()
-	ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
-	defer done()
-	_ = srv.Shutdown(ctx)
-}
-
-// authenticate turns an HTTP request into a Caller. You write this: the
-// kernel never checks passwords or tokens itself.
-func authenticate(r *http.Request) sdk.Caller {
-	// validate r.Header.Get("Authorization") against your own auth system
-	return sdk.Caller{Kind: sdk.EndUser, Subject: "user-123"}
-	// return sdk.Caller{} for anonymous; Kind: sdk.Operator for staff
+	_ = srv.Shutdown(shutdown)
 }
 ```
 
 Notes:
 
-- `k.Use(f)` loads one feature explicitly (before `Start`). After `Start` the kernel is sealed and `Use` returns an error.
-- `k.Handler()` returns an `http.Handler` if you want to mount the kernel inside your own server instead of using `k.Server`.
-- Without `WithAdminToken` the admin API refuses everybody.
-- `WithAuthenticate` defaults to "everyone is anonymous". Instead of writing `authenticate` yourself you can load a sign-in config with `kernel/auth`; see Sign-in below.
+- `k.Use(f)` loads one feature. Call it before `Start`. After `Start`, the kernel is sealed and `Use` returns an error.
+- `k.Handler()` returns an `http.Handler`. Use it to put the kernel inside your own server, in place of `k.Server`.
+- Without `WithAdminToken`, the admin API refuses all callers.
+- Without `WithAuthenticate`, all callers are anonymous.
+- You can also write your own `func(*http.Request) sdk.Caller` and give it to `WithAuthenticate`. Make sure that it returns `sdk.Caller{}` (anonymous) for a request that it cannot verify.
 
 ### Options
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `WithTimeout(d)` | 10s | Maximum run time of one handler. |
-| `WithMaxBody(n)` | 1 MiB | Largest request body in bytes. |
-| `WithLogger(l)` | `slog.Default()` | Logger. Each line carries the request ID. |
-| `WithFlagStore(s)` | in memory | Where on/off switches are saved. Implement `kernel.FlagStore` (`Load`, `Save`) to persist them. |
-| `WithAdminToken(t)` | none | Bearer token for `/admin`. |
-| `WithAuthenticate(f)` | anonymous | Works out the `Caller` for each HTTP request. |
-| `WithMaxInFlight(n)` | unlimited | Beyond `n` concurrent HTTP requests the kernel answers 503 at once. |
-| `WithStorage(s)` | in memory | Database backend (see section 6). |
-| `WithBus(b)` | in memory | Event bus. |
-| `WithCache(c)` | in memory | Cache backend. |
-| `WithMetrics(s...)` | none | Extra sources for `GET /metrics`, such as an `auth.Chain`. |
+| `WithTimeout(d)` | 10s | The maximum time for one handler. |
+| `WithMaxBody(n)` | 1 MiB | The largest request body, in bytes. |
+| `WithLogger(l)` | `slog.Default()` | The logger. Each line has the request ID. |
+| `WithFlagStore(s)` | in memory | Where the on/off switches are kept. To keep them after a restart, implement `kernel.FlagStore` (`Load`, `Save`). |
+| `WithAdminToken(t)` | none | The bearer token for `/admin`. |
+| `WithAuthenticate(f)` | anonymous | Finds the `Caller` for each HTTP request. |
+| `WithPolicyFile(path)` | none | A policy file that makes operations stricter. See [Policy file](#policy-file). |
+| `WithMaxInFlight(n)` | no limit | Above `n` HTTP requests at the same time, the kernel answers 503 immediately. |
+| `WithStorage(s)` | in memory | The database. See [section 6](#6-storage-cache-and-events). |
+| `WithBus(b)` | in memory | The event bus. |
+| `WithCache(c)` | in memory | The cache. |
+| `WithMetrics(s...)` | none | More sources for `GET /metrics`, for example an `auth.Chain`. |
 
 ### The ready-made binary
 
-`cmd/kernel` is a ready-made `main` that wires everything above from the environment. Build and run it:
+`cmd/kernel` is a ready-made `main`. It sets all of the options above from the environment.
 
-```sh
-go build -ldflags "-X main.version=v0.1.0" -o kernel ./cmd/kernel
-KERNEL_ADMIN_TOKEN=secret \
-KERNEL_USER_TOKEN=usertoken \
-DATABASE_URL=postgres://user:pass@localhost:5432/db \
-REDIS_URL=redis://localhost:6379 \
-./kernel -addr :8080
-```
+1. Build it:
 
-| Flag / variable | Meaning |
+   ```sh
+   go build -ldflags "-X main.version=v0.1.0" -o kernel ./cmd/kernel
+   ```
+
+2. Run it:
+
+   ```sh
+   KERNEL_ADMIN_TOKEN=change-me-please-0123 \
+   KERNEL_AUTH_CONFIG=auth.yaml \
+   DATABASE_URL=postgres://user:pass@localhost:5432/db \
+   REDIS_URL=redis://localhost:6379 \
+   ./kernel -addr :8080
+   ```
+
+| Flag or variable | Meaning |
 | --- | --- |
-| `-addr` | Listen address (default `:8080`). |
-| `-socket` | Unix socket for a separate features process (see section 8). |
-| `-expect`, `-wait` | How many features must connect on the socket, and for how long to wait. |
-| `-version` | Print the version and exit. |
-| `KERNEL_ADMIN_TOKEN` | Admin bearer token. |
-| `KERNEL_AUTH_CONFIG` | The sign-in config file (see Sign-in below). Use this or the three older variables that follow, not both. |
-| `KERNEL_JWT_SECRET` | Older: turns on JWT sign-in (HS256, at least 32 bytes). A token must carry `sub` and `exp`; `"role":"operator"` makes the caller an operator, anything else an end user. An optional `tenant` claim sets `Caller.Tenant`, and an optional `scope` claim (space-separated, or a list) sets `Caller.Scopes`. Tokens with `alg` other than HS256, bad signatures, or no/past `exp` are anonymous. |
-| `KERNEL_JWT_ISSUER` | Older: if set, the token's `iss` must match. |
-| `KERNEL_USER_TOKEN` | Older: one shared token means "an end user". Prefer JWT or API keys. |
-| `KERNEL_FLAGS_FILE` | Keep feature flags in this JSON file so they survive a restart (single kernel process). |
-| `MARIADB_DSN` | Enables MariaDB/MySQL storage instead of Postgres, for example `user:pass@tcp(127.0.0.1:3306)/`. Set only one of `DATABASE_URL` and `MARIADB_DSN`. Same key-value store, per-feature database, migrations and request transactions; no per-feature role and no durable outbox yet. |
-| `REDIS_URL` / `VALKEY_URL` | Cache backend. `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs are accepted; Valkey uses the same adapter. Set only one. |
-| `KERNEL_ADMIN_TOKENS_FILE` | JSON file of scoped admin tokens (see Operations). `KERNEL_ADMIN_TOKEN` still works and has every scope. |
-| `KERNEL_AUDIT_LOG` | Append admin actions (flag changes, denied attempts) to this file as JSON lines. |
-| `KERNEL_RATE_LIMIT` | Limit every operation per caller, `50:100` = 50 requests/second, burst 100. |
-| `KERNEL_RATE_LIMIT_OPS` | Per-operation limits: `echo.say=5:10;wallet.pay=1:2`. |
-| `KERNEL_CIRCUIT_BREAKER` | Circuit breakers are on by default; `off` disables them. `KERNEL_BREAKER_COOLDOWN` (default `30s`) sets how long a circuit stays open. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Send traces to an OTLP/HTTP collector, for example `http://localhost:4318`. `OTEL_SERVICE_NAME` names the service (default `kernel`). |
-| `KERNEL_DRAIN_DELAY` | On shutdown, report not ready for this long before closing (default `5s`). |
-| `SQLITE_DIR` | Use SQLite storage: one file per feature in this directory. Good for tests, laptops and small edge installs. Set only one storage. |
-| `MONGODB_URI` | Use MongoDB storage (key-value; needs a replica set for `InTx`), for example `mongodb://host:27017/?replicaSet=rs0`. Set only one storage. |
-| `NATS_URL` | Send events through NATS JetStream, for example `nats://host:4222` (the server must run with `-js`). Set only one broker. |
-| `STREAMS_URL` | Send events through Redis or Valkey Streams (`redis://` or `valkey://`). Set only one broker. |
-| `RABBITMQ_URL` | Send events through RabbitMQ, for example `amqp://user:pass@host:5672/`. Set only one broker. |
-| `KAFKA_BROKERS` | Send events through Kafka or Redpanda: `host1:9092,host2:9092`. Set only one broker. |
-| `KERNEL_EVENT_GROUP` | Consumer group for broker events (default `kernel`). Kernels in one group share the work; a different group gets its own copy. |
-| `DATABASE_URL` | Enables Postgres storage and the outbox. Feature flags are then stored in Postgres (`kernel.flags`) unless `KERNEL_FLAGS_FILE` is set. |
+| `-addr` | The listen address. The default is `:8080`. |
+| `-socket` | The Unix socket for a separate features process. See [section 8](#8-run-features-in-a-separate-process). |
+| `-expect`, `-wait` | How many features must connect on the socket, and how long to wait for them. |
+| `-version` | Shows the version, then stops. |
+| `KERNEL_ADMIN_TOKEN` | The admin bearer token. |
+| `KERNEL_AUTH_CONFIG` | The sign-in config file. See [Sign-in](#sign-in). Use this variable or the three older variables that follow. Do not use both. |
+| `KERNEL_JWT_SECRET` | Older. Turns on HS256 JWT sign-in. The secret must have 32 bytes or more. A token must have `sub` and `exp`. `"role":"operator"` makes the caller an operator. Other tokens make an end user. `tenant` sets `Caller.Tenant`. `scope` (a string with spaces, or a list) sets `Caller.Scopes`. A token with another `alg`, a bad signature, or no `exp` or an old `exp` gives an anonymous caller. |
+| `KERNEL_JWT_ISSUER` | Older. If set, the `iss` of the token must be the same. |
+| `KERNEL_USER_TOKEN` | Older. One shared token that means "an end user". Use JWT or API keys instead. |
+| `KERNEL_FLAGS_FILE` | Keeps the feature flags in this JSON file, so they stay after a restart. For one kernel process only. |
+| `KERNEL_POLICY_FILE` | A policy file that makes operations stricter. See [Policy file](#policy-file). |
+| `MARIADB_DSN` | Uses MariaDB or MySQL storage in place of Postgres, for example `user:pass@tcp(127.0.0.1:3306)/`. Set only one of `DATABASE_URL` and `MARIADB_DSN`. It has the same key-value store, a database for each feature, migrations and request transactions. It has no role for each feature and no durable outbox. |
+| `REDIS_URL` / `VALKEY_URL` | The cache. The kernel accepts `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs. Valkey uses the same adapter. Set only one. |
+| `KERNEL_ADMIN_TOKENS_FILE` | A JSON file of admin tokens with scopes. See [Operations](#operations-limits-breakers-health-metrics-traces-and-audit). `KERNEL_ADMIN_TOKEN` still works and has all scopes. |
+| `KERNEL_AUDIT_LOG` | Adds admin actions (flag changes, policy reloads, refused attempts) to this file as JSON lines. |
+| `KERNEL_RATE_LIMIT` | A limit for each operation and caller. `50:100` means 50 requests each second, with bursts of 100. |
+| `KERNEL_RATE_LIMIT_OPS` | Limits for specified operations: `echo.say=5:10;wallet.pay=1:2`. |
+| `KERNEL_CIRCUIT_BREAKER` | Circuit breakers are on by default. `off` turns them off. `KERNEL_BREAKER_COOLDOWN` (default `30s`) sets how long a circuit stays open. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Sends traces to an OTLP/HTTP collector, for example `http://localhost:4318`. `OTEL_SERVICE_NAME` sets the service name (default `kernel`). |
+| `KERNEL_DRAIN_DELAY` | At shutdown, `/readyz` answers 503 for this time before the server closes. The default is `5s`. |
+| `SQLITE_DIR` | Uses SQLite storage: one file for each feature in this directory. Good for tests, laptops and small edge installations. Set only one storage. |
+| `MONGODB_URI` | Uses MongoDB storage (key-value only; `InTx` needs a replica set), for example `mongodb://host:27017/?replicaSet=rs0`. Set only one storage. |
+| `NATS_URL` | Sends events through NATS JetStream, for example `nats://host:4222`. The server must run with `-js`. Set only one broker. |
+| `STREAMS_URL` | Sends events through Redis or Valkey Streams (`redis://` or `valkey://`). Set only one broker. |
+| `RABBITMQ_URL` | Sends events through RabbitMQ, for example `amqp://user:pass@host:5672/`. Set only one broker. |
+| `KAFKA_BROKERS` | Sends events through Kafka or Redpanda: `host1:9092,host2:9092`. Set only one broker. |
+| `KERNEL_EVENT_GROUP` | The consumer group for broker events. The default is `kernel`. Kernels in one group share the work. A different group gets its own copy of each event. |
+| `DATABASE_URL` | Uses Postgres storage and the outbox. The feature flags are then in Postgres (`kernel.flags`), unless you set `KERNEL_FLAGS_FILE`. |
 
 ### Sign-in
 
-The stock binary (and a project made with `kernelctl new project`) reads its sign-in rules from the YAML file named by `KERNEL_AUTH_CONFIG`. Adding an identity provider, an API key or a gateway is a change to that file, not to code. Check a file before you deploy it:
+The stock binary reads its sign-in rules from the YAML file in `KERNEL_AUTH_CONFIG`. A project from `kernelctl new project` does the same. To add an identity provider, an API key or a gateway, change the file. You do not change code.
+
+To check a file before you deploy it:
 
 ```sh
-kernelctl auth check auth.yaml           # as the kernel would at startup, secrets included
-kernelctl auth check --no-env auth.yaml  # on a machine without the secrets
+kernelctl auth check auth.yaml           # as the kernel does at startup, with the secrets
+kernelctl auth check --no-env auth.yaml  # on a computer that does not have the secrets
 ```
 
+An example with all provider types:
+
 ```yaml
-providers:                      # tried in this order
+providers:                      # the kernel tries them in this order
   - name: idp                   # shows in logs and metrics
     jwt:
-      algorithm: RS256          # HS256, RS256 or ES256; tokens naming another are rejected
+      algorithm: RS256          # HS256, RS256 or ES256; a token with another algorithm is refused
       jwks_url: https://login.example.com/.well-known/jwks.json
       issuer: https://login.example.com
-      audience: shop            # optional: must be in the token's aud
+      audience: shop            # optional: must be in the aud of the token
       claims: {subject: sub, tenant: tenant, scopes: scope, role: role}   # these are the defaults
       operator_role: operator   # a role (string or list) that makes the caller an operator
   - name: partners
@@ -1034,79 +1426,113 @@ providers:                      # tried in this order
     trusted_header:
       header: X-Authenticated-User
       tenant_header: X-Authenticated-Tenant   # optional
-      scopes_header: X-Authenticated-Scopes   # optional, space-separated
+      scopes_header: X-Authenticated-Scopes   # optional, names with spaces between them
       from_cidrs: [10.0.0.0/8]
   - name: legacy
     bearer_token:
-      token_env: KERNEL_USER_TOKEN   # one shared token; prefer API keys
+      token_env: KERNEL_USER_TOKEN   # one shared token; use API keys instead
 ```
 
-How a request is decided:
+How the kernel decides:
 
-- **The first provider that recognises the credential decides, and its answer is final.** Providers recognise requests by shape: a JWT (from their issuer, when one is set), a header that is present, a bearer token that is not a JWT. A credential that provider rejects makes the caller anonymous; it is never tried by the next provider, so a forged token cannot fall through to a weaker check.
-- **No credential means anonymous**, never an error. Public operations still work; others answer 401.
-- **The decoding is strict.** An unknown field, a field under the wrong provider, a missing secret, a secret that is too short or a broken keys file stops the kernel from starting.
+- **The first provider that recognises the credential decides. Its answer is final.** If that provider refuses the credential, the caller is anonymous. The next provider never tries it. Thus a forged token cannot get through a weaker check.
+- A provider recognises a request by the shape of its credential:
+  - `jwt`: a JWT. If the provider has an `issuer`, only JWTs from that issuer.
+  - `api_key` and `trusted_header`: a header that is present.
+  - `bearer_token`: a bearer token that is not a JWT.
+- **No credential means anonymous.** It is not an error. `Public` operations still work. Other operations answer 401.
+- **The kernel reads the file strictly.** These problems stop the kernel at startup:
+  - an unknown field, or a field under the wrong provider
+  - a missing secret, or a secret that is too short
+  - a bad keys file
 
-Each provider type:
+The provider types:
 
-- **`jwt`**. HS256 takes its secret from the environment variable named by `secret_env` (at least 32 bytes); the secret never goes in the file. RS256 and ES256 take public keys from `jwks_url` (https, except on localhost). The keys are fetched at start and every `jwks_refresh` (default 1h), in the background. A token with an unknown key id is rejected and starts a refresh, at most once per `jwks_min_refresh` (default 5m), so a key rotation is picked up quickly but a flood of bad tokens cannot hammer the identity provider. A token must name its key id (`kid`). Keys named inside a token (`jku`, `jwk`, `x5u`) are never used. A token needs `exp`; `nbf` and `iss` are checked when present or configured. With more than one `jwt` provider, each needs its own `issuer`.
-- **`api_key`**. The keys file holds SHA-256 hashes, never the keys:
+- **`jwt`**
+  - HS256 reads its secret from the environment variable in `secret_env`. The secret must have 32 bytes or more. The secret is never in the file.
+  - RS256 and ES256 get public keys from `jwks_url`. The URL must use https, except on localhost.
+  - The kernel gets the keys at startup and again after each `jwks_refresh` (default 1h). It does this in the background.
+  - A token with an unknown key id is refused. It also starts a refresh, but not more than one in each `jwks_min_refresh` (default 5m). Thus the kernel finds new keys quickly, but bad tokens cannot overload the identity provider.
+  - A token must name its key id (`kid`). The kernel never uses keys that a token names itself (`jku`, `jwk`, `x5u`).
+  - A token must have `exp`. The kernel checks `nbf` if it is present, and `iss` if you set `issuer`.
+  - If you have more than one `jwt` provider, each one needs its own `issuer`.
+- **`api_key`**
+  - The keys file contains SHA-256 hashes. It never contains the keys:
 
-  ```yaml
-  keys:
-    - name: acme-prod                 # shows in logs; not secret
-      sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
-      subject: partner:acme
-      tenant: acme                    # optional
-      scopes: [catalog:read]          # optional
-      operator: false                 # optional
-  ```
+    ```yaml
+    keys:
+      - name: acme-prod                 # shows in logs; it is not secret
+        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        subject: partner:acme
+        tenant: acme                    # optional
+        scopes: [catalog:read]          # optional
+        operator: false                 # optional
+    ```
 
-  Make a hash with `printf %s "$KEY" | shasum -a 256`. Send the kernel `SIGHUP` after editing the file to add or revoke keys without a restart; a file that fails to load keeps the old keys and logs the error.
-- **`trusted_header`**. For a gateway that has already signed the user in. The headers count only on connections from `from_cidrs` (the connection's own address; `X-Forwarded-For` is never read) and are removed from every other request. The caller is always an end user, never an operator. If anything can reach the kernel without going through the gateway, prefer a `jwt` provider with a token the gateway signs.
-- **`bearer_token`**. One shared token (at least 16 characters) sent as `Authorization: Bearer`, for tokens that are not JWTs.
+  - To make a hash, run `printf %s "$KEY" | shasum -a 256`. [Guide 2, Step 6](#step-6-set-up-sign-in) shows the full procedure.
+  - To add or remove keys without a restart, edit the file, then send `SIGHUP` to the kernel. If the new file has an error, the kernel keeps the old keys and logs the error.
+- **`trusted_header`**
+  - Use it for a gateway that signed the user in before.
+  - The headers count only on connections from `from_cidrs`. The kernel uses the address of the connection. It never reads `X-Forwarded-For`.
+  - The kernel removes these headers from all other requests.
+  - The caller is always an end user, never an operator.
 
-The older variables still work when `KERNEL_AUTH_CONFIG` is not set: `KERNEL_JWT_SECRET` and `KERNEL_JWT_ISSUER` become a `jwt` provider named `jwt`, and `KERNEL_USER_TOKEN` a `bearer_token` provider named `user-token`. Setting both the file and the older variables is an error.
+  > **WARNING:** If a client can get to the kernel without the gateway, do not use `trusted_header`. Use a `jwt` provider with a token that the gateway signs.
 
-At startup the kernel logs the provider names (never secrets). Rejections are logged at debug level with the provider and the reason, never the credential. `GET /metrics` counts outcomes in `kernel_auth_requests_total{provider,result}`, where `result` is `accepted`, `rejected`, or `none` (no provider recognised the request). A sharp rise in `rejected` is worth an alert.
+- **`bearer_token`**
+  - One shared token, sent as `Authorization: Bearer`. The token must have 16 characters or more.
+  - It is only for tokens that are not JWTs.
 
-Cost per request, measured on one core of a laptop: HS256 about 1.2 µs, RS256 about 29 µs, ES256 about 56 µs, an API key or gateway header about 0.1 µs, and no credential about 0.06 µs.
+The older variables still work when `KERNEL_AUTH_CONFIG` is not set:
 
-In your own `main`, the same thing is a few lines:
+- `KERNEL_JWT_SECRET` and `KERNEL_JWT_ISSUER` become a `jwt` provider with the name `jwt`.
+- `KERNEL_USER_TOKEN` becomes a `bearer_token` provider with the name `user-token`.
+- If you set the file and an older variable, the kernel does not start.
 
-```go
-cfg, err := auth.LoadFile(os.Getenv("KERNEL_AUTH_CONFIG")) // github.com/gopcorn/kernel/kernel/auth
-must(err)
-chain, err := auth.New(cfg)
-must(err)
-chain.Start(ctx) // fetches JWKS keys, then keeps them fresh
-k := kernel.New(kernel.WithAuthenticate(chain.Authenticate), kernel.WithMetrics(chain) /* , ... */)
-```
+Logs and metrics:
+
+- At startup, the kernel logs the names of the providers. It never logs secrets.
+- The kernel logs each refused credential at debug level, with the provider and the reason. It never logs the credential.
+- `GET /metrics` counts the results in `kernel_auth_requests_total{provider,result}`. `result` is `accepted`, `rejected`, or `none` (no provider recognised the request).
+- Set an alert for a fast increase in `rejected`.
+
+Cost of each request, measured on one core of a laptop:
+
+| Provider | Time |
+| --- | --- |
+| HS256 | approximately 1.2 µs |
+| RS256 | approximately 29 µs |
+| ES256 | approximately 56 µs |
+| API key or gateway header | approximately 0.1 µs |
+| No credential | approximately 0.06 µs |
+
+To use the sign-in config in your own `main`, see the example at the start of this section.
 
 ---
 
 ## 5. Call it over HTTP
 
-Every operation is `POST /v1/{feature}/{op}`:
+Each operation is `POST /v1/{feature}/{op}`:
 
 ```sh
 curl -X POST localhost:8080/v1/hello/say \
   -H 'Content-Type: application/json' \
-  -H 'Authorization: Bearer usertoken' \
+  -H "X-Api-Key: $ALICE_KEY" \
   -H 'Idempotency-Key: 7f3c...' \
   -d '{"name":"Sam"}'
 ```
 
-- The body and the `Idempotency-Key` header are passed to the feature unchanged.
-- The response status and body are exactly what the handler returned.
-- Send `X-Request-ID` (up to 64 characters) to correlate logs; the kernel generates one if you do not, and echoes it in the response.
+- The sign-in header depends on your config. This example uses an API key. A `jwt` provider uses `Authorization: Bearer <token>`.
+- The kernel gives the body and the `Idempotency-Key` header to the feature without changes.
+- The response status and body are the same as the handler returned.
+- To find related log lines, send `X-Request-ID` (64 characters or fewer). If you do not send one, the kernel makes one. The response always has it.
 - Errors from the kernel and from `sdk.Err` are JSON: `{"error":{"code":"...","message":"..."}}`.
 
 ---
 
 ## 6. Storage, cache and events
 
-### Store (key/value, per feature)
+### Store (key/value, for each feature)
 
 ```go
 err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
@@ -1119,11 +1545,11 @@ err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
 })
 ```
 
-`InTx` commits all writes or none. `Get` returns `sdk.ErrNotFound` for a missing key.
+`InTx` commits all writes or no writes. `Get` returns `sdk.ErrNotFound` for a missing key.
 
 ### Postgres: schema, migrations, transactions
 
-Give the kernel a Postgres storage and each feature gets its **own schema and database role**. A feature ships SQL migrations and hands them over in `Init`:
+When the kernel has Postgres storage, each feature gets its **own schema and database role**. A feature gives its SQL migrations to the kernel in `Init`:
 
 ```go
 //go:embed migrations/*.sql
@@ -1136,9 +1562,10 @@ func (f Feature) Init(h sdk.Host) error {
 }
 ```
 
-- Files are named `NNNN_name.sql` (for example `0001_create_wallets.sql`). They are applied once each, in name order, forward only, under an advisory lock, with checksums that detect edited files.
-- The kernel runs **one transaction per request**: it opens it before the handler and commits it if the handler succeeds.
-- Wire it in your `main` (the `cmd/kernel` `main.go` shows the full version):
+- Name the files `NNNN_name.sql`, for example `0001_create_wallets.sql`.
+- The kernel applies each file one time, in name order, and only forward. It uses an advisory lock. A checksum finds files that changed after they were applied.
+- The kernel uses **one transaction for each request**. It opens the transaction before the handler. It commits the transaction if the handler succeeds.
+- To use Postgres in your own `main`, add this code. The `main.go` of `cmd/kernel` shows the full version.
 
 ```go
 pool, _ := postgres.Open(ctx, os.Getenv("DATABASE_URL"), 10)
@@ -1151,7 +1578,7 @@ k := kernel.New(kernel.WithStorage(store), kernel.WithBus(outbox))
 
 ### Cache key spaces
 
-A feature declares every cache key space it uses, with a TTL:
+A feature declares each cache key space that it uses, with a TTL:
 
 ```go
 h.Keys(sdk.KeySpace{Name: "session", TTL: 15 * time.Minute})
@@ -1161,7 +1588,9 @@ _ = sessions.Set(ctx, "u1", []byte("..."))
 v, ok, err := sessions.Get(ctx, "u1")
 ```
 
-A space needs either a positive `TTL` or `Persistent: true` (never both, never neither). `h.Key` panics for an undeclared space, which becomes a startup error. For Redis use `redis.New(rdb)` from `adapters/redis` and pass it with `kernel.WithCache`.
+- A space needs a positive `TTL` or `Persistent: true`. It cannot have both, and it cannot have neither.
+- `h.Key` panics for a space that is not declared. The kernel changes the panic into a startup error.
+- For Redis, use `redis.New(rdb)` from `adapters/redis` and give it to `kernel.WithCache`.
 
 ### Events (bus)
 
@@ -1169,54 +1598,56 @@ A space needs either a positive `TTL` or `Persistent: true` (never both, never n
 // publish
 _ = h.Bus().Publish(ctx, sdk.Event{Topic: "deposit.confirmed", Payload: body})
 
-// subscribe, from Init
+// subscribe, in Init
 h.Bus().Subscribe("deposit.confirmed", func(ctx context.Context, e sdk.Event) error {
 	return credit(ctx, e.Payload)
 })
 ```
 
-With Postgres, events go through an **outbox** written in the same transaction as your data. Delivery is **at least once**: a handler may run more than once for the same event, so make handlers idempotent (for example, store the event ID and skip repeats). A switched-off feature's events wait in the outbox; they are not dropped. See `DESIGN.md`.
-
----
+- With Postgres, events go through an **outbox**. The kernel writes the outbox row in the same transaction as your data.
+- Delivery is **at least once**. A handler can run more than one time for the same event. Thus make each handler idempotent. For example, store the event ID and ignore repeats.
+- The events of a switched-off feature wait in the outbox. The kernel does not drop them. See `DESIGN.md`.
 
 ### Message brokers (RabbitMQ, Kafka)
 
-Set `RABBITMQ_URL` or `KAFKA_BROKERS` and the kernel relays events through the broker instead of delivering them inside one process. Your feature code does not change: it still calls `h.Bus().Publish` and `Subscribe`.
+Set `RABBITMQ_URL` or `KAFKA_BROKERS`. Then the kernel sends events through the broker. Your feature code does not change: it still calls `h.Bus().Publish` and `Subscribe`.
 
 ```text
 Publish (in a request)  ->  outbox row (same transaction as your data)
                         ->  relay publishes to the broker and waits for its confirmation
-                        ->  broker  ->  handlers (retry, then dead-letter)
+                        ->  broker  ->  handlers (retry, then dead letter)
 ```
 
-- **No event is lost.** The outbox row is marked sent only after the broker confirms it. If the broker is down, events wait in the outbox and go out when it returns. This is tested by stopping the real RabbitMQ and Redpanda containers mid-publish.
-- **At least once.** A relay that crashes between the confirmation and marking the row sent publishes it again. Make handlers idempotent.
-- **Retries and dead letters.** A handler that fails is retried up to 5 times with growing pauses (200ms, doubling to 10s). After that the event goes to `<topic>.dlq` and the kernel moves on. Other handlers of the same event are not affected. Fix the cause, then `broker.Replay` moves the dead letters back.
-- **A switched-off feature** does not run its handlers; its events are retried, then dead-lettered, so switch it back on and replay.
-- **Without Postgres** (MariaDB or no database), events go straight to the broker with no outbox, so an event can be lost if the process dies between a commit and its publish. The kernel logs a warning.
-- RabbitMQ uses one durable topic exchange (`kernel.events`) and one durable queue per group and topic. Kafka uses one topic per event topic, one partition by default, and commits an offset only after the handler succeeds.
+- **No event is lost.** The relay marks an outbox row as sent only after the broker confirms it. If the broker is down, the events wait in the outbox. They go out when the broker is available again. Tests stop real RabbitMQ and Redpanda containers during a publish to prove this.
+- **At least once.** A relay can stop after the confirmation and before it marks the row. Then it publishes the row again. Make handlers idempotent.
+- **Retries and dead letters.** The kernel tries a failed handler again, up to 5 times. The pause starts at 200 ms and doubles, up to 10 s. After that, the event goes to `<topic>.dlq` and the kernel continues. Other handlers of the same event are not affected. Repair the cause, then use `broker.Replay` to move the dead letters back.
+- **A switched-off feature** does not run its handlers. Its events go to the dead-letter topic after the retries. Switch the feature on again, then replay them.
+- **Without Postgres** (MariaDB or no database), events go to the broker directly, with no outbox. If the process stops between a commit and its publish, the event is lost. The kernel logs a warning.
+- RabbitMQ uses one durable topic exchange (`kernel.events`) and one durable queue for each group and topic. Kafka uses one topic for each event topic, with one partition by default. It commits an offset only after the handler succeeds.
 
-### Choosing storage and brokers
+### Select storage and brokers
 
-Every adapter below passes the same contract tests (`conformance/adaptertest`) against a real server, so features behave the same on any of them. Pick by what you operate, not by what your features need.
+Each adapter below passes the same contract tests (`conformance/adaptertest`) on a real server. Thus features work the same on all of them. Select the adapter that you already operate.
 
 | Storage | Use it for | Notes |
 | --- | --- | --- |
-| Postgres (`DATABASE_URL`) | Production default | Schema and role per feature, request-wide transactions, durable outbox. |
-| MariaDB/MySQL (`MARIADB_DSN`) | You already run it | Database per feature; no role isolation; DDL is not transactional; no outbox. |
-| SQLite (`SQLITE_DIR`) | Tests, laptops, edge | One file per feature; pure Go, no cgo; one process should own the files; no outbox. |
-| MongoDB (`MONGODB_URI`) | You already run it | Key-value only (no SQL, so migrations are refused); `InTx` needs a replica set; no outbox. |
+| Postgres (`DATABASE_URL`) | Production (default) | A schema and a role for each feature, request transactions, a durable outbox. |
+| MariaDB/MySQL (`MARIADB_DSN`) | When you already use it | A database for each feature. No role isolation. DDL is not transactional. No outbox. |
+| SQLite (`SQLITE_DIR`) | Tests, laptops, edge | One file for each feature. Pure Go, no cgo. Only one process can own the files. No outbox. |
+| MongoDB (`MONGODB_URI`) | When you already use it | Key-value only. There is no SQL, so the kernel refuses migrations. `InTx` needs a replica set. No outbox. |
 
 | Broker | Delivery | Notes |
 | --- | --- | --- |
 | Kafka / Redpanda (`KAFKA_BROKERS`) | Replicated log, acks=all | Best for high volume and replay. |
 | RabbitMQ (`RABBITMQ_URL`) | Persistent queues, publisher confirms | Best for work queues and routing. |
-| NATS JetStream (`NATS_URL`) | Persistent stream, explicit acks | Lightweight; one binary to run. |
-| Redis/Valkey Streams (`STREAMS_URL`) | Consumer groups; durable only as far as the server's AOF | Use when you already run Redis or Valkey and can accept its durability. |
+| NATS JetStream (`NATS_URL`) | Persistent stream, explicit acks | Small. One binary to operate. |
+| Redis/Valkey Streams (`STREAMS_URL`) | Consumer groups. Durable only as far as the AOF of the server. | Use it when you already operate Redis or Valkey and accept its durability. |
 
-Not built: S3-compatible object storage. It needs a new `Blobs` port in `sdk` (a change to the `Host` interface that every implementation has to follow), so it is its own piece of work rather than another adapter.
+Not available: S3-compatible object storage. It needs a new `Blobs` port in `sdk`. That is a change to the `Host` interface, which all implementations must follow. Thus it is a separate project, not one more adapter.
 
-## 7. Features calling features
+---
+
+## 7. Calls between features
 
 ### Untyped call
 
@@ -1224,11 +1655,17 @@ Not built: S3-compatible object storage. It needs a new `Blobs` port in `sdk` (a
 res, err := h.Call(ctx, "wallet", "balance", "", body)
 ```
 
-Calls go back through `Dispatch`, so flags, timeouts and recovery apply. `FromFeature` callers may use `Internal` operations. `sdk.CallJSON[Req, Resp](ctx, h, feature, op, key, in)` is the typed-JSON version.
+- The call goes back through `Dispatch`. Thus flags, timeouts and recovery apply.
+- A caller of kind `FromFeature` can use `Internal` operations.
+- `sdk.CallJSON[Req, Resp](ctx, h, feature, op, key, in)` is the typed JSON version.
 
 ### Typed call (recommended)
 
-A feature that offers a service defines a small interface in its own `api` module, implements `sdk.Provides`, and publishes it with `sdk.Provide`:
+A feature that gives a service does these steps:
+
+1. It defines a small interface in its own `api` module.
+2. It implements `sdk.Provides`.
+3. It publishes the interface with `sdk.Provide`.
 
 ```go
 // wallet/api (its own module)
@@ -1237,30 +1674,34 @@ type Wallet interface {
 }
 
 // in the wallet feature
-func (f *Feature) Provide(h sdk.Host) error {
-	sdk.Provide[api.Wallet](h, f.impl, func(get func() api.Wallet, gate sdk.Gate) api.Wallet {
-		return guardedWallet{get: get, gate: gate} // calls gate() first, then get().Balance(...)
+func (Feature) Provide(h sdk.Host) error {
+	sdk.Provide[api.Wallet](h, store{h}, func(get func() api.Wallet, gate sdk.Gate) api.Wallet {
+		return guarded{get: get, gate: gate} // calls gate() first, then get().Balance(...)
 	})
 	return nil
 }
 ```
 
-Another feature asks for it in `Init`:
+Another feature gets the service in `Init`:
 
 ```go
 wallet := sdk.Require[api.Wallet](h)
 bal, err := wallet.Balance(ctx, "u1")
 ```
 
-The kernel calls `Provide` on every feature before any `Init`, and the value you get from `Require` checks the provider's flag on every call: if the provider is switched off, the call returns a clear error instead of running. Dependency cycles between features are rejected at startup.
+- The kernel calls `Provide` on all features before it calls `Init` on any feature.
+- The value from `Require` checks the flag of the provider on each call. If the provider is switched off, the call returns a clear error. It does not run.
+- The kernel refuses dependency loops between features at startup.
+
+[Guide 2](#guide-2-two-features-that-call-each-other) shows a full example.
 
 ---
 
 ## 8. Run features in a separate process
 
-You can run the kernel and your features as two binaries talking over a Unix domain socket (gRPC, mode 0600, peer credentials checked).
+You can run the kernel and your features as two binaries. They talk over a Unix domain socket (gRPC, mode 0600). The kernel checks the peer credentials.
 
-Features process:
+The features process:
 
 ```go
 package main
@@ -1288,21 +1729,22 @@ func main() {
 }
 ```
 
-Kernel process:
+The kernel process:
 
 ```sh
 ./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 1 -wait 30s
 ```
 
-The kernel waits until `-expect` features have said hello, then starts. A feature in the separate process can use everything an in-process one can, with these differences:
+The kernel waits until `-expect` features connect, then it starts. A feature in a separate process can use all that an in-process feature can use. These are the differences:
 
-- `Store`, `Keys`/`Key`, `Cache`, `Bus` and `Schema` go through the kernel, which runs them on the feature's own scope (its own schema or database, its own key prefix). The data stays in the kernel's database; the feature process holds no database credentials.
-- `Store.InTx` is one transaction on the kernel for the length of the call. Plain `Get`/`Put`/`Delete` calls are separate transactions, and none of them join the kernel's per-request transaction.
-- `h.Store().(sdk.SQL)` is **not** available (rows do not cross the socket). A feature that needs its own SQL tables should run in-process.
-- `Subscribe` handlers run in the feature process; the kernel delivers events to them over the socket. A handler error asks the bus to retry.
-- Declare `Keys`, `Schema` and `Subscribe` in `Init`: they are sent to the kernel when the feature says hello, before the kernel starts.
+- `Store`, `Keys`/`Key`, `Cache`, `Bus` and `Schema` go through the kernel. The kernel uses the scope of the feature: its own schema or database and its own key prefix. The data stays in the database of the kernel. The features process has no database credentials.
+- `Store.InTx` is one transaction on the kernel for the time of the call. Each `Get`, `Put` or `Delete` call is a separate transaction. None of them join the request transaction of the kernel.
+- `h.Store().(sdk.SQL)` is **not** available, because rows cannot go across the socket. A feature that needs its own SQL tables must run in the kernel process.
+- `Subscribe` handlers run in the features process. The kernel sends the events to them over the socket. If a handler returns an error, the bus tries again.
+- Declare `Keys`, `Schema` and `Subscribe` in `Init`. The feature sends them to the kernel when it connects, before the kernel starts.
+- Sign-in, scopes, built-in guards and the policy file run in the kernel. `Custom` guards run in the features process.
 
-Try it with the example feature:
+To try it with the example feature:
 
 ```sh
 ./kernel -socket /tmp/k.sock &
@@ -1310,23 +1752,46 @@ go run ./client/example -socket /tmp/k.sock -own /tmp/f.sock &
 curl -X POST localhost:8080/v1/echo/say -d 'hi'
 ```
 
----
+### Operations: limits, breakers, health, metrics, traces and audit
 
-### Operations: limits, breakers, health, metrics, traces, audit
+**Rate limiting.** `KERNEL_RATE_LIMIT` (or `kernel.WithRateLimits`) limits HTTP requests. It uses a token bucket for each caller and operation.
 
-**Rate limiting.** `KERNEL_RATE_LIMIT` (or `kernel.WithRateLimits`) limits requests that arrive over HTTP with a token bucket per caller and per operation. A caller is the signed-in subject, or the remote address when nobody is signed in (behind a proxy that address is the proxy's, so limit by user or run the limiter at the proxy). Over the limit: `429 rate_limited` with `Retry-After`; the handler never runs. Calls between features are not limited.
+- The caller is the signed-in subject. When nobody is signed in, the caller is the remote address. Behind a proxy, that address is the address of the proxy. In that case, limit by user, or put the limiter in the proxy.
+- Above the limit, the answer is `429 rate_limited` with `Retry-After`. The handler does not run.
+- Calls between features have no limit.
 
-**Circuit breakers.** Each feature has a circuit. When at least 10 of its last 20 calls ran and half or more failed with status 500 or above, the circuit opens for 30 seconds: calls get `503 circuit_open` immediately (with `Retry-After`) and the feature is left alone. Then one probe is let through; success closes the circuit, failure reopens it. Only the kernel's view of 5xx counts, so a feature returning 4xx never trips it. Circuits are per feature, so one broken feature does not affect another. Tune with `kernel.WithCircuitBreaker`.
+**Circuit breakers.** Each feature has a circuit.
 
-**Health.** `GET /healthz` is liveness (the process is serving; checks nothing else). `GET /readyz` is readiness: 503 while starting, while draining, or while a dependency check fails (the stock binary checks Postgres or MariaDB, and the cache). Add your own with `kernel.WithReadinessCheck`.
+- The circuit opens when 10 or more of the last 20 calls ran and half or more of them failed with status 500 or higher.
+- An open circuit stays open for 30 seconds. During that time, calls get `503 circuit_open` immediately, with `Retry-After`.
+- Then the kernel lets one test call through. If it succeeds, the circuit closes. If it fails, the circuit opens again.
+- Only 5xx answers count. A feature that returns 4xx never opens its circuit.
+- Each feature has its own circuit. One broken feature does not affect other features. To change the settings, use `kernel.WithCircuitBreaker`.
 
-**Graceful shutdown.** On SIGTERM the stock binary calls `Drain` (so `/readyz` answers 503), waits `KERNEL_DRAIN_DELAY`, then lets running requests finish (up to 15 seconds).
+**Health.**
 
-**Metrics.** `GET /metrics` (admin token with the `metrics` scope) is the Prometheus text format: `kernel_requests_total{feature,op,status}`, `kernel_request_duration_seconds` (histogram), `kernel_in_flight`, `kernel_circuit_state{feature}`, and with a sign-in config `kernel_auth_requests_total{provider,result}`. `GET /admin/metrics` is the same data as JSON.
+- `GET /healthz` shows that the process serves requests. It checks nothing else.
+- `GET /readyz` shows that the kernel is ready. It answers 503 during startup, during drain, and when a dependency check fails. The stock binary checks Postgres or MariaDB, and the cache. To add your own checks, use `kernel.WithReadinessCheck`.
 
-**Tracing.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` and every operation call becomes an OpenTelemetry span `feature.op`. A call from one feature to another is a child span, so a single trace follows a whole request, and an incoming `traceparent` header continues the caller's trace. In code: `kernel.WithTracer(otel.New(tracerProvider, nil))` from `adapters/otel`.
+**Graceful shutdown.** On SIGTERM, the stock binary calls `Drain`. Then `/readyz` answers 503. The binary waits for `KERNEL_DRAIN_DELAY`, then lets running requests finish, for 15 seconds at most.
 
-**Scoped admin tokens and audit.** Put tokens in a JSON file (`KERNEL_ADMIN_TOKENS_FILE`), each at least 16 characters:
+**Metrics.** `GET /metrics` needs an admin token with the `metrics` scope. It uses the Prometheus text format:
+
+- `kernel_requests_total{feature,op,status}`
+- `kernel_request_duration_seconds` (histogram)
+- `kernel_in_flight`
+- `kernel_circuit_state{feature}`
+- `kernel_auth_requests_total{provider,result}`, with a sign-in config
+
+`GET /admin/metrics` gives the same data as JSON.
+
+**Tracing.** Set `OTEL_EXPORTER_OTLP_ENDPOINT`. Then each operation call becomes an OpenTelemetry span `feature.op`.
+
+- A call from one feature to another is a child span. Thus one trace follows a full request.
+- An incoming `traceparent` header continues the trace of the caller.
+- In code: `kernel.WithTracer(otel.New(tracerProvider, nil))` from `adapters/otel`.
+
+**Admin tokens with scopes, and the audit log.** Put the tokens in a JSON file (`KERNEL_ADMIN_TOKENS_FILE`). Each token must have 16 characters or more:
 
 ```json
 [
@@ -1336,42 +1801,98 @@ curl -X POST localhost:8080/v1/echo/say -d 'hi'
 ]
 ```
 
-Scopes: `*` (everything), `read` (list features, catalog), `metrics`, `flags:write` (any feature), `flags:write:<feature>` (one feature). An unknown token is 401; a known token without the scope is 403. Every flag change and every denied admin request is written to the audit log (`KERNEL_AUDIT_LOG`, or the normal log with `audit=true`): who (the token's name, never the token), what, which feature, from and to, request ID and remote address.
+| Admin scope | Lets the token |
+| --- | --- |
+| `*` | Do all admin actions. |
+| `read` | List features, and read the catalog and the policy. |
+| `metrics` | Read the metrics. |
+| `flags:write` | Switch any feature on or off. |
+| `flags:write:<feature>` | Switch one feature on or off. |
+| `policy:write` | Reload the policy file. |
+
+- An unknown token gets 401. A known token without the scope gets 403.
+- The kernel writes each flag change, each policy reload and each refused admin request to the audit log. The log is `KERNEL_AUDIT_LOG`, or the normal log with `audit=true`.
+- Each audit entry tells who did the action. It uses the name of the token, never the token.
+- The entry also has the action, the feature, the old and new values, the request ID and the remote address.
+
+---
 
 ## 9. Admin API
 
-All admin routes need `Authorization: Bearer <admin token>` (a token with the right scope, see Operations).
+All admin routes need `Authorization: Bearer <admin token>`. The token must have the correct scope. See [Operations](#operations-limits-breakers-health-metrics-traces-and-audit).
 
 | Route | Scope | Purpose |
 | --- | --- | --- |
-| `GET /admin/features` | `read` | Every feature: name, enabled, operations, version, rollout percent, tenant switches, circuit state. |
-| `PUT /admin/features/{name}` | `flags:write` | `{"enabled": false}` switches a feature for everyone. `{"percent": 10}` limits it to 10% of users (100 removes the limit). Either or both. |
-| `PUT /admin/features/{name}/tenants/{tenant}` | `flags:write` | `{"enabled": true\|false\|null}`: one tenant's own switch. `null` removes it. |
-| `GET /admin/catalog` | `read` | Operations with their access level, required scopes, request and response shape, and each feature's version. `kernelctl ops [feature]` prints the access columns. |
-| `GET /admin/metrics` | `metrics` | Counters for calls and statuses, as JSON. |
-| `GET /metrics` | `metrics` | The same in the Prometheus text format. |
-| `GET /admin/ui` | none (the page); its calls need a token | A small web page for all of the above. |
+| `GET /admin/features` | `read` | All features: name, state, operations, version, rollout percent, tenant switches, circuit state. |
+| `PUT /admin/features/{name}` | `flags:write` | `{"enabled": false}` switches a feature for all callers. `{"percent": 10}` gives it to 10% of users. 100 removes the limit. You can send one or both. |
+| `PUT /admin/features/{name}/tenants/{tenant}` | `flags:write` | `{"enabled": true\|false\|null}` sets the switch of one tenant. `null` removes it. |
+| `GET /admin/catalog` | `read` | The operations with their access level, scopes, headers, guards, policy additions, request and response shape, and the version of each feature. `kernelctl ops [feature]` shows the access columns. |
+| `GET /admin/policy` | `read` | The policy in force: its rules, its file, its SHA-256 and its load time. |
+| `POST /admin/policy/reload` | `policy:write` | Reads the policy file again. If the file has an error, the kernel refuses it and keeps the old policy. The audit log records both results. |
+| `GET /admin/metrics` | `metrics` | Counts of calls and statuses, as JSON. |
+| `GET /metrics` | `metrics` | The same counts, in the Prometheus text format. |
+| `GET /admin/ui` | none for the page; its calls need a token | A small web page for all of the above. |
 
 ```sh
 curl -X PUT localhost:8080/admin/features/hello \
-  -H 'Authorization: Bearer secret' -d '{"enabled": false}'
+  -H "Authorization: Bearer $KERNEL_ADMIN_TOKEN" -d '{"enabled": false}'
 # now POST /v1/hello/say returns 503 feature_disabled
 ```
 
+### Policy file
+
+A feature declares who can call each operation. An operator can make those rules stricter without a new release of the feature. Use a policy file in `KERNEL_POLICY_FILE` (or `kernel.WithPolicyFile` in your own `main`):
+
+```yaml
+operations:                     # one entry for each feature.op
+  wallet.credit:
+    access: admin               # raise User to Admin
+    requires: [wallet:credit]   # added to the Requires of the operation
+  orders.cancel:
+    requires: [orders:cancel]
+```
+
+Rules:
+
+- **A policy can only make rules stricter.** `access` can raise an operation to `user` or `admin`. It can never lower it. `requires` adds scopes. It never removes the scopes that the feature declared.
+- The kernel refuses scopes on a `Public` operation, because anonymous callers hold no scopes. It also refuses all rules for an `Internal` operation.
+- **Errors stop the kernel.** The kernel reads the file at startup, after it loads all features. These errors stop the start: an unknown operation, a rule that makes access lower, an unknown field, or a bad scope name. An empty file means no rules.
+- Like `Requires`, a policy does not apply to calls between features. Operators are not exempt.
+
+To change the policy without a restart:
+
+1. Edit the policy file.
+2. Run `kernelctl policy reload` (or send `POST /admin/policy/reload` with the admin scope `policy:write`).
+
+   Result: the kernel replaces the full policy. If the file has an error, the kernel refuses it, tells you the reason and keeps the old policy.
+
+3. Run `kernelctl policy show` (or send `GET /admin/policy` with the scope `read`). It shows the rules, the file and the load time.
+
+The audit log records each reload as `policy.reload`. The entry has the name of the admin token and the first 12 characters of the SHA-256 of the old file and the new file. `kernelctl ops` and the catalog show what the policy adds to each operation.
+
 ### Tenants, rollouts and versions
 
-**Tenants.** A `Caller` has a `Tenant` (a customer organisation). Your `authenticate` function sets it (the stock binary reads the `tenant` claim of a JWT). The kernel uses it for two things, and your feature uses it to keep each tenant's data apart (prefix storage keys with `caller.Tenant`):
+**Tenants.** A `Caller` has a `Tenant`, which is a customer organisation. The sign-in sets it. For example, the `jwt` provider reads the `tenant` claim. Your feature uses the tenant to keep the data of each tenant apart: put `caller.Tenant` at the start of the storage keys. The kernel uses the tenant for two things:
 
-- *Per-tenant switches.* A tenant's own switch beats the global one **in both directions**: switch a feature off for one customer, or on for one customer while it is off for everybody else (a beta). Remove it with `null` and the tenant follows the global switch again.
-- *Per-tenant quotas.* `RateLimits.PerTenant` (and `Tenants` for exceptions) is one request-per-second budget shared by all of a tenant's users, across every operation.
+- *Tenant switches.* The switch of a tenant is stronger than the global switch **in both directions**. You can switch a feature off for one customer. You can also switch a feature on for one customer while it is off for all others (a beta). To remove the switch of a tenant, send `null`. Then the tenant follows the global switch again.
+- *Tenant quotas.* `RateLimits.PerTenant` (and `Tenants` for exceptions) is one limit of requests each second. All users of a tenant share it, across all operations.
 
-**Rollouts.** `{"percent": 10}` gives a feature to 10% of users. The same user always lands on the same side (a hash of the feature name and the user), so nobody flips between "has it" and "does not". Callers with no identity are placed at random, which gives the right share of traffic. Calls between features are not subject to a rollout, only the first call from outside. Raise the percent step by step (10, 50, 100) to roll out, set it to 0 to stop a bad release without redeploying.
+**Rollouts.** `{"percent": 10}` gives a feature to 10% of users.
 
-**Order of decisions** for an outside call: the tenant's own switch if it has one; else the global switch; else, if a rollout is set, whether this user falls inside it.
+- The same user always gets the same result. The kernel uses a hash of the feature name and the user.
+- The kernel puts callers without an identity in a random group. This gives the correct share of the traffic.
+- Rollouts do not apply to calls between features, only to the first call from outside.
+- To release a feature, increase the percent in steps (10, 50, 100). To stop a bad release without a new deployment, set it to 0.
 
-**Versions.** A feature that has a `Version() string` method (see `sdk.Versioned`) shows it in `/admin/features`, the catalog and `kernelctl features`.
+**Order of decisions** for an outside call:
 
-Switches, tenant switches and rollouts live in the flag store. The stock binary keeps them in Postgres, MariaDB, SQLite or MongoDB, whichever you run, or in a file with `KERNEL_FLAGS_FILE`. With your own `kernel.FlagStore`, also implement `kernel.SettingStore` to support tenant switches and rollouts; without it those two answer 501.
+1. If the tenant has a switch, the kernel uses it.
+2. If not, the kernel uses the global switch.
+3. If a rollout is set, the kernel checks if the user is in it.
+
+**Versions.** If a feature has a `Version() string` method (see `sdk.Versioned`), `/admin/features`, the catalog and `kernelctl features` show the version.
+
+The switches, tenant switches and rollouts are in the flag store. The stock binary keeps them in Postgres, MariaDB, SQLite or MongoDB, as you use. Or it keeps them in a file, with `KERNEL_FLAGS_FILE`. If you write your own `kernel.FlagStore`, also implement `kernel.SettingStore` for tenant switches and rollouts. Without it, those two features answer 501.
 
 ---
 
@@ -1379,7 +1900,9 @@ Switches, tenant switches and rollouts live in the flag store. The stock binary 
 
 ### Unit test with the in-memory host
 
-`sdk/sdktest` provides a fake host backed by the memory adapters, so a feature can be tested without a kernel or a database. For a test that goes through the real checks, build a kernel in-process:
+`sdk/sdktest` gives a fake host. It uses the memory adapters. Thus you can test a feature without a kernel or a database.
+
+To test through the real checks, make a kernel in the test:
 
 ```go
 k := kernel.New(kernel.WithTimeout(time.Second))
@@ -1393,11 +1916,13 @@ res := k.Dispatch(context.Background(), sdk.Request{
 // res.Status == 200
 ```
 
-Always run tests with `-race`.
+- To test scopes, set `Scopes` on the caller, for example `sdk.Caller{Kind: sdk.EndUser, Subject: "u1", Scopes: sdk.Scopes("payments:refund")}`.
+- To test guards, use `sdktest.Host.RunGuards`. `Dispatch` without HTTP has no headers, so guards refuse those calls.
+- Always run tests with `-race`.
 
 ### Conformance suite
 
-`conformance.Run` checks that a kernel answers the documented statuses over HTTP. Run it against your own build:
+`conformance.Run` checks that a kernel gives the documented statuses over HTTP. Run it on your own build:
 
 ```go
 func TestConformance(t *testing.T) {
@@ -1416,6 +1941,8 @@ func TestConformance(t *testing.T) {
 	})
 }
 ```
+
+A kernel that supports policy files must also pass `conformance.RunPolicy`. Its factory gets the path of the policy file. It returns the error from `Start`, because some tests expect the kernel to refuse a policy.
 
 ---
 
@@ -1457,29 +1984,30 @@ type Handler func(ctx context.Context, req Request) Response
 
 Helpers: `sdk.Scopes`, `sdk.ParseScopes`, `sdk.JSON`, `sdk.CallJSON`, `sdk.GetJSON`, `sdk.PutJSON`, `sdk.Err`, `sdk.Fail`, `sdk.Register`, `sdk.Provide`, `sdk.Require`, `sdk.ErrNotFound`.
 
-### Status codes you will see
+### Status codes
 
 | Status | Code | Cause |
 | --- | --- | --- |
-| 401 | `unauthorized` | Operation needs a signed-in caller. |
-| 403 | `forbidden` | Signed in but not allowed (or no access level set). |
-| 401 | `guard_failed` | A guard refused the request (a bad signature, key or address). |
-| 403 | `missing_scope` | Allowed by the access level, but missing a scope the operation requires. |
-| 404 | `unknown_feature` / `unknown_op` | Missing, or `Internal` called from outside. |
-| 413 | `too_large` | Body over `WithMaxBody`. |
-| 500 | `internal` | The handler panicked. Details are in the log, not the response. |
-| 503 | `feature_disabled` / `overloaded` | Switched off, or over `WithMaxInFlight`. |
-| 504 | `timeout` | The handler ran past `WithTimeout`. |
+| 401 | `unauthorized` | The operation needs a signed-in caller. |
+| 401 | `guard_failed` | A guard refused the request: a bad signature, key or address. |
+| 403 | `forbidden` | The caller is signed in, but the access level does not let them in. Or the operation has no access level. |
+| 403 | `missing_scope` | The access level lets the caller in, but a required scope is missing. |
+| 404 | `unknown_feature` / `unknown_op` | The feature or operation does not exist. Or an outside caller called an `Internal` operation. |
+| 413 | `too_large` | The body is larger than `WithMaxBody`. |
+| 429 | `rate_limited` | The caller sent too many requests. |
+| 500 | `internal` | The handler or a guard panicked. The details are in the log, not in the response. |
+| 503 | `feature_disabled` / `overloaded` / `circuit_open` | The feature is switched off, or the kernel is above `WithMaxInFlight`, or the circuit of the feature is open. |
+| 504 | `timeout` | The handler ran longer than `WithTimeout`. |
 
-### Developing the kernel itself
+### Develop the kernel
 
 ```sh
-make init                                        # creates go.work (gitignored)
+make init                                        # makes go.work (git ignores it)
 make vet test
 make isolation MODPATH=github.com/gopcorn/kernel
 ```
 
-The modules require each other at placeholder version `v0.0.0`, which only resolves inside a workspace. If Go tries to download `sdk@v0.0.0` while building a module that has third-party dependencies, add replace lines to your local `go.work`:
+The modules require each other at the version `v0.0.0`. That version works only inside a workspace. If Go tries to download `sdk@v0.0.0` when it builds a module with third-party dependencies, add replace lines to your local `go.work`:
 
 ```sh
 for m in sdk kernel proto adapters conformance client; do
@@ -1487,11 +2015,11 @@ for m in sdk kernel proto adapters conformance client; do
 done
 ```
 
-Postgres integration tests need a database:
+The Postgres integration tests need a database:
 
 ```sh
 export TEST_DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres
 (cd adapters && go test -race -tags integration ./...)
 ```
 
-Commit conventions: Conventional Commits scoped to a module, such as `feat(sdk): add Request type`. Never commit `go.work`, `go.work.sum` or any token.
+Commit messages use Conventional Commits with the module as the scope, for example `feat(sdk): add Request type`. Never commit `go.work`, `go.work.sum` or a token.
