@@ -92,7 +92,8 @@ type HMACOptions struct {
 	// signed message is then "<timestamp>.<body>", and a timestamp outside
 	// Window is refused, so a captured request cannot be replayed later.
 	TimestampHeader string
-	// Window is how far the timestamp may be from now. Default 5 minutes.
+	// Window is how far the timestamp may be from now: at least 1 second.
+	// Default 5 minutes.
 	Window time.Duration
 }
 
@@ -335,8 +336,8 @@ func (s GuardSpec) check() error {
 			if err := checkGuardHeader(s.Kind, s.TimestampHeader); err != nil {
 				return err
 			}
-			if s.Window <= 0 {
-				return errors.New("hmac_sha256: the timestamp window must be positive")
+			if s.Window < time.Second {
+				return errors.New("hmac_sha256: the timestamp window must be at least 1s")
 			}
 		}
 	case "allow_ips":
@@ -418,7 +419,55 @@ func (o Op) ValidateHeadersAndGuards() error {
 			return fmt.Errorf("operation %s: %w", o.Name, g.err)
 		}
 	}
+	// A StaticKey header carries the shared secret itself: no handler and no
+	// custom guard may read it.
+	for _, g := range o.Guards {
+		if g.spec.Kind != "static_key" {
+			continue
+		}
+		for _, h := range o.CanonicalHeaders() {
+			if h == g.spec.Header {
+				return fmt.Errorf("operation %s: %s carries the StaticKey secret and cannot be listed in Headers", o.Name, h)
+			}
+		}
+		for _, c := range o.Guards {
+			if c.spec.Kind == "custom" && slices.Contains(c.spec.Headers, g.spec.Header) {
+				return fmt.Errorf("operation %s: %s carries the StaticKey secret and a custom guard cannot read it", o.Name, g.spec.Header)
+			}
+		}
+	}
 	return nil
+}
+
+// Builtin reports whether the guard is one of the built-in kinds, which the
+// kernel runs with its own secrets.
+func (g Guard) Builtin() bool { return g.spec.Kind != "custom" }
+
+// GuardSees returns the headers guard i of the operation may see: a built-in
+// guard sees only the headers it reads; a custom guard sees its own and the
+// operation's listed headers. Never another guard's.
+func (o Op) GuardSees(i int) []string {
+	g := o.Guards[i]
+	if g.Builtin() {
+		return g.HeaderNames()
+	}
+	out := append(o.CanonicalHeaders(), g.HeaderNames()...)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// ForwardHeaders lists the headers a host may send to the process that runs
+// the feature: the operation's listed headers and those its custom guards
+// read. Headers only built-in guards read stay with the kernel.
+func (o Op) ForwardHeaders() []string {
+	out := o.CanonicalHeaders()
+	for _, g := range o.Guards {
+		if !g.Builtin() {
+			out = append(out, g.HeaderNames()...)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // CanonicalHeaders returns Op.Headers in canonical form, sorted, without

@@ -222,3 +222,34 @@ func TestValidateHeadersAndGuards(t *testing.T) {
 		t.Error("Headers.Get must be case-insensitive")
 	}
 }
+
+func TestGuardHeaderVisibility(t *testing.T) {
+	ok := func(context.Context, GuardRequest) error { return nil }
+	op := Op{Name: "hook", Access: Public, Headers: []string{"X-Event"}, Guards: []Guard{
+		StaticKey("X-Hook-Key", "HOOK_SECRET"),
+		HMACSHA256("X-Sig", "HOOK_SECRET", HMACOptions{TimestampHeader: "X-Ts"}),
+		Custom([]string{"X-Token"}, ok),
+	}}
+	if err := op.ValidateHeadersAndGuards(); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"X-Hook-Key", "X-Sig,X-Ts", "X-Event,X-Token"} {
+		if got := strings.Join(op.GuardSees(i), ","); got != want {
+			t.Errorf("guard %d sees %s, want %s", i, got, want)
+		}
+	}
+	if got := strings.Join(op.ForwardHeaders(), ","); got != "X-Event,X-Token" {
+		t.Errorf("ForwardHeaders = %s: headers only built-in guards read must stay in the kernel", got)
+	}
+	for name, bad := range map[string]Op{
+		"listed key":       {Name: "a", Access: Public, Headers: []string{"x-hook-key"}, Guards: []Guard{StaticKey("X-Hook-Key", "HOOK_SECRET")}},
+		"custom reads key": {Name: "a", Access: Public, Guards: []Guard{StaticKey("X-Hook-Key", "HOOK_SECRET"), Custom([]string{"X-Hook-Key"}, ok)}},
+	} {
+		if err := bad.ValidateHeadersAndGuards(); err == nil || !strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if HMACSHA256("X-Sig", "HOOK_SECRET", HMACOptions{TimestampHeader: "X-Ts", Window: 500 * time.Millisecond}).Err() == nil {
+		t.Error("a window under 1s must be refused")
+	}
+}
