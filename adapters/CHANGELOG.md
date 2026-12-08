@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/gopcorn/kernel/compare/adapters/v0.1.1...adapters/v0.1.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **adapters:** wait for a new Kafka topic before the first publish ([98e6b8f](https://github.com/gopcorn/kernel/commit/98e6b8f5211995e3d3d3113d9d39dac5ffa1e003))
+* **adapters:** wait for a new Kafka topic before the first publish ([5745188](https://github.com/gopcorn/kernel/commit/57451889e8881190a877fe72404ef0d256415c9f))
+
 ## [0.1.1](https://github.com/gopcorn/kernel/compare/adapters/v0.1.0...adapters/v0.1.1) (2026-12-03)
 
 
