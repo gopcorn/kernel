@@ -75,6 +75,14 @@ func (c *adminClient) do(method, path string, body any, into any) error {
 		return errors.New("the kernel did not accept the admin token")
 	case res.StatusCode == http.StatusForbidden:
 		return errors.New("the token does not have the scope for this (see KERNEL_ADMIN_TOKENS_FILE)")
+	case res.StatusCode == http.StatusNotFound && strings.HasPrefix(path, "/admin/policy"):
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(data, &e) == nil && e.Error != "" {
+			return errors.New(e.Error)
+		}
+		return errors.New("the kernel has no policy API: it may be older than this kernelctl")
 	case res.StatusCode == http.StatusNotImplemented:
 		return errors.New("the kernel's flag store cannot keep tenant switches or rollouts")
 	case res.StatusCode >= 400:
@@ -144,6 +152,63 @@ func (c *adminClient) report(out io.Writer, f feature) {
 	fmt.Fprintf(out, "%s: %s\n", f.Name, state(f))
 }
 
+// catalogFeature is the part of GET /admin/catalog that "ops" prints.
+type catalogFeature struct {
+	Name string `json:"name"`
+	Ops  []struct {
+		Name           string   `json:"name"`
+		Access         string   `json:"access"`
+		Requires       []string `json:"requires"`
+		Guards         []string `json:"guards"`
+		PolicyAccess   string   `json:"policy_access"`
+		PolicyRequires []string `json:"policy_requires"`
+	} `json:"ops"`
+}
+
+// ops prints every operation with who may call it: the access level, the
+// scopes it requires, its guards, and what the policy file adds. With a feature name it prints only that feature.
+func (c *adminClient) ops(out io.Writer, only string) error {
+	var cat []catalogFeature
+	if err := c.do("GET", "/admin/catalog", nil, &cat); err != nil {
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "FEATURE\tOPERATION\tACCESS\tREQUIRES\tGUARDS\tPOLICY")
+	found := false
+	for _, f := range cat {
+		if only != "" && f.Name != only {
+			continue
+		}
+		found = true
+		for _, op := range f.Ops {
+			req := strings.Join(op.Requires, ",")
+			if req == "" {
+				req = "-"
+			}
+			guards := strings.Join(op.Guards, ",")
+			if guards == "" {
+				guards = "-"
+			}
+			var pol []string // what the policy file adds on top
+			if op.PolicyAccess != "" {
+				pol = append(pol, "access "+op.PolicyAccess)
+			}
+			if len(op.PolicyRequires) > 0 {
+				pol = append(pol, "+"+strings.Join(op.PolicyRequires, ",+"))
+			}
+			policy := strings.Join(pol, " ")
+			if policy == "" {
+				policy = "-"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", f.Name, op.Name, op.Access, req, guards, policy)
+		}
+	}
+	if only != "" && !found {
+		return fmt.Errorf("no feature named %q", only)
+	}
+	return w.Flush()
+}
+
 func (c *adminClient) setEnabled(out io.Writer, name string, on bool) error {
 	var f feature
 	if err := c.do("PUT", "/admin/features/"+url.PathEscape(name), map[string]any{"enabled": on}, &f); err != nil {
@@ -179,5 +244,62 @@ func (c *adminClient) setTenant(out io.Writer, name, tenant, mode string) error 
 		return err
 	}
 	fmt.Fprintf(out, "%s: %s; tenants %s\n", f.Name, state(f), tenantList(f.Tenants))
+	return nil
+}
+
+// policyShow prints the policy in force: GET /admin/policy.
+func (c *adminClient) policyShow(out io.Writer) error {
+	var p struct {
+		File       string `json:"file"`
+		LoadedAt   string `json:"loaded_at"`
+		SHA256     string `json:"sha256"`
+		Operations map[string]struct {
+			Access   string   `json:"access"`
+			Requires []string `json:"requires"`
+		} `json:"operations"`
+	}
+	if err := c.do("GET", "/admin/policy", nil, &p); err != nil {
+		return err
+	}
+	if p.File == "" {
+		fmt.Fprintln(out, "no policy file is configured (KERNEL_POLICY_FILE)")
+		return nil
+	}
+	fmt.Fprintf(out, "%s (sha256 %s, loaded %s)\n\n", p.File, p.SHA256, p.LoadedAt)
+	if len(p.Operations) == 0 {
+		fmt.Fprintln(out, "no rules")
+		return nil
+	}
+	keys := make([]string, 0, len(p.Operations))
+	for k := range p.Operations {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "OPERATION\tACCESS\tREQUIRES")
+	for _, k := range keys {
+		r := p.Operations[k]
+		access, req := r.Access, strings.Join(r.Requires, ",")
+		if access == "" {
+			access = "-"
+		}
+		if req == "" {
+			req = "-"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\n", k, access, req)
+	}
+	return w.Flush()
+}
+
+// policyReload asks the kernel to read its policy file again.
+func (c *adminClient) policyReload(out io.Writer) error {
+	var r struct {
+		SHA256     string   `json:"sha256"`
+		Operations []string `json:"operations"`
+	}
+	if err := c.do("POST", "/admin/policy/reload", nil, &r); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "policy reloaded (sha256 %s): %d operation(s) %s\n", r.SHA256, len(r.Operations), strings.Join(r.Operations, ", "))
 	return nil
 }

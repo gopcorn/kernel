@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+
+	"github.com/gopcorn/kernel/sdk"
 )
 
 type fieldInfo struct {
@@ -15,10 +17,16 @@ type fieldInfo struct {
 }
 
 type opInfo struct {
-	Name     string      `json:"name"`
-	Access   string      `json:"access"`
-	Request  []fieldInfo `json:"request,omitempty"`
-	Response []fieldInfo `json:"response,omitempty"`
+	Name     string   `json:"name"`
+	Access   string   `json:"access"`
+	Requires []string `json:"requires,omitempty"` // scopes the caller must hold, sorted
+	Headers  []string `json:"headers,omitempty"`  // request headers the handler may read
+	Guards   []string `json:"guards,omitempty"`   // guard kinds, in order
+	// PolicyAccess and PolicyRequires are what the policy file adds.
+	PolicyAccess   string      `json:"policy_access,omitempty"`
+	PolicyRequires []string    `json:"policy_requires,omitempty"`
+	Request        []fieldInfo `json:"request,omitempty"`
+	Response       []fieldInfo `json:"response,omitempty"`
 }
 
 type spaceInfo struct {
@@ -41,12 +49,22 @@ func (k *Kernel) catalog(w http.ResponseWriter, r *http.Request) {
 	for name, e := range k.features {
 		fc := featureCatalog{Name: name, Version: e.version, Enabled: k.enabled(name), Ops: []opInfo{}}
 		for _, op := range e.ops {
-			fc.Ops = append(fc.Ops, opInfo{
+			info := opInfo{
 				Name:     op.Name,
 				Access:   op.Access.String(),
+				Requires: op.Requires,
+				Headers:  op.Headers,
+				Guards:   guardKinds(op.Guards),
 				Request:  describe(op.Request),
 				Response: describe(op.Response),
-			})
+			}
+			if rule, ok := k.ruleFor(name, op.Name); ok {
+				if rule.access != 0 {
+					info.PolicyAccess = rule.access.String()
+				}
+				info.PolicyRequires = rule.requires
+			}
+			fc.Ops = append(fc.Ops, info)
 		}
 		for _, sp := range e.spaces {
 			fc.KeySpaces = append(fc.KeySpaces, spaceInfo{Name: sp.Name, TTLSeconds: int64(sp.TTL.Seconds()), Persistent: sp.Persistent})
@@ -89,6 +107,15 @@ func describe(example any) []fieldInfo {
 			}
 		}
 		out = append(out, fieldInfo{Name: name, Type: f.Type.String()})
+	}
+	return out
+}
+
+// guardKinds names an op's guards for the catalog, never their secrets.
+func guardKinds(gs []sdk.Guard) []string {
+	var out []string
+	for _, g := range gs {
+		out = append(out, g.Spec().Kind)
 	}
 	return out
 }

@@ -6,9 +6,11 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"io"
 	"io/fs" // NEW
 	"log/slog"
 	"net/http"
+	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -24,6 +26,15 @@ type entry struct {
 	spaces     map[string]sdk.KeySpace // NEW: the cache key spaces the feature declared
 	migrations fs.FS                   // the feature's SQL files; nil if it has none
 	version    string                  // from sdk.Versioned, or ""
+	guarded    map[string]guardedOp    // ops that read headers or have guards
+}
+
+// guardedOp is what the kernel prepared for an op's headers and guards.
+type guardedOp struct {
+	read    []string        // every header the op or its guards read, canonical
+	forward []string        // the headers a features process may receive
+	guards  []sdk.GuardFunc // ready to run: secrets already read
+	sees    [][]string      // for each guard, the headers it may see
 }
 
 // Kernel holds the loaded features and the limits Dispatch applies.
@@ -51,21 +62,27 @@ type Kernel struct {
 	providers map[reflect.Type]provider  // NEW: typed services, by interface type
 	edges     map[string]map[string]bool // NEW: consumer feature -> features it requires
 
-	metrics  *metrics      // NEW: call counts, see metrics.go
-	inFlight chan struct{} // NEW: nil means no limit; see WithMaxInFlight
+	metrics       *metrics        // NEW: call counts, see metrics.go
+	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
+	inFlight      chan struct{}   // NEW: nil means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
 
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
 
-	now      func() time.Time // the clock; tests replace it
-	limiter  *limiter         // nil means no rate limiting
-	breakers *breakerSet      // nil means no circuit breakers
-	tracer   Tracer           // never nil: a no-op unless WithTracer
-	checks   []namedCheck     // readiness checks
-	ready    atomic.Bool      // true once Start has finished
-	draining atomic.Bool      // true after Drain
+	now        func() time.Time            // the clock; tests replace it
+	getenv     func(string) (string, bool) // where guard secrets are read; os.LookupEnv
+	policyPath string                      // WithPolicyFile; "" means no policy
+	policy     atomic.Pointer[policyState] // nil until a policy is loaded
+	policyMu   sync.Mutex                  // one policy reload at a time
+	protected  map[string]bool             // headers sign-in uses (WithProtectedHeaders)
+	limiter    *limiter                    // nil means no rate limiting
+	breakers   *breakerSet                 // nil means no circuit breakers
+	tracer     Tracer                      // never nil: a no-op unless WithTracer
+	checks     []namedCheck                // readiness checks
+	ready      atomic.Bool                 // true once Start has finished
+	draining   atomic.Bool                 // true after Drain
 }
 
 // Option changes one setting of a new Kernel.
@@ -89,6 +106,17 @@ func WithAdminToken(t string) Option { return func(k *Kernel) { k.adminToken = t
 // WithAuthenticate sets the function that works out who is calling.
 func WithAuthenticate(a Authenticate) Option { return func(k *Kernel) { k.authn = a } }
 
+// MetricsSource adds its own lines to GET /metrics, in the Prometheus text
+// format. auth.Chain is one: it reports sign-ins per provider.
+type MetricsSource interface {
+	WritePrometheus(w io.Writer)
+}
+
+// WithMetrics adds sources whose metrics GET /metrics also shows.
+func WithMetrics(sources ...MetricsSource) Option {
+	return func(k *Kernel) { k.metricSources = append(k.metricSources, sources...) }
+}
+
 // WithMaxInFlight limits how many HTTP requests run at once. Beyond that the
 // kernel answers 503 straight away instead of queueing without end.
 func WithMaxInFlight(n int) Option {
@@ -110,6 +138,8 @@ func New(opts ...Option) *Kernel {
 		bus:       memory.NewBus(),
 
 		now:         time.Now,
+		getenv:      os.LookupEnv,
+		protected:   map[string]bool{"Authorization": true, "Cookie": true, "Proxy-Authorization": true},
 		tracer:      noopTracer{},
 		tenantFlags: map[string]map[string]bool{},
 		rollout:     map[string]int{},
@@ -136,6 +166,8 @@ func (k *Kernel) routes() {
 	k.mux.HandleFunc("PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
 	k.mux.HandleFunc("PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
 	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly("read", k.catalog))
+	k.mux.HandleFunc("GET /admin/policy", k.adminOnly("read", k.showPolicy))
+	k.mux.HandleFunc("POST /admin/policy/reload", k.adminOnly("policy:write", k.reloadPolicy))
 	k.mux.HandleFunc("GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
 	k.mux.HandleFunc("GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
 	k.mux.HandleFunc("GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
@@ -164,6 +196,11 @@ func (k *Kernel) Start() error {
 	if err := k.load(sdk.Registered()...); err != nil {
 		return err
 	}
+	if k.policyPath != "" { // after every feature is loaded, so unknown operations are caught
+		if _, err := k.loadPolicy(); err != nil {
+			return err
+		}
+	}
 	if err := k.prepareStorage(context.Background()); err != nil { // NEW
 		return err
 	}
@@ -190,7 +227,7 @@ func (k *Kernel) load(fs ...sdk.Feature) (err error) {
 		if _, dup := k.features[name]; dup {
 			return fmt.Errorf("feature %s: loaded twice", name)
 		}
-		e := &entry{ops: map[string]sdk.Op{}, spaces: map[string]sdk.KeySpace{}} // NEW: spaces
+		e := &entry{ops: map[string]sdk.Op{}, spaces: map[string]sdk.KeySpace{}, guarded: map[string]guardedOp{}}
 		if v, ok := f.(sdk.Versioned); ok {
 			e.version = v.Version()
 		}

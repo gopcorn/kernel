@@ -25,6 +25,33 @@ func run(args []string, out io.Writer) error {
 		return runNew(args[1:], out)
 	case "features":
 		return runFeatures(args[1:], out)
+	case "auth":
+		return runAuth(args[1:], out)
+	case "policy":
+		if len(args) != 2 || (args[1] != "show" && args[1] != "reload") {
+			return errors.New("usage: kernelctl policy show|reload")
+		}
+		c, err := newAdminClient()
+		if err != nil {
+			return err
+		}
+		if args[1] == "show" {
+			return c.policyShow(out)
+		}
+		return c.policyReload(out)
+	case "ops":
+		if len(args) > 2 {
+			return errors.New("usage: kernelctl ops [feature]")
+		}
+		c, err := newAdminClient()
+		if err != nil {
+			return err
+		}
+		only := ""
+		if len(args) == 2 {
+			only = args[1]
+		}
+		return c.ops(out, only)
 	}
 	fmt.Fprint(out, usage)
 	return fmt.Errorf("unknown command %q", args[0])

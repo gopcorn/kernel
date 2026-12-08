@@ -27,12 +27,15 @@ const (
 type Factory func(t *testing.T, features ...sdk.Feature) http.Handler
 
 // Authenticate is the sign-in the test kernel must use: the X-Test-Caller
-// header says who is calling. "user" and "operator" are the only valid
-// values; anything else is anonymous.
+// header says who is calling. "user", "support" (a user holding the scope
+// echo:shout) and "operator" (no scopes) are the only valid values; anything
+// else is anonymous.
 func Authenticate(r *http.Request) sdk.Caller {
 	switch r.Header.Get("X-Test-Caller") {
 	case "user":
 		return sdk.Caller{Kind: sdk.EndUser, Subject: "u1"}
+	case "support":
+		return sdk.Caller{Kind: sdk.EndUser, Subject: "u2", Scopes: sdk.Scopes(testfeatures.ShoutScope)}
 	case "operator":
 		return sdk.Caller{Kind: sdk.Operator, Subject: "o1"}
 	}
@@ -43,7 +46,7 @@ func Authenticate(r *http.Request) sdk.Caller {
 func all() []sdk.Feature {
 	return []sdk.Feature{
 		testfeatures.Echo(), testfeatures.Panic(), testfeatures.Slow(),
-		testfeatures.Secret(), testfeatures.Relay(), testfeatures.Counter(),
+		testfeatures.Secret(), testfeatures.Relay(), testfeatures.Counter(), testfeatures.Hook(),
 	}
 }
 
@@ -58,6 +61,13 @@ func Run(t *testing.T, newKernel Factory) {
 		{"internal operation is 404 from outside", internalFromOutside},
 		{"internal operation works through another feature", internalThroughFeature},
 		{"access levels", accessLevels},
+		{"required scopes", requiredScopes},
+		{"required scopes are not checked between features", scopesBetweenFeatures},
+		{"the catalog lists required scopes", catalogRequires},
+		{"only listed headers reach an operation", listedHeaders},
+		{"a failing guard is 401", guardRefuses},
+		{"a guard cannot sign anyone in", guardGrantsNothing},
+		{"guards do not run between features", guardsBetweenFeatures},
 		{"the caller reaches the handler", callerReachesHandler},
 		{"oversized body is 413", bodyTooLarge},
 		{"slow handler is 504", slowHandler},

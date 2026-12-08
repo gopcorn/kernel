@@ -26,4 +26,9 @@ type Caller struct {
 	// for per-tenant feature switches and quotas; a feature uses it to keep each
 	// tenant's data apart (for example by prefixing storage keys with it).
 	Tenant string
+	// Scopes are the named permissions the caller holds, such as
+	// "payments:refund", filled in by the authentication function. An
+	// operation that lists Requires is refused unless every one is here.
+	// ScopeSet is a string, so a Caller can still be compared with ==.
+	Scopes ScopeSet
 }

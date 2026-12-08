@@ -7,6 +7,9 @@ type Request struct {
 	Key     string
 	Body    []byte // idempotency key; empty when the caller sent none.
 	Caller  Caller
+	// Headers holds only the headers the operation listed in Op.Headers,
+	// over HTTP. It is nil for calls from other features.
+	Headers Headers
 }
 
 // Response is what an operation sends back.

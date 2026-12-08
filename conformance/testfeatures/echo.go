@@ -30,11 +30,15 @@ type whoamiResponse struct {
 	Kind    int    `json:"kind"`
 }
 
-// Echo has three operations, one for each outside access level.
+// ShoutScope is the scope echo.shout requires.
+const ShoutScope = "echo:shout"
+
+// Echo has one operation for each outside access level, and one that needs a scope.
 //
 //	say    (Public) returns the text it was given
 //	whoami (User)   returns who is calling
 //	reset  (Admin)  does nothing and succeeds
+//	shout  (User, requires echo:shout) does nothing and succeeds
 func Echo() sdk.Feature {
 	return base{"echo", func(h sdk.Host) error {
 		h.Handle(sdk.Op{Name: "say", Access: sdk.Public, Request: sayRequest{}, Response: sayResponse{},
@@ -46,6 +50,8 @@ func Echo() sdk.Feature {
 				return whoamiResponse{Subject: r.Caller.Subject, Kind: int(r.Caller.Kind)}, nil
 			})})
 		h.Handle(sdk.Op{Name: "reset", Access: sdk.Admin,
+			Handle: func(context.Context, sdk.Request) sdk.Response { return sdk.Response{Status: 204} }})
+		h.Handle(sdk.Op{Name: "shout", Access: sdk.User, Requires: []string{ShoutScope},
 			Handle: func(context.Context, sdk.Request) sdk.Response { return sdk.Response{Status: 204} }})
 		return nil
 	}}

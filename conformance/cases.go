@@ -5,6 +5,8 @@ package conformance
 import (
 	"strings"
 	"testing"
+
+	"github.com/gopcorn/kernel/conformance/testfeatures"
 )
 
 func unknownFeature(t *testing.T, c *client) {
@@ -54,6 +56,79 @@ func accessLevels(t *testing.T, c *client) {
 			t.Errorf("echo.%s as %q = %d, want %d (%s)", tc.op, tc.caller, s, tc.want, b)
 		}
 	}
+}
+
+func requiredScopes(t *testing.T, c *client) {
+	cases := []struct {
+		caller string
+		want   int
+		code   string
+	}{
+		{"", 401, "unauthorized"},          // Access is checked first
+		{"user", 403, "missing_scope"},     // signed in, without the scope
+		{"operator", 403, "missing_scope"}, // being staff does not grant scopes
+		{"support", 204, ""},               // holds echo:shout
+	}
+	for _, tc := range cases {
+		s, b := c.op("echo", "shout", tc.caller, nil)
+		if s != tc.want || !strings.Contains(b, tc.code) {
+			t.Errorf("echo.shout as %q = %d %s, want %d %s", tc.caller, s, b, tc.want, tc.code)
+		}
+	}
+	// Ops without Requires are unchanged for a caller who holds scopes.
+	if s, b := c.op("echo", "whoami", "support", nil); s != 200 {
+		t.Errorf("echo.whoami as support = %d %s, want 200", s, b)
+	}
+}
+
+func scopesBetweenFeatures(t *testing.T, c *client) {
+	s, b := c.op("relay", "shout", "", nil)
+	c.want(204, s, b)
+}
+
+func catalogRequires(t *testing.T, c *client) {
+	s, b := c.admin("GET", "/admin/catalog", nil)
+	c.want(200, s, b)
+	if !strings.Contains(b, `"requires":["echo:shout"]`) {
+		t.Fatalf("catalog does not list echo.shout's scope: %s", b)
+	}
+}
+
+func listedHeaders(t *testing.T, c *client) {
+	s, b := c.opWith("hook", "headers", "user", map[string]string{
+		"X-Visible": "yes", "X-Hidden": "no", "Authorization": "Bearer t", "Cookie": "s=1",
+	})
+	c.want(200, s, b)
+	if b != `{"X-Visible":"yes"}` {
+		t.Fatalf("headers that reached the op = %s, want only X-Visible", b)
+	}
+}
+
+func guardRefuses(t *testing.T, c *client) {
+	for token, want := range map[string]int{"": 401, "wrong": 401, testfeatures.HookToken: 204} {
+		s, b := c.opWith("hook", "guarded", "", map[string]string{"X-Hook-Token": token})
+		if s != want || (want == 401 && !strings.Contains(b, "guard_failed")) {
+			t.Errorf("token %q: %d %s, want %d", token, s, b, want)
+		}
+	}
+}
+
+func guardGrantsNothing(t *testing.T, c *client) {
+	// The right token does not make an anonymous caller a user.
+	s, b := c.opWith("hook", "member", "", map[string]string{"X-Hook-Token": testfeatures.HookToken})
+	if s != 401 || !strings.Contains(b, "unauthorized") {
+		t.Fatalf("anonymous with token = %d %s, want 401 unauthorized", s, b)
+	}
+	// A signed-in caller reaches the handler unchanged.
+	s, b = c.opWith("hook", "member", "user", map[string]string{"X-Hook-Token": testfeatures.HookToken})
+	if s != 200 || !strings.Contains(b, `"subject":"u1"`) || !strings.Contains(b, `"kind":1`) {
+		t.Fatalf("user with token = %d %s", s, b)
+	}
+}
+
+func guardsBetweenFeatures(t *testing.T, c *client) {
+	s, b := c.op("relay", "hook", "", nil)
+	c.want(204, s, b)
 }
 
 func callerReachesHandler(t *testing.T, c *client) {

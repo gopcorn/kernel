@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,7 +46,7 @@ func newProject(t *testing.T) string {
 // The generated project must build, pass its own tests and vet clean.
 func TestNewProjectBuildsAndPassesItsTests(t *testing.T) {
 	dir := newProject(t)
-	for _, f := range []string{"go.mod", "README.md", ".gitignore", "cmd/server/main.go", "features/hello/hello.go", "features/hello/hello_test.go"} {
+	for _, f := range []string{"go.mod", "README.md", ".gitignore", "cmd/server/main.go", "features/hello/hello.go", "features/hello/hello_test.go", "auth.example.yaml"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Fatalf("missing %s", f)
 		}
@@ -53,6 +54,10 @@ func TestNewProjectBuildsAndPassesItsTests(t *testing.T) {
 	goIn(t, dir, "vet", "./...")
 	goIn(t, dir, "test", "-race", "./...")
 	goIn(t, dir, "build", "./...")
+	// The example sign-in config must be valid as generated.
+	if err := run([]string{"auth", "check", "--no-env", filepath.Join(dir, "auth.example.yaml")}, io.Discard); err != nil {
+		t.Fatalf("auth.example.yaml: %v", err)
+	}
 }
 
 func TestNewFeatureIsWiredIntoMainAndBuilds(t *testing.T) {

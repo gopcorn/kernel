@@ -3,20 +3,19 @@
 package main
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
-	"encoding/json"
-	"net/http"
-	"strings"
-	"time"
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
 
-	"github.com/gopcorn/kernel/kernel"
-	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/kernel/auth"
 )
 
-// authConfig says how the binary turns an HTTP request into a Caller.
+// authConfig is the older way to set up sign-in, from KERNEL_JWT_SECRET,
+// KERNEL_JWT_ISSUER and KERNEL_USER_TOKEN. It becomes a one- or
+// two-provider auth.Config, so it behaves like a config file would.
 type authConfig struct {
 	// JWTSecret verifies HS256 tokens. Empty turns JWT sign-in off.
 	JWTSecret []byte
@@ -24,86 +23,80 @@ type authConfig struct {
 	Issuer string
 	// UserToken is the older single shared token ("an end user"). Empty = off.
 	UserToken string
-	// Now is the clock; nil means time.Now.
-	Now func() time.Time
 }
 
-// authenticator builds the kernel's Authenticate function. A request that
-// proves nothing is anonymous; it is never an error.
-func (c authConfig) authenticator() kernel.Authenticate {
-	return func(r *http.Request) sdk.Caller {
-		h := r.Header.Get("Authorization")
-		token, ok := strings.CutPrefix(h, "Bearer ")
-		if !ok || token == "" {
-			return sdk.Caller{}
+func (c authConfig) set() bool { return len(c.JWTSecret) > 0 || c.Issuer != "" || c.UserToken != "" }
+
+// config maps the variables to providers named "jwt" and "user-token".
+func (c authConfig) config() auth.Config {
+	var cfg auth.Config
+	if len(c.JWTSecret) > 0 {
+		cfg.Providers = append(cfg.Providers, auth.ProviderConfig{Name: "jwt",
+			JWT: &auth.JWTConfig{Algorithm: "HS256", Secret: c.JWTSecret, Issuer: c.Issuer}})
+	}
+	if c.UserToken != "" {
+		cfg.Providers = append(cfg.Providers, auth.ProviderConfig{Name: "user-token",
+			BearerToken: &auth.BearerTokenConfig{Token: c.UserToken}})
+	}
+	return cfg
+}
+
+// setupAuth builds the sign-in chain from KERNEL_AUTH_CONFIG, or from the
+// older variables when that is not set. Setting both is a mistake: it would
+// be unclear which wins. Any problem stops the kernel from starting.
+func setupAuth(ctx context.Context, log *slog.Logger, getenv func(string) string) (*auth.Chain, error) {
+	legacy := authConfig{
+		JWTSecret: []byte(getenv("KERNEL_JWT_SECRET")),
+		Issuer:    getenv("KERNEL_JWT_ISSUER"),
+		UserToken: getenv("KERNEL_USER_TOKEN"),
+	}
+	path := getenv("KERNEL_AUTH_CONFIG")
+	var cfg auth.Config
+	switch {
+	case path != "" && legacy.set():
+		return nil, errors.New("set KERNEL_AUTH_CONFIG or the older KERNEL_JWT_SECRET, KERNEL_JWT_ISSUER and KERNEL_USER_TOKEN, not both")
+	case path != "":
+		var err error
+		if cfg, err = auth.LoadFile(path); err != nil {
+			return nil, err
 		}
-		if len(c.JWTSecret) > 0 {
-			if caller, ok := c.verifyJWT(token); ok {
-				return caller
+	default:
+		if len(legacy.JWTSecret) > 0 && len(legacy.JWTSecret) < 32 {
+			return nil, errors.New("KERNEL_JWT_SECRET must be at least 32 bytes")
+		}
+		cfg = legacy.config()
+	}
+	lookup := func(k string) (string, bool) { v := getenv(k); return v, v != "" }
+	chain, err := auth.New(cfg, auth.WithLogger(log), auth.WithEnv(lookup))
+	if err != nil {
+		return nil, err
+	}
+	chain.Start(ctx)
+	if names := chain.Names(); len(names) == 0 {
+		log.Warn("no sign-in is configured (KERNEL_AUTH_CONFIG); every caller is anonymous")
+	} else {
+		log.Info("sign-in providers", "providers", names) // names only, never secrets
+	}
+	go reloadOnHangup(ctx, chain, log)
+	return chain, nil
+}
+
+// reloadOnHangup re-reads keys files on SIGHUP, so an API key can be added
+// or revoked without a restart. A file that fails to load keeps its old keys.
+func reloadOnHangup(ctx context.Context, chain *auth.Chain, log *slog.Logger) {
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-hup:
+			if err := chain.Reload(); err != nil {
+				log.Error("sign-in reload failed; the old keys stay in use", "error", err)
+			} else {
+				log.Info("sign-in keys reloaded")
 			}
 		}
-		if c.UserToken != "" && subtle.ConstantTimeCompare([]byte(token), []byte(c.UserToken)) == 1 {
-			return sdk.Caller{Kind: sdk.EndUser, Subject: "user"}
-		}
-		return sdk.Caller{}
 	}
-}
-
-type jwtClaims struct {
-	Sub    string `json:"sub"`
-	Iss    string `json:"iss"`
-	Role   string `json:"role"` // "operator" or anything else (an end user)
-	Tenant string `json:"tenant"`
-	Exp    int64  `json:"exp"`
-	Nbf    int64  `json:"nbf"`
-}
-
-// verifyJWT checks an HS256 token: the header must name HS256 (so "alg":"none"
-// and algorithm swaps are refused), the signature must match, and the token
-// must be inside its exp/nbf window and carry a subject.
-func (c authConfig) verifyJWT(token string) (sdk.Caller, bool) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 3 {
-		return sdk.Caller{}, false
-	}
-	var header struct {
-		Alg string `json:"alg"`
-	}
-	if !decodePart(parts[0], &header) || header.Alg != "HS256" {
-		return sdk.Caller{}, false
-	}
-	mac := hmac.New(sha256.New, c.JWTSecret)
-	mac.Write([]byte(parts[0] + "." + parts[1]))
-	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || !hmac.Equal(sig, mac.Sum(nil)) {
-		return sdk.Caller{}, false
-	}
-	var cl jwtClaims
-	if !decodePart(parts[1], &cl) || cl.Sub == "" {
-		return sdk.Caller{}, false
-	}
-	now := time.Now
-	if c.Now != nil {
-		now = c.Now
-	}
-	t := now().Unix()
-	if cl.Exp == 0 || t >= cl.Exp || (cl.Nbf != 0 && t < cl.Nbf) {
-		return sdk.Caller{}, false // tokens must expire
-	}
-	if c.Issuer != "" && cl.Iss != c.Issuer {
-		return sdk.Caller{}, false
-	}
-	if cl.Tenant != "" && !kernel.ValidTenant(cl.Tenant) {
-		return sdk.Caller{}, false // a malformed tenant would end up in keys and logs
-	}
-	kind := sdk.EndUser
-	if cl.Role == "operator" {
-		kind = sdk.Operator
-	}
-	return sdk.Caller{Kind: kind, Subject: cl.Sub, Tenant: cl.Tenant}, true
-}
-
-func decodePart(s string, v any) bool {
-	raw, err := base64.RawURLEncoding.DecodeString(s)
-	return err == nil && json.Unmarshal(raw, v) == nil
 }

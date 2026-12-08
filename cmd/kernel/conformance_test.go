@@ -31,3 +31,25 @@ func TestConformance(t *testing.T) {
 		return k.Handler()
 	})
 }
+
+// TestPolicyConformance runs the policy cases against this kernel.
+func TestPolicyConformance(t *testing.T) {
+	conformance.RunPolicy(t, func(t *testing.T, policyPath string, features ...sdk.Feature) (http.Handler, error) {
+		k := kernel.New(
+			kernel.WithTimeout(conformance.Timeout),
+			kernel.WithMaxBody(conformance.MaxBody),
+			kernel.WithAdminToken(conformance.AdminToken),
+			kernel.WithAuthenticate(conformance.Authenticate),
+			kernel.WithPolicyFile(policyPath),
+		)
+		for _, f := range features {
+			if err := k.Use(f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := k.Start(); err != nil {
+			return nil, err
+		}
+		return k.Handler(), nil
+	})
+}
