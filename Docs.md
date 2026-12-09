@@ -1156,7 +1156,7 @@ go get github.com/gopcorn/kernel/adapters@latest   # for Postgres, Redis, broker
 
 Current releases: `sdk` v0.1.4, `kernel` v0.1.3, `adapters` v0.1.2, `conformance` v0.1.2, `client` v0.1.4, `proto` v0.1.2 and `kernelctl` v0.1.2. To find newer releases, use `git tag`.
 
-> **NOTE:** Scopes, guards, the sign-in config (`kernel/auth`) and the policy file need `sdk` v0.1.3, `kernel` v0.1.2, `client` v0.1.3 and `kernelctl` v0.1.1, or later. The dashboard and `GET /admin/whoami` need `kernel` v0.1.3 or later. An `sdk.Err` from `Validate` keeps its status from `sdk` v0.1.4. Versions of features in a separate process show from `client` v0.1.4. `kernelctl` v0.1.2 makes files that are `gofmt`-clean.
+> **NOTE:** Scopes, guards, the sign-in config (`kernel/auth`) and the policy file need `sdk` v0.1.3, `kernel` v0.1.2, `client` v0.1.3 and `kernelctl` v0.1.1, or later. The dashboard and `GET /admin/whoami` need `kernel` v0.1.3 or later. An `sdk.Err` from `Validate` keeps its status from `sdk` v0.1.4. Versions of features in a separate process show from `client` v0.1.4. `kernelctl` v0.1.2 makes files that are `gofmt`-clean. SQL, typed calls and traces in a features process, the default project layout and `kernelctl dev` need `sdk` v0.1.5, `proto` v0.1.3, `kernel` v0.1.4, `client` v0.1.5, `adapters` v0.1.3 and `kernelctl` v0.1.3, or later. `go install` of the ready-made kernel gets them from `cmd/kernel`.
 
 > **NOTE:** You cannot install `client` v0.1.1, because it requires an `sdk` version that was not published. Use v0.1.2 or later. Before version 1.0, a minor release can change the API.
 
