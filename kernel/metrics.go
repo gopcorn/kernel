@@ -32,7 +32,7 @@ func newMetrics() *metrics { return &metrics{ops: map[string]*opStats{}} }
 // that does not exist is counted as "_unmatched": the name came from the
 // caller, and counting it by name would let anyone grow this map for ever.
 func (k *Kernel) metricKey(r sdk.Request) (key, feature, op string) {
-	if e := k.features[r.Feature]; e != nil {
+	if e := k.feature(r.Feature); e != nil {
 		if _, ok := e.ops[r.Op]; ok {
 			return r.Feature + "." + r.Op, r.Feature, r.Op
 		}

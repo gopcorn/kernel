@@ -21,13 +21,13 @@ import (
 // runDev starts the ready-made kernel and the project's features process, and
 // stops both when either ends or when the user presses Ctrl-C.
 func runDev(args []string, out io.Writer) error {
-	var kernelBin, addr string
-	pos, err := parseFlags(args, map[string]*string{"kernel": &kernelBin, "addr": &addr}, nil)
+	var kernelBin, addr, adminAddr string
+	pos, err := parseFlags(args, map[string]*string{"kernel": &kernelBin, "addr": &addr, "admin-addr": &adminAddr}, nil)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return errors.New("usage: kernelctl dev [--kernel <path>] [--addr :8080]")
+		return errors.New("usage: kernelctl dev [--kernel <path>] [--addr :8080] [--admin-addr 127.0.0.1:9090]")
 	}
 	if _, err := os.Stat("cmd/features/main.go"); err != nil {
 		return errors.New("cmd/features/main.go not found: run this in a project made with `kernelctl new project`")
@@ -61,6 +61,9 @@ func runDev(args []string, out io.Writer) error {
 	kargs := []string{"-socket", kSock}
 	if addr != "" {
 		kargs = append(kargs, "-addr", addr)
+	}
+	if adminAddr != "" { // the admin API, the dashboard and /metrics leave the main address
+		kargs = append(kargs, "-admin-addr", adminAddr)
 	}
 	kernelCmd := exec.Command(kernelBin, kargs...)
 	kernelCmd.Env = env

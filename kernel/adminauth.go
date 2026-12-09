@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // AdminToken is one credential for the admin API. Give each person or tool its
@@ -25,6 +26,8 @@ type AdminToken struct {
 	Name   string // shown in the audit log; never the token itself
 	Token  string
 	Scopes []string
+	// Expires is the end of the token. The zero time means it does not end.
+	Expires time.Time
 }
 
 // holds reports whether the token has exactly this scope, or "*".
@@ -94,6 +97,12 @@ func (k *Kernel) identify(r *http.Request) (AdminToken, bool) {
 			who, ok = t, true
 		}
 	}
+	if ok && (k.tokenRevoked(who.Name) || (!who.Expires.IsZero() && !k.now().Before(who.Expires))) {
+		return AdminToken{}, false // a token that was revoked or has ended is as good as unknown
+	}
+	if ok {
+		k.noteTokenUse(who.Name, remoteHost(r))
+	}
 	return who, ok
 }
 
@@ -104,9 +113,13 @@ func (k *Kernel) whoami(w http.ResponseWriter, r *http.Request) {
 	id := requestIDFor(r)
 	w.Header().Set("X-Request-ID", id)
 	r = r.WithContext(withRequestID(r.Context(), id))
+	if k.refuseBlocked(w, r) {
+		return
+	}
 	who, ok := k.identify(r)
 	if !ok {
 		k.audit(r.Context(), r, AuditEvent{Action: "admin.denied", Outcome: "unauthenticated", Detail: map[string]string{"path": r.URL.Path}})
+		k.afterFailedSignIn(r)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
@@ -122,9 +135,13 @@ func (k *Kernel) adminOnly(scope string, next http.HandlerFunc) http.HandlerFunc
 		id := requestIDFor(r)
 		w.Header().Set("X-Request-ID", id)
 		r = r.WithContext(withRequestID(r.Context(), id))
+		if k.refuseBlocked(w, r) {
+			return
+		}
 		who, ok := k.identify(r)
 		if !ok {
 			k.audit(r.Context(), r, AuditEvent{Action: "admin.denied", Outcome: "unauthenticated", Detail: map[string]string{"path": r.URL.Path, "need": scope}})
+			k.afterFailedSignIn(r)
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}

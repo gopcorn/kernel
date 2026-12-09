@@ -26,6 +26,104 @@ jobs:
       - run: make test
       - run: make isolation
 
+  compat:
+    # A pull request must not break an exported API, a proto field, or the way an
+    # older client and an older kernel work together. A change that must break
+    # something carries the label "breaking".
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      ALLOW_BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'breaking') && '1' || '' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the tags of the released versions
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go.mod
+          cache: false
+      - name: Create a workspace
+        run: |
+          go work init
+          go work use -r .
+          for m in sdk kernel proto adapters conformance client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
+      - name: Exported API of sdk, client and kernel
+        run: |
+          go install golang.org/x/exp/cmd/apidiff@latest
+          scripts/apicheck.sh
+      - name: Proto fields
+        run: |
+          go install github.com/bufbuild/buf/cmd/buf@v1.50.0
+          out=0; buf breaking proto --against '.git#branch=origin/main,subdir=proto' || out=$?
+          if [ "$out" != 0 ] && [ -n "$ALLOW_BREAKING" ]; then echo "allowed by the label"; out=0; fi
+          exit $out
+      - name: Older kernel and older client
+        run: |
+          tag="$(git tag --list 'kernel/v*' --sort=-v:refname | head -1)"
+          gh release download "$tag" -p 'kernel-linux-amd64' -D "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/kernel-linux-amd64"
+          OLD_KERNEL="$RUNNER_TEMP/kernel-linux-amd64" scripts/compat.sh | tee -a "$GITHUB_STEP_SUMMARY"
+
+  bench:
+    # The speed budget (bench/budget.txt). The pull request and its base run the
+    # same benchmarks on the same machine. More than 10 % slower, or above the
+    # budget, fails.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go.mod
+          cache: false
+      - name: Create a workspace
+        run: |
+          go work init
+          go work use -r .
+          for m in sdk kernel proto adapters conformance client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
+      - name: Benchmarks
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            scripts/bench.sh "origin/${{ github.base_ref }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            scripts/bench.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  security:
+    # Known vulnerabilities in what the kernel uses, and what a pull request adds.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable # the newest patch release: the vulnerabilities of the standard library are fixed there
+          cache: false
+      - name: Create a workspace
+        run: |
+          go work init
+          go work use -r .
+          for m in sdk kernel proto adapters conformance client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
+      - name: govulncheck
+        # Fails when code that the kernel calls has a known vulnerability.
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          for m in sdk kernel client adapters proto cmd/kernel cmd/kernelctl; do
+            echo "== $m"; (cd $m && govulncheck ./...)
+          done
+      - name: Review new dependencies
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
   released:
     runs-on: ubuntu-latest
     env:

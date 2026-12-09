@@ -11,14 +11,20 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/proto/limits"
 	"github.com/gopcorn/kernel/proto/peercred"
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -27,7 +33,11 @@ import (
 type Config struct {
 	KernelSocket string // the kernel's socket: where to say hello and make calls
 	OwnSocket    string // this process's socket: where the kernel sends Invoke
-	Log          *slog.Logger
+	Name         string // a name for this process in the admin API; the default is host:pid
+	// SocketSecretFile is a file with the secret that the kernel asks for
+	// (KERNEL_SOCKET_TOKEN_FILE on the kernel). Empty means no secret.
+	SocketSecretFile string
+	Log              *slog.Logger
 }
 
 // Run starts the features, serves Invoke, says hello for each feature, and
@@ -36,7 +46,22 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	conn, err := grpc.NewClient("unix://"+cfg.KernelSocket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	sess := &session{}
+	if cfg.SocketSecretFile != "" {
+		b, err := os.ReadFile(cfg.SocketSecretFile)
+		if err != nil {
+			return fmt.Errorf("socket secret: %w", err)
+		}
+		sess.secret = strings.TrimSpace(string(b))
+	}
+	if cfg.Name == "" {
+		host, _ := os.Hostname()
+		cfg.Name = fmt.Sprintf("%s:%d", host, os.Getpid())
+	}
+	conn, err := grpc.NewClient("unix://"+cfg.KernelSocket, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()),
+		// A kernel that restarts is back within seconds. Do not wait for the long default pause.
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.Config{BaseDelay: 100 * time.Millisecond, Multiplier: 1.6, Jitter: 0.2, MaxDelay: 2 * time.Second}, MinConnectTimeout: time.Second}),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(limits.MaxMessageBytes), grpc.MaxCallSendMsgSize(limits.MaxMessageBytes))}, sess.dialOptions()...)...)
 	if err != nil {
 		return err
 	}
@@ -46,8 +71,9 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	// 1. Run each feature's Init against a remote host, so we learn its operations.
 	hosts := map[string]*host{}
 	typed := newTypedRegistry(kernel)
+	pipe := &atomic.Bool{}
 	for _, f := range features {
-		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed,
+		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed, pipe: pipe,
 			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}}
 		if v, ok := f.(sdk.Versioned); ok {
 			h.version = v.Version()
@@ -78,39 +104,89 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		lis.Close()
 		return err
 	}
-	gs := grpc.NewServer(grpc.Creds(peercred.New()))
-	kernelv1.RegisterFeaturesServer(gs, &invoker{hosts: hosts})
+	gs := grpc.NewServer(grpc.Creds(peercred.New()), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
+	inv := &invoker{hosts: hosts}
+	kernelv1.RegisterFeaturesServer(gs, inv)
 	go gs.Serve(lis)
-	defer gs.GracefulStop()
+	defer func() {
+		// Let the calls that run finish, then stop. The kernel keeps long-lived
+		// streams open, so GracefulStop would wait for them for ever.
+		for deadline := time.Now().Add(5 * time.Second); inv.inflight.Load() > 0 && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+		}
+		gs.Stop()
+	}()
 
 	// 3. Say hello for each feature. WaitForReady waits until the kernel is up.
-	helloCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	for _, h := range hosts {
-		req := &kernelv1.HelloRequest{
-			Feature: h.name, FeaturesSocket: cfg.OwnSocket,
-			KeySpaces: h.spaces, Migrations: h.migrations, ProcessFeatures: int32(len(hosts)),
+	hello := func(wait time.Duration) error {
+		helloCtx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		for _, h := range hosts {
+			req := &kernelv1.HelloRequest{
+				Feature: h.name, FeaturesSocket: cfg.OwnSocket, Process: cfg.Name,
+				KeySpaces: h.spaces, Migrations: h.migrations, ProcessFeatures: int32(len(hosts)),
+			}
+			setHelloVersion(req, h.version)
+			for topic := range h.subs {
+				req.Subscriptions = append(req.Subscriptions, topic)
+			}
+			for _, op := range h.ops {
+				req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access), Requires: op.Requires,
+					Headers: op.Headers, Guards: guardSpecs(op.Guards)})
+			}
+			reply, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true))
+			if err != nil {
+				return fmt.Errorf("hello for %s: %w", h.name, err)
+			}
+			sess.set(reply.GetSession()) // the next hello and every later call carry it
+			pipe.Store(slices.Contains(reply.GetEnforces(), "txpipe"))
+			if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
+				return err
+			}
+			if typed.used() && !slices.Contains(reply.GetEnforces(), "enabled") {
+				return fmt.Errorf("feature %s: typed calls need a kernel that reports which features are on; upgrade the kernel", h.name)
+			}
+			cfg.Log.Info("feature joined the kernel", "feature", h.name, "ops", len(h.ops))
 		}
-		setHelloVersion(req, h.version)
-		for topic := range h.subs {
-			req.Subscriptions = append(req.Subscriptions, topic)
-		}
-		for _, op := range h.ops {
-			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access), Requires: op.Requires,
-				Headers: op.Headers, Guards: guardSpecs(op.Guards)})
-		}
-		reply, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true))
-		if err != nil {
-			return fmt.Errorf("hello for %s: %w", h.name, err)
-		}
-		if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
-			return err
-		}
-		if typed.used() && !slices.Contains(reply.GetEnforces(), "enabled") {
-			return fmt.Errorf("feature %s: typed calls need a kernel that reports which features are on; upgrade the kernel", h.name)
-		}
-		cfg.Log.Info("feature joined the kernel", "feature", h.name, "ops", len(h.ops))
+		return nil
 	}
+	if err := hello(30 * time.Second); err != nil {
+		return err
+	}
+
+	// 4. If the kernel goes away and comes back, it knows nothing about us:
+	// say hello again, with no session, until it accepts.
+	go func() {
+		state := conn.GetState()
+		for {
+			if state == connectivity.Idle {
+				conn.Connect()
+			}
+			if !conn.WaitForStateChange(ctx, state) {
+				return
+			}
+			next := conn.GetState()
+			if state == connectivity.Ready && next != connectivity.Ready {
+				cfg.Log.Warn("the kernel went away; waiting for it")
+				sess.reset()
+			}
+			if next == connectivity.Ready && state != connectivity.Ready {
+				for ctx.Err() == nil {
+					if err := hello(10 * time.Second); err != nil {
+						cfg.Log.Warn("could not join the kernel again", "err", err)
+						select {
+						case <-ctx.Done():
+						case <-time.After(500 * time.Millisecond):
+						}
+						continue
+					}
+					break
+				}
+				next = conn.GetState()
+			}
+			state = next
+		}
+	}()
 
 	<-ctx.Done()
 	return nil
@@ -130,10 +206,13 @@ func initFeature(f sdk.Feature, h *host) (err error) {
 // invoker answers the kernel's Invoke calls.
 type invoker struct {
 	kernelv1.UnimplementedFeaturesServer
-	hosts map[string]*host
+	hosts    map[string]*host
+	inflight atomic.Int64 // calls that run now, so a stop can wait for them
 }
 
 func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kernelv1.Reply, error) {
+	s.inflight.Add(1)
+	defer s.inflight.Add(-1)
 	h, ok := s.hosts[in.GetFeature()]
 	if !ok {
 		return nil, status.Error(codes.NotFound, "no such feature in this process")
@@ -159,6 +238,58 @@ func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kern
 	ctx = withTrace(ctx, in.GetTraceparent(), in.GetTracestate())
 	res := guarded(ctx, op, r, forwarded, in.GetRemoteAddr())
 	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
+}
+
+// InvokeStream serves many Invoke calls on one stream. Each call runs on its own
+// goroutine. The kernel can cancel a call by its id.
+func (s *invoker) InvokeStream(stream kernelv1.Features_InvokeStreamServer) error {
+	var sendMu, cancelMu sync.Mutex
+	cancels := map[uint64]context.CancelFunc{}
+	defer func() {
+		cancelMu.Lock()
+		for _, c := range cancels {
+			c()
+		}
+		cancelMu.Unlock()
+	}()
+	for {
+		in, err := stream.Recv()
+		if err != nil {
+			return nil // the kernel closed the stream, or it broke: the calls are cancelled above
+		}
+		id := in.GetId()
+		if in.GetCancel() {
+			cancelMu.Lock()
+			if c := cancels[id]; c != nil {
+				c()
+			}
+			cancelMu.Unlock()
+			continue
+		}
+		ctx, cancel := context.WithCancel(stream.Context())
+		cancelMu.Lock()
+		cancels[id] = cancel
+		cancelMu.Unlock()
+		go func() {
+			defer func() {
+				cancelMu.Lock()
+				delete(cancels, id)
+				cancelMu.Unlock()
+				cancel()
+			}()
+			out := &kernelv1.InvokeStreamReply{Id: id}
+			reply, err := s.Invoke(ctx, in.GetCall())
+			if err != nil {
+				st, _ := status.FromError(err)
+				out.ErrorCode, out.Error = int32(st.Code()), st.Message()
+			} else {
+				out.Reply = reply
+			}
+			sendMu.Lock()
+			_ = stream.Send(out)
+			sendMu.Unlock()
+		}()
+	}
 }
 
 // Event delivers a bus event to the feature's handlers for that topic. Any

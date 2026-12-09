@@ -38,9 +38,13 @@
         <a href="#overview" data-view="overview"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Overview</a>
         <a href="#features" data-view="features"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="5"></rect><circle cx="16" cy="12" r="2"></circle></svg>Features</a>
         <a href="#operations" data-view="operations"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>Operations</a>
+        <a href="#events" data-view="events"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h6"></path><circle cx="18" cy="16" r="3"></circle></svg>Events</a>
+        <a href="#storage" data-view="storage"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"></path><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>Storage</a>
         <a href="#access" data-view="access"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Access</a>
+        <a href="#audit" data-view="audit"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l5 5v13H4V3z"></path><path d="M14 3v6h6M8 13h8M8 17h6"></path></svg>Audit</a>
       </nav>
       <div class="who">
+        <span id="enc-chip" class="chip chip-bad" hidden title="This page is served over plain HTTP, so the admin token can be read on the way to the kernel.">Not encrypted</span>
         <span class="chip">Token <b id="me-name"></b></span>
         <button type="button" id="logout" class="link-btn">Disconnect</button>
       </div>
@@ -72,7 +76,7 @@
           <div class="card-head"><h2>Features</h2><a href="#features">Manage features</a></div>
           <div class="scroll">
             <table class="table">
-              <thead><tr><th>Feature</th><th>State</th><th class="num">Req/s</th><th class="num">5xx</th><th class="num">p95</th></tr></thead>
+              <thead><tr><th>Feature</th><th>State</th><th>Runs in</th><th class="num">Req/s</th><th class="num">5xx</th><th class="num">p95</th></tr></thead>
               <tbody id="ov-features"></tbody>
             </table>
           </div>
@@ -85,8 +89,16 @@
           <dl id="ov-resp" class="resp-dl"></dl>
         </section>
         <section class="card">
+          <div class="card-head"><h2>Security</h2><a href="#access">Details</a></div>
+          <ul id="ov-security" class="list list-tight"></ul>
+        </section>
+        <section class="card">
           <div class="card-head"><h2>Sign-in</h2><a href="#access">Details</a></div>
           <ul id="ov-signin" class="list list-tight"></ul>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Storage</h2><a href="#storage">Details</a></div>
+          <ul id="ov-storage" class="list list-tight"></ul>
         </section>
       </div>
     </div>
@@ -106,7 +118,7 @@
     <div class="split">
       <section class="card split-main scroll" aria-label="All features">
         <table class="table">
-          <thead><tr><th>Feature</th><th>Switch</th><th>Rollout</th><th>Tenants</th><th>Circuit</th></tr></thead>
+          <thead><tr><th>Feature</th><th>Switch</th><th>Rollout</th><th>Tenants</th><th>Circuit</th><th>Runs in</th></tr></thead>
           <tbody id="feat-rows"></tbody>
         </table>
         <p id="feat-empty" class="empty" hidden>No feature matches.</p>
@@ -145,6 +157,41 @@
     </section>
   </main>
 
+  <!-- Events -->
+  <main id="view-events" class="wrap view" hidden>
+    <div class="stack-6">
+      <h1>Events</h1>
+      <p class="muted lede">Events that features publish, the outbox that keeps them until the broker confirms, and events that failed. Delivery is at least once, so a handler can see an event twice.</p>
+    </div>
+    <section id="ev-kpis" class="kpis" aria-label="Key numbers"></section>
+    <section class="card"><div class="card-head"><h2>Topics</h2><span id="ev-mode" class="small muted"></span></div><div class="scroll"><table class="table"><thead><tr><th>Topic</th><th>Listened to by</th><th class="num">Waiting</th><th class="num">Retries</th><th class="num">Dead letters</th><th></th></tr></thead><tbody id="ev-rows"></tbody></table></div><p id="ev-note" class="card-foot"></p></section>
+  </main>
+
+  <!-- Storage -->
+  <main id="view-storage" class="wrap view" hidden>
+    <div class="stack-6">
+      <h1>Storage</h1>
+      <p class="muted lede">The database, the cache and the broker, and the migrations that the kernel applied for each feature.</p>
+    </div>
+    <section class="card"><div class="card-head"><h2>Backends</h2></div><div class="scroll"><table class="table"><thead><tr><th>Backend</th><th>State</th><th class="num">Connections</th><th>Notes</th></tr></thead><tbody id="st-backends"></tbody></table></div><p id="st-note" class="card-foot"></p></section>
+    <section class="card"><div class="card-head"><div class="stack-2"><h2>Migrations</h2><span class="small muted">Applied at startup, forward only. A file that changed after it was applied stops the kernel.</span></div></div><div class="scroll"><table class="table"><thead><tr><th>Feature</th><th>File</th><th>Applied</th><th>Checksum</th></tr></thead><tbody id="st-migrations"></tbody></table></div></section>
+  </main>
+
+  <!-- Audit -->
+  <main id="view-audit" class="wrap view" hidden>
+    <div class="stack-6">
+      <h1>Audit</h1>
+      <p class="muted lede">Every admin action and every refusal, with the name of the token, never the token. The kernel keeps the last 1,000 events here. Set KERNEL_AUDIT_LOG to keep all of them in a file.</p>
+    </div>
+    <div class="toolbar">
+      <label for="au-search" class="sr-only">Find an actor, action or feature</label>
+      <input id="au-search" class="input search" type="search" placeholder="Find an actor, action or feature">
+      <div id="au-filters" class="chips" role="group" aria-label="Show"></div>
+      <button type="button" id="au-export" class="btn">Export JSON lines</button>
+    </div>
+    <section class="card scroll"><table class="table table-wide"><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Feature</th><th>Outcome</th><th>Detail</th><th>From</th></tr></thead><tbody id="au-rows"></tbody></table><p id="au-empty" class="empty" hidden>No event matches.</p></section>
+  </main>
+
   <!-- Access -->
   <main id="view-access" class="wrap view" hidden>
     <div class="stack-6">
@@ -167,6 +214,8 @@
       </section>
       <section id="ac-token" class="card pad split-side stack-12"></section>
     </div>
+    <section id="ac-tokens" class="card"></section>
+    <section id="ac-keys" class="card"></section>
     <section id="ac-policy" class="card"></section>
   </main>
 </div>

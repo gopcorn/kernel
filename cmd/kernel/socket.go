@@ -21,6 +21,7 @@ import (
 
 	"github.com/gopcorn/kernel/kernel"
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/proto/limits"
 	"github.com/gopcorn/kernel/proto/peercred"
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -31,30 +32,59 @@ type socketServer struct {
 	k       *kernel.Kernel
 	hellos  chan remoteFeature
 	started atomic.Bool // true once Start has run; later hellos are refused
+	secret  []byte      // the socket secret; empty means none (KERNEL_SOCKET_TOKEN_FILE)
 
 	mu    sync.RWMutex
 	hosts map[string]sdk.Host // feature name -> the kernel's host for it, set in Init
+
+	smu      sync.Mutex
+	sessions map[string]map[string]bool // session -> the features it said hello for
+	owner    map[string]string          // feature -> its session
+	socketOf map[string]string          // feature -> the socket of its process
 }
 
 // Hello records a feature that wants to join. Start has not run yet, so main
 // adds it with k.Use after enough hellos have arrived.
 func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*kernelv1.HelloReply, error) {
-	if s.started.Load() {
-		return nil, status.Error(codes.FailedPrecondition, "the kernel has already started; restart the features process after the kernel")
+	if err := s.checkSecret(ctx); err != nil {
+		return nil, err
+	}
+	started := s.started.Load()
+	session, err := s.joinSession(ctx, in.GetFeature(), in.GetFeaturesSocket(), started)
+	if err != nil {
+		return nil, err
 	}
 	// NewClient does not connect yet; the first Invoke does.
-	conn, err := grpc.NewClient("unix://"+in.GetFeaturesSocket(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient("unix://"+in.GetFeaturesSocket(), grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(limits.MaxMessageBytes), grpc.MaxCallSendMsgSize(limits.MaxMessageBytes)))
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	select {
-	case s.hellos <- remoteFeature{
-		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
+	rf := remoteFeature{
+		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), process: in.GetProcess(), since: time.Now(),
+		ops: in.GetOps(), features: newInvoker(conn),
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
-	}:
-		// Tell the features process which checks this kernel enforces, so it
-		// can refuse to run its ops unprotected on a kernel that does not.
-		return &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled"}}, nil
+	}
+	// Tell the features process which checks this kernel enforces, so it can
+	// refuse to run its ops unprotected on a kernel that does not.
+	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled", "txpipe"}, Session: session}
+
+	if started {
+		// The kernel runs already: the feature joins it in place of the one of the same name.
+		prev := s.currentHost(rf.name)
+		if err := s.k.Replace(rf); err != nil {
+			conn.Close()
+			if prev != nil {
+				s.setHost(rf.name, prev)
+			}
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+		return reply, nil
+	}
+	// Start has not run yet, so main adds it with k.Use after enough hellos have arrived.
+	select {
+	case s.hellos <- rf:
+		return reply, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -63,6 +93,9 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 // Call runs an operation for a remote feature, through Dispatch, so a call from
 // another process gets exactly the checks a call from inside the kernel gets.
 func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*kernelv1.Reply, error) {
+	if err := s.authorize(ctx, in.GetFromFeature()); err != nil { // a process may call only as its own features
+		return nil, err
+	}
 	if in.GetTraceparent() != "" { // the call keeps the trace of the handler that made it
 		h := http.Header{}
 		h.Set("Traceparent", in.GetTraceparent())
@@ -82,10 +115,12 @@ func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*ker
 // an ordinary sdk.Feature whose operations forward to that process.
 type remoteFeature struct {
 	name      string
-	version   string // from sdk.Versioned in the features process, or ""
-	inProcess int    // how many features the sending process has (0 from an older client)
+	version   string    // from sdk.Versioned in the features process, or ""
+	inProcess int       // how many features the sending process has (0 from an older client)
+	process   string    // the name of the features process, for the admin API
+	since     time.Time // when it said hello
 	ops       []*kernelv1.OpInfo
-	features  kernelv1.FeaturesClient
+	features  *invoker // calls to the features process, on streams
 
 	spaces     []*kernelv1.KeySpaceInfo
 	migrations []*kernelv1.MigrationFile
@@ -94,6 +129,14 @@ type remoteFeature struct {
 }
 
 func (f remoteFeature) Name() string { return f.name }
+
+// Meta tells the kernel which process runs the feature. The admin API shows it.
+func (f remoteFeature) Meta() map[string]string {
+	if f.process == "" {
+		return nil
+	}
+	return map[string]string{"process": f.process, "since": f.since.UTC().Format(time.RFC3339)}
+}
 
 // Version makes the kernel show the version that the features process sent.
 func (f remoteFeature) Version() string { return f.version }
@@ -117,7 +160,7 @@ func (f remoteFeature) Init(h sdk.Host) error {
 	for _, topic := range f.topics {
 		topic := topic
 		h.Bus().Subscribe(topic, func(ctx context.Context, e sdk.Event) error {
-			_, err := f.features.Event(ctx, &kernelv1.EventRequest{Feature: f.name, Topic: e.Topic, Payload: e.Payload})
+			_, err := f.features.client.Event(ctx, &kernelv1.EventRequest{Feature: f.name, Topic: e.Topic, Payload: e.Payload})
 			return err
 		})
 	}
@@ -140,8 +183,11 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 		if r.Caller.Kind == sdk.FromFeature { // a call from a feature carries no HTTP request
 			headers, remote = nil, ""
 		}
-		trace := http.Header{}
-		f.owner.k.InjectTrace(ctx, trace)
+		var trace http.Header
+		if f.owner.k.TracingOn() {
+			trace = http.Header{}
+			f.owner.k.InjectTrace(ctx, trace)
+		}
 		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
 			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,
 			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature, CallerTenant: r.Caller.Tenant,
@@ -158,7 +204,7 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 }
 
 // listenSocket starts the kernel's gRPC server on a Unix socket.
-func listenSocket(path string, s *socketServer, log *slog.Logger) (*grpc.Server, error) {
+func listenSocket(path string, s *socketServer, log *slog.Logger, allowUIDs ...uint32) (*grpc.Server, error) {
 	_ = os.Remove(path) // a leftover file from a run that crashed
 	lis, err := net.Listen("unix", path)
 	if err != nil {
@@ -168,7 +214,7 @@ func listenSocket(path string, s *socketServer, log *slog.Logger) (*grpc.Server,
 		lis.Close()
 		return nil, err
 	}
-	gs := grpc.NewServer(grpc.Creds(peercred.New()))
+	gs := grpc.NewServer(grpc.Creds(peercred.NewAllowing(allowUIDs...)), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
 	kernelv1.RegisterKernelServer(gs, s)
 	go func() {
 		if err := gs.Serve(lis); err != nil {

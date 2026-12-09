@@ -91,7 +91,8 @@ github.com/gopcorn/kernel/sdk. Only cmd/features imports the client.
     kernel -socket /tmp/shop.sock &
     KERNEL_SOCKET=/tmp/shop.sock FEATURES_SOCKET=/tmp/shop-features.sock go run ./cmd/features
 
-Start the kernel first, and restart the features process after the kernel.
+You can start the two programs in any order. If the kernel restarts, the features process joins it again by itself.
+You can deploy a new version of the features process while the kernel runs.
 
 ## Control it while it runs
 
@@ -119,7 +120,7 @@ KERNEL_AUTH_CONFIG in kernel.env:
 - SQL runs on the kernel, on the transaction's own connection. A query sends
   at most 10,000 rows.
 
-Read the kernel's Docs.md for sign-in, storage, events and the settings.
+Read the documentation at https://gopcorn.github.io for sign-in, storage, events and the settings.
 `
 
 const embeddedReadmeTmpl = `# <<.Module>>
@@ -163,7 +164,7 @@ the server at it:
     kernelctl auth check auth.yaml
     KERNEL_AUTH_CONFIG=auth.yaml go run ./cmd/server
 
-Read the kernel's Docs.md for sign-in, storage, events and the stock binary.
+Read the documentation at https://gopcorn.github.io for sign-in, storage, events and the stock binary.
 `
 
 const kernelEnvExample = `# Settings of the ready-made kernel. Copy this file to kernel.env.
@@ -184,6 +185,7 @@ const kernelEnvExample = `# Settings of the ready-made kernel. Copy this file to
 # KAFKA_BROKERS=localhost:9092
 # RABBITMQ_URL=amqp://user:pass@localhost:5672/
 # NATS_URL=nats://localhost:4222
+# KERNEL_EVENTS=at-most-once   # needed for a broker without Postgres: events can be lost
 
 # Sign-in (see auth.example.yaml) and operation rules:
 # KERNEL_AUTH_CONFIG=auth.yaml
@@ -248,6 +250,8 @@ func main() {
 	cfg := client.Config{
 		KernelSocket: os.Getenv("KERNEL_SOCKET"),   // where the kernel listens
 		OwnSocket:    os.Getenv("FEATURES_SOCKET"), // where the kernel reaches this process
+		// A secret that the kernel asks for (KERNEL_SOCKET_TOKEN_FILE on the kernel). Empty means none.
+		SocketSecretFile: os.Getenv("KERNEL_SOCKET_TOKEN_FILE"),
 	}
 	if cfg.KernelSocket == "" || cfg.OwnSocket == "" {
 		log.Fatal("set KERNEL_SOCKET and FEATURES_SOCKET (kernelctl dev sets them for you)")

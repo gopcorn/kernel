@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
 	"github.com/gopcorn/kernel/sdk"
@@ -19,6 +20,7 @@ type host struct {
 	log     *slog.Logger
 	ops     map[string]sdk.Op
 	typed   *typedRegistry // shared by the features of this process
+	pipe    *atomic.Bool   // set when the kernel supports writes that do not wait; shared by the features of this process
 
 	// Collected during Init and sent to the kernel in Hello.
 	spaces     []*kernelv1.KeySpaceInfo
@@ -57,7 +59,7 @@ func (h *host) Call(ctx context.Context, feature, op, key string, body []byte) (
 
 func (h *host) Log() *slog.Logger { return h.log }
 
-func (h *host) Store() sdk.Store { return remoteStore{feature: h.name, kernel: h.kernel} }
+func (h *host) Store() sdk.Store { return remoteStore{feature: h.name, kernel: h.kernel, pipe: h.pipe} }
 func (h *host) Cache() sdk.Cache { return remoteCache{feature: h.name, kernel: h.kernel} }
 func (h *host) Bus() sdk.Bus     { return remoteBus{h: h} }
 

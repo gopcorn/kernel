@@ -27,6 +27,13 @@ type TraceInjector interface {
 	Inject(ctx context.Context, h http.Header)
 }
 
+// TracingOn says whether a tracer was set. The socket code asks it, so that a
+// kernel without tracing does no trace work for each call.
+func (k *Kernel) TracingOn() bool {
+	_, off := k.tracer.(noopTracer)
+	return !off
+}
+
 // InjectTrace writes the current trace into h (the "traceparent" header). It
 // does nothing when tracing is off or the tracer cannot inject.
 func (k *Kernel) InjectTrace(ctx context.Context, h http.Header) {

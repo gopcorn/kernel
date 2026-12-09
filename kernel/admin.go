@@ -26,11 +26,14 @@ type featureInfo struct {
 	Percent *int            `json:"percent,omitempty"` // a rollout: the share of callers who get the feature
 	Tenants map[string]bool `json:"tenants,omitempty"` // per-tenant switches that override the global one
 	Circuit string          `json:"circuit,omitempty"` // "closed", "open" or "half-open", when breakers are on
+
+	Generation int    `json:"generation,omitempty"` // 1 when loaded, plus one for each Replace
+	Process    string `json:"process,omitempty"`    // the features process that runs it, when the feature says
 }
 
 func (k *Kernel) infoOf(name string) featureInfo {
-	e := k.features[name]
-	fi := featureInfo{Name: name, Enabled: k.enabled(name), Ops: len(e.ops), Version: e.version, Tenants: k.tenantsOf(name)}
+	e := k.feature(name)
+	fi := featureInfo{Name: name, Enabled: k.enabled(name), Ops: len(e.ops), Version: e.version, Tenants: k.tenantsOf(name), Generation: e.generation, Process: e.meta["process"]}
 	if p, ok := k.rolloutOf(name); ok {
 		fi.Percent = &p
 	}
@@ -42,8 +45,9 @@ func (k *Kernel) infoOf(name string) featureInfo {
 
 // GET /admin/features
 func (k *Kernel) listFeatures(w http.ResponseWriter, r *http.Request) {
-	out := make([]featureInfo, 0, len(k.features))
-	for name := range k.features {
+	names := k.featureNames()
+	out := make([]featureInfo, 0, len(names))
+	for _, name := range names {
 		out = append(out, k.infoOf(name))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -68,7 +72,7 @@ func (k *Kernel) canWriteFlag(w http.ResponseWriter, r *http.Request, feature st
 // callers, the same callers every time; 100 removes the limit.
 func (k *Kernel) setFeature(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if k.features[name] == nil {
+	if k.feature(name) == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown feature"})
 		return
 	}
@@ -121,7 +125,7 @@ func (k *Kernel) setFeature(w http.ResponseWriter, r *http.Request) {
 // on for one. null removes the override.
 func (k *Kernel) setTenantFlag(w http.ResponseWriter, r *http.Request) {
 	name, tenant := r.PathValue("name"), r.PathValue("tenant")
-	if k.features[name] == nil {
+	if k.feature(name) == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown feature"})
 		return
 	}

@@ -219,6 +219,7 @@ type HelloRequest struct {
 	Subscriptions   []string               `protobuf:"bytes,6,rep,name=subscriptions,proto3" json:"subscriptions,omitempty"`                             // topics the feature listens to
 	Version         string                 `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`                                         // from sdk.Versioned, or "" when the feature has no version
 	ProcessFeatures int32                  `protobuf:"varint,8,opt,name=process_features,json=processFeatures,proto3" json:"process_features,omitempty"` // how many features this process says hello for, so the kernel knows when all have joined
+	Process         string                 `protobuf:"bytes,9,opt,name=process,proto3" json:"process,omitempty"`                                         // a name for the features process, for example "host:1234", shown by the admin API
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -307,6 +308,13 @@ func (x *HelloRequest) GetProcessFeatures() int32 {
 		return x.ProcessFeatures
 	}
 	return 0
+}
+
+func (x *HelloRequest) GetProcess() string {
+	if x != nil {
+		return x.Process
+	}
+	return ""
 }
 
 type KeySpaceInfo struct {
@@ -1595,8 +1603,13 @@ func (x *EventRequest) GetPayload() []byte {
 // features process can refuse to run its ops unprotected on an older kernel.
 // An older kernel sends an empty reply: no capabilities.
 type HelloReply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Enforces      []string               `protobuf:"bytes,1,rep,name=enforces,proto3" json:"enforces,omitempty"` // "requires", "headers", "guards"; also "sql" and "enabled" for what the socket offers
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Enforces []string               `protobuf:"bytes,1,rep,name=enforces,proto3" json:"enforces,omitempty"` // "requires", "headers", "guards"; also "sql" and "enabled" for what the socket offers
+	// session names this connection. The features process sends it in the
+	// metadata key "x-kernel-session" on every later call, and in a hello for
+	// another feature. The kernel lets a session use only the features that it
+	// said hello for. An older kernel sends no session.
+	Session       string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1636,6 +1649,13 @@ func (x *HelloReply) GetEnforces() []string {
 		return x.Enforces
 	}
 	return nil
+}
+
+func (x *HelloReply) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
 }
 
 type CallRequest struct {
@@ -1922,6 +1942,134 @@ func (x *Reply) GetBody() []byte {
 	return nil
 }
 
+type InvokeStreamRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Call          *InvokeRequest         `protobuf:"bytes,2,opt,name=call,proto3" json:"call,omitempty"`      // the call; empty when cancel is set
+	Cancel        bool                   `protobuf:"varint,3,opt,name=cancel,proto3" json:"cancel,omitempty"` // the kernel no longer waits for call id: stop it
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InvokeStreamRequest) Reset() {
+	*x = InvokeStreamRequest{}
+	mi := &file_kernel_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InvokeStreamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InvokeStreamRequest) ProtoMessage() {}
+
+func (x *InvokeStreamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kernel_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InvokeStreamRequest.ProtoReflect.Descriptor instead.
+func (*InvokeStreamRequest) Descriptor() ([]byte, []int) {
+	return file_kernel_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *InvokeStreamRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *InvokeStreamRequest) GetCall() *InvokeRequest {
+	if x != nil {
+		return x.Call
+	}
+	return nil
+}
+
+func (x *InvokeStreamRequest) GetCancel() bool {
+	if x != nil {
+		return x.Cancel
+	}
+	return false
+}
+
+type InvokeStreamReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Reply         *Reply                 `protobuf:"bytes,2,opt,name=reply,proto3" json:"reply,omitempty"`
+	ErrorCode     int32                  `protobuf:"varint,3,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"` // a gRPC code, when the call failed before the handler ran (for example NOT_FOUND)
+	Error         string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InvokeStreamReply) Reset() {
+	*x = InvokeStreamReply{}
+	mi := &file_kernel_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InvokeStreamReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InvokeStreamReply) ProtoMessage() {}
+
+func (x *InvokeStreamReply) ProtoReflect() protoreflect.Message {
+	mi := &file_kernel_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InvokeStreamReply.ProtoReflect.Descriptor instead.
+func (*InvokeStreamReply) Descriptor() ([]byte, []int) {
+	return file_kernel_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *InvokeStreamReply) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *InvokeStreamReply) GetReply() *Reply {
+	if x != nil {
+		return x.Reply
+	}
+	return nil
+}
+
+func (x *InvokeStreamReply) GetErrorCode() int32 {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return 0
+}
+
+func (x *InvokeStreamReply) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 var File_kernel_proto protoreflect.FileDescriptor
 
 const file_kernel_proto_rawDesc = "" +
@@ -1942,7 +2090,7 @@ const file_kernel_proto_rawDesc = "" +
 	"\x06prefix\x18\x06 \x01(\tR\x06prefix\x12\x1a\n" +
 	"\bencoding\x18\a \x01(\tR\bencoding\x12\x14\n" +
 	"\x05cidrs\x18\b \x03(\tR\x05cidrs\x12\x18\n" +
-	"\aheaders\x18\t \x03(\tR\aheaders\"\xd3\x02\n" +
+	"\aheaders\x18\t \x03(\tR\aheaders\"\xed\x02\n" +
 	"\fHelloRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12'\n" +
 	"\x0ffeatures_socket\x18\x02 \x01(\tR\x0efeaturesSocket\x12#\n" +
@@ -1954,7 +2102,8 @@ const file_kernel_proto_rawDesc = "" +
 	"migrations\x12$\n" +
 	"\rsubscriptions\x18\x06 \x03(\tR\rsubscriptions\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12)\n" +
-	"\x10process_features\x18\b \x01(\x05R\x0fprocessFeatures\"_\n" +
+	"\x10process_features\x18\b \x01(\x05R\x0fprocessFeatures\x12\x18\n" +
+	"\aprocess\x18\t \x01(\tR\aprocess\"_\n" +
 	"\fKeySpaceInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tttl_nanos\x18\x02 \x01(\x03R\bttlNanos\x12\x1e\n" +
@@ -2038,10 +2187,11 @@ const file_kernel_proto_rawDesc = "" +
 	"\fEventRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12\x14\n" +
 	"\x05topic\x18\x02 \x01(\tR\x05topic\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\fR\apayload\"(\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\"B\n" +
 	"\n" +
 	"HelloReply\x12\x1a\n" +
-	"\benforces\x18\x01 \x03(\tR\benforces\"\xc2\x01\n" +
+	"\benforces\x18\x01 \x03(\tR\benforces\x12\x18\n" +
+	"\asession\x18\x02 \x01(\tR\asession\"\xc2\x01\n" +
 	"\vCallRequest\x12!\n" +
 	"\ffrom_feature\x18\x01 \x01(\tR\vfromFeature\x12\x18\n" +
 	"\afeature\x18\x02 \x01(\tR\afeature\x12\x0e\n" +
@@ -2076,7 +2226,17 @@ const file_kernel_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"3\n" +
 	"\x05Reply\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\x05R\x06status\x12\x12\n" +
-	"\x04body\x18\x02 \x01(\fR\x04body2\xf1\x04\n" +
+	"\x04body\x18\x02 \x01(\fR\x04body\"k\n" +
+	"\x13InvokeStreamRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12,\n" +
+	"\x04call\x18\x02 \x01(\v2\x18.kernel.v1.InvokeRequestR\x04call\x12\x16\n" +
+	"\x06cancel\x18\x03 \x01(\bR\x06cancel\"\x80\x01\n" +
+	"\x11InvokeStreamReply\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12&\n" +
+	"\x05reply\x18\x02 \x01(\v2\x10.kernel.v1.ReplyR\x05reply\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\x03 \x01(\x05R\terrorCode\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error2\xf1\x04\n" +
 	"\x06Kernel\x127\n" +
 	"\x05Hello\x12\x17.kernel.v1.HelloRequest\x1a\x15.kernel.v1.HelloReply\x120\n" +
 	"\x04Call\x12\x16.kernel.v1.CallRequest\x1a\x10.kernel.v1.Reply\x126\n" +
@@ -2088,9 +2248,10 @@ const file_kernel_proto_rawDesc = "" +
 	"\bCacheSet\x12\x1a.kernel.v1.CacheSetRequest\x1a\x10.kernel.v1.Empty\x124\n" +
 	"\vCacheDelete\x12\x13.kernel.v1.CacheKey\x1a\x10.kernel.v1.Empty\x126\n" +
 	"\aPublish\x12\x19.kernel.v1.PublishRequest\x1a\x10.kernel.v1.Empty\x12;\n" +
-	"\x0eFeatureEnabled\x12\x15.kernel.v1.FeatureRef\x1a\x12.kernel.v1.Enabled2t\n" +
+	"\x0eFeatureEnabled\x12\x15.kernel.v1.FeatureRef\x1a\x12.kernel.v1.Enabled2\xc6\x01\n" +
 	"\bFeatures\x124\n" +
-	"\x06Invoke\x12\x18.kernel.v1.InvokeRequest\x1a\x10.kernel.v1.Reply\x122\n" +
+	"\x06Invoke\x12\x18.kernel.v1.InvokeRequest\x1a\x10.kernel.v1.Reply\x12P\n" +
+	"\fInvokeStream\x12\x1e.kernel.v1.InvokeStreamRequest\x1a\x1c.kernel.v1.InvokeStreamReply(\x010\x01\x122\n" +
 	"\x05Event\x12\x17.kernel.v1.EventRequest\x1a\x10.kernel.v1.EmptyB*Z(github.com/gopcorn/kernel/proto/kernelv1b\x06proto3"
 
 var (
@@ -2105,35 +2266,37 @@ func file_kernel_proto_rawDescGZIP() []byte {
 	return file_kernel_proto_rawDescData
 }
 
-var file_kernel_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_kernel_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_kernel_proto_goTypes = []any{
-	(*OpInfo)(nil),          // 0: kernel.v1.OpInfo
-	(*GuardSpec)(nil),       // 1: kernel.v1.GuardSpec
-	(*HelloRequest)(nil),    // 2: kernel.v1.HelloRequest
-	(*KeySpaceInfo)(nil),    // 3: kernel.v1.KeySpaceInfo
-	(*MigrationFile)(nil),   // 4: kernel.v1.MigrationFile
-	(*Empty)(nil),           // 5: kernel.v1.Empty
-	(*StoreKey)(nil),        // 6: kernel.v1.StoreKey
-	(*StoreValue)(nil),      // 7: kernel.v1.StoreValue
-	(*StorePutRequest)(nil), // 8: kernel.v1.StorePutRequest
-	(*TxRequest)(nil),       // 9: kernel.v1.TxRequest
-	(*SqlStatement)(nil),    // 10: kernel.v1.SqlStatement
-	(*SqlValue)(nil),        // 11: kernel.v1.SqlValue
-	(*SqlRow)(nil),          // 12: kernel.v1.SqlRow
-	(*TxPut)(nil),           // 13: kernel.v1.TxPut
-	(*TxReply)(nil),         // 14: kernel.v1.TxReply
-	(*FeatureRef)(nil),      // 15: kernel.v1.FeatureRef
-	(*Enabled)(nil),         // 16: kernel.v1.Enabled
-	(*CacheKey)(nil),        // 17: kernel.v1.CacheKey
-	(*CacheValue)(nil),      // 18: kernel.v1.CacheValue
-	(*CacheSetRequest)(nil), // 19: kernel.v1.CacheSetRequest
-	(*PublishRequest)(nil),  // 20: kernel.v1.PublishRequest
-	(*EventRequest)(nil),    // 21: kernel.v1.EventRequest
-	(*HelloReply)(nil),      // 22: kernel.v1.HelloReply
-	(*CallRequest)(nil),     // 23: kernel.v1.CallRequest
-	(*InvokeRequest)(nil),   // 24: kernel.v1.InvokeRequest
-	(*Reply)(nil),           // 25: kernel.v1.Reply
-	nil,                     // 26: kernel.v1.InvokeRequest.HeadersEntry
+	(*OpInfo)(nil),              // 0: kernel.v1.OpInfo
+	(*GuardSpec)(nil),           // 1: kernel.v1.GuardSpec
+	(*HelloRequest)(nil),        // 2: kernel.v1.HelloRequest
+	(*KeySpaceInfo)(nil),        // 3: kernel.v1.KeySpaceInfo
+	(*MigrationFile)(nil),       // 4: kernel.v1.MigrationFile
+	(*Empty)(nil),               // 5: kernel.v1.Empty
+	(*StoreKey)(nil),            // 6: kernel.v1.StoreKey
+	(*StoreValue)(nil),          // 7: kernel.v1.StoreValue
+	(*StorePutRequest)(nil),     // 8: kernel.v1.StorePutRequest
+	(*TxRequest)(nil),           // 9: kernel.v1.TxRequest
+	(*SqlStatement)(nil),        // 10: kernel.v1.SqlStatement
+	(*SqlValue)(nil),            // 11: kernel.v1.SqlValue
+	(*SqlRow)(nil),              // 12: kernel.v1.SqlRow
+	(*TxPut)(nil),               // 13: kernel.v1.TxPut
+	(*TxReply)(nil),             // 14: kernel.v1.TxReply
+	(*FeatureRef)(nil),          // 15: kernel.v1.FeatureRef
+	(*Enabled)(nil),             // 16: kernel.v1.Enabled
+	(*CacheKey)(nil),            // 17: kernel.v1.CacheKey
+	(*CacheValue)(nil),          // 18: kernel.v1.CacheValue
+	(*CacheSetRequest)(nil),     // 19: kernel.v1.CacheSetRequest
+	(*PublishRequest)(nil),      // 20: kernel.v1.PublishRequest
+	(*EventRequest)(nil),        // 21: kernel.v1.EventRequest
+	(*HelloReply)(nil),          // 22: kernel.v1.HelloReply
+	(*CallRequest)(nil),         // 23: kernel.v1.CallRequest
+	(*InvokeRequest)(nil),       // 24: kernel.v1.InvokeRequest
+	(*Reply)(nil),               // 25: kernel.v1.Reply
+	(*InvokeStreamRequest)(nil), // 26: kernel.v1.InvokeStreamRequest
+	(*InvokeStreamReply)(nil),   // 27: kernel.v1.InvokeStreamReply
+	nil,                         // 28: kernel.v1.InvokeRequest.HeadersEntry
 }
 var file_kernel_proto_depIdxs = []int32{
 	1,  // 0: kernel.v1.OpInfo.guards:type_name -> kernel.v1.GuardSpec
@@ -2146,38 +2309,42 @@ var file_kernel_proto_depIdxs = []int32{
 	11, // 7: kernel.v1.SqlStatement.args:type_name -> kernel.v1.SqlValue
 	11, // 8: kernel.v1.SqlRow.values:type_name -> kernel.v1.SqlValue
 	12, // 9: kernel.v1.TxReply.rows:type_name -> kernel.v1.SqlRow
-	26, // 10: kernel.v1.InvokeRequest.headers:type_name -> kernel.v1.InvokeRequest.HeadersEntry
-	2,  // 11: kernel.v1.Kernel.Hello:input_type -> kernel.v1.HelloRequest
-	23, // 12: kernel.v1.Kernel.Call:input_type -> kernel.v1.CallRequest
-	6,  // 13: kernel.v1.Kernel.StoreGet:input_type -> kernel.v1.StoreKey
-	8,  // 14: kernel.v1.Kernel.StorePut:input_type -> kernel.v1.StorePutRequest
-	6,  // 15: kernel.v1.Kernel.StoreDelete:input_type -> kernel.v1.StoreKey
-	9,  // 16: kernel.v1.Kernel.StoreTx:input_type -> kernel.v1.TxRequest
-	17, // 17: kernel.v1.Kernel.CacheGet:input_type -> kernel.v1.CacheKey
-	19, // 18: kernel.v1.Kernel.CacheSet:input_type -> kernel.v1.CacheSetRequest
-	17, // 19: kernel.v1.Kernel.CacheDelete:input_type -> kernel.v1.CacheKey
-	20, // 20: kernel.v1.Kernel.Publish:input_type -> kernel.v1.PublishRequest
-	15, // 21: kernel.v1.Kernel.FeatureEnabled:input_type -> kernel.v1.FeatureRef
-	24, // 22: kernel.v1.Features.Invoke:input_type -> kernel.v1.InvokeRequest
-	21, // 23: kernel.v1.Features.Event:input_type -> kernel.v1.EventRequest
-	22, // 24: kernel.v1.Kernel.Hello:output_type -> kernel.v1.HelloReply
-	25, // 25: kernel.v1.Kernel.Call:output_type -> kernel.v1.Reply
-	7,  // 26: kernel.v1.Kernel.StoreGet:output_type -> kernel.v1.StoreValue
-	5,  // 27: kernel.v1.Kernel.StorePut:output_type -> kernel.v1.Empty
-	5,  // 28: kernel.v1.Kernel.StoreDelete:output_type -> kernel.v1.Empty
-	14, // 29: kernel.v1.Kernel.StoreTx:output_type -> kernel.v1.TxReply
-	18, // 30: kernel.v1.Kernel.CacheGet:output_type -> kernel.v1.CacheValue
-	5,  // 31: kernel.v1.Kernel.CacheSet:output_type -> kernel.v1.Empty
-	5,  // 32: kernel.v1.Kernel.CacheDelete:output_type -> kernel.v1.Empty
-	5,  // 33: kernel.v1.Kernel.Publish:output_type -> kernel.v1.Empty
-	16, // 34: kernel.v1.Kernel.FeatureEnabled:output_type -> kernel.v1.Enabled
-	25, // 35: kernel.v1.Features.Invoke:output_type -> kernel.v1.Reply
-	5,  // 36: kernel.v1.Features.Event:output_type -> kernel.v1.Empty
-	24, // [24:37] is the sub-list for method output_type
-	11, // [11:24] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	28, // 10: kernel.v1.InvokeRequest.headers:type_name -> kernel.v1.InvokeRequest.HeadersEntry
+	24, // 11: kernel.v1.InvokeStreamRequest.call:type_name -> kernel.v1.InvokeRequest
+	25, // 12: kernel.v1.InvokeStreamReply.reply:type_name -> kernel.v1.Reply
+	2,  // 13: kernel.v1.Kernel.Hello:input_type -> kernel.v1.HelloRequest
+	23, // 14: kernel.v1.Kernel.Call:input_type -> kernel.v1.CallRequest
+	6,  // 15: kernel.v1.Kernel.StoreGet:input_type -> kernel.v1.StoreKey
+	8,  // 16: kernel.v1.Kernel.StorePut:input_type -> kernel.v1.StorePutRequest
+	6,  // 17: kernel.v1.Kernel.StoreDelete:input_type -> kernel.v1.StoreKey
+	9,  // 18: kernel.v1.Kernel.StoreTx:input_type -> kernel.v1.TxRequest
+	17, // 19: kernel.v1.Kernel.CacheGet:input_type -> kernel.v1.CacheKey
+	19, // 20: kernel.v1.Kernel.CacheSet:input_type -> kernel.v1.CacheSetRequest
+	17, // 21: kernel.v1.Kernel.CacheDelete:input_type -> kernel.v1.CacheKey
+	20, // 22: kernel.v1.Kernel.Publish:input_type -> kernel.v1.PublishRequest
+	15, // 23: kernel.v1.Kernel.FeatureEnabled:input_type -> kernel.v1.FeatureRef
+	24, // 24: kernel.v1.Features.Invoke:input_type -> kernel.v1.InvokeRequest
+	26, // 25: kernel.v1.Features.InvokeStream:input_type -> kernel.v1.InvokeStreamRequest
+	21, // 26: kernel.v1.Features.Event:input_type -> kernel.v1.EventRequest
+	22, // 27: kernel.v1.Kernel.Hello:output_type -> kernel.v1.HelloReply
+	25, // 28: kernel.v1.Kernel.Call:output_type -> kernel.v1.Reply
+	7,  // 29: kernel.v1.Kernel.StoreGet:output_type -> kernel.v1.StoreValue
+	5,  // 30: kernel.v1.Kernel.StorePut:output_type -> kernel.v1.Empty
+	5,  // 31: kernel.v1.Kernel.StoreDelete:output_type -> kernel.v1.Empty
+	14, // 32: kernel.v1.Kernel.StoreTx:output_type -> kernel.v1.TxReply
+	18, // 33: kernel.v1.Kernel.CacheGet:output_type -> kernel.v1.CacheValue
+	5,  // 34: kernel.v1.Kernel.CacheSet:output_type -> kernel.v1.Empty
+	5,  // 35: kernel.v1.Kernel.CacheDelete:output_type -> kernel.v1.Empty
+	5,  // 36: kernel.v1.Kernel.Publish:output_type -> kernel.v1.Empty
+	16, // 37: kernel.v1.Kernel.FeatureEnabled:output_type -> kernel.v1.Enabled
+	25, // 38: kernel.v1.Features.Invoke:output_type -> kernel.v1.Reply
+	27, // 39: kernel.v1.Features.InvokeStream:output_type -> kernel.v1.InvokeStreamReply
+	5,  // 40: kernel.v1.Features.Event:output_type -> kernel.v1.Empty
+	27, // [27:41] is the sub-list for method output_type
+	13, // [13:27] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_kernel_proto_init() }
@@ -2210,7 +2377,7 @@ func file_kernel_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kernel_proto_rawDesc), len(file_kernel_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   27,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -51,7 +51,12 @@ func (st *Store) run(ctx context.Context, fn func(q querier) error) error {
 	}
 	defer tx.Rollback() // no effect after Commit
 	state := &txState{tx: tx}
-	if err := fn(st.scope(state)); err != nil {
+	q := st.scope(state)
+	defer q.sc.rollback() // no effect after commit
+	if err := fn(q); err != nil {
+		return err
+	}
+	if err := q.sc.commit(); err != nil { // the SQL of the feature user, when IsolateSQL is on
 		return err
 	}
 	return tx.Commit()
@@ -63,7 +68,9 @@ func (st *Store) runIn(ctx context.Context, outer *txState, fn func(q querier) e
 		return err
 	}
 	prev := outer.cur
-	err := fn(st.scope(outer))
+	q := st.scope(outer)
+	defer q.sc.rollback()
+	err := fn(q)
 	if prev != "" && outer.cur != prev { // back to the calling feature's database
 		if _, uerr := outer.tx.ExecContext(ctx, "USE "+prev); uerr != nil && err == nil {
 			err = uerr
@@ -74,14 +81,20 @@ func (st *Store) runIn(ctx context.Context, outer *txState, fn func(q querier) e
 		_, _ = outer.tx.ExecContext(context.Background(), "ROLLBACK TO SAVEPOINT "+sp)
 		return err
 	}
-	_, err = outer.tx.ExecContext(ctx, "RELEASE SAVEPOINT "+sp)
-	return err
+	if _, err = outer.tx.ExecContext(ctx, "RELEASE SAVEPOINT "+sp); err != nil {
+		return err
+	}
+	return q.sc.commit()
 }
 
 // scope points the transaction's connection at this feature's database and
 // returns the querier for it.
 func (st *Store) scope(state *txState) querier {
-	return querier{state: state, db: dbOf(st.feature)}
+	q := querier{state: state, db: dbOf(st.feature)}
+	if st.s.iso != nil {
+		q.sc = &sqlScope{s: st.s, feature: st.feature}
+	}
+	return q
 }
 
 func (st *Store) InTx(ctx context.Context, fn func(sdk.Tx) error) error {
@@ -106,7 +119,27 @@ func (st *Store) Delete(ctx context.Context, key string) error {
 // the connection is pointed at the feature's database first.
 type querier struct {
 	state *txState
-	db    string // quoted database name
+	db    string    // quoted database name
+	sc    *sqlScope // the SQL of the feature user; nil unless IsolateSQL is on
+}
+
+// execer is what feature SQL runs on: a transaction of the feature user when
+// IsolateSQL is on, and the transaction of the request otherwise.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// sqlConn picks it.
+func (q querier) sqlConn(ctx context.Context) (execer, error) {
+	if q.sc != nil {
+		return q.sc.begin(ctx)
+	}
+	if err := q.use(ctx); err != nil {
+		return nil, err
+	}
+	return q.state.tx, nil
 }
 
 // use points the connection at this feature's database, once per switch.
@@ -148,10 +181,11 @@ func (q querier) Delete(ctx context.Context, key string) error {
 }
 
 func (q querier) Exec(ctx context.Context, query string, args ...any) (int64, error) {
-	if err := q.use(ctx); err != nil {
+	c, err := q.sqlConn(ctx)
+	if err != nil {
 		return 0, err
 	}
-	res, err := q.state.tx.ExecContext(ctx, query, args...)
+	res, err := c.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -159,10 +193,11 @@ func (q querier) Exec(ctx context.Context, query string, args ...any) (int64, er
 }
 
 func (q querier) Query(ctx context.Context, query string, args ...any) (sdk.Rows, error) {
-	if err := q.use(ctx); err != nil {
+	c, err := q.sqlConn(ctx)
+	if err != nil {
 		return nil, err
 	}
-	rows, err := q.state.tx.QueryContext(ctx, query, args...)
+	rows, err := c.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -175,10 +210,11 @@ type sqlRows struct{ *sql.Rows }
 func (r sqlRows) Close() { _ = r.Rows.Close() }
 
 func (q querier) QueryRow(ctx context.Context, query string, args ...any) sdk.Row {
-	if err := q.use(ctx); err != nil {
+	c, err := q.sqlConn(ctx)
+	if err != nil {
 		return errRow{err}
 	}
-	return sqlRow{q.state.tx.QueryRowContext(ctx, query, args...)}
+	return sqlRow{c.QueryRowContext(ctx, query, args...)}
 }
 
 type errRow struct{ err error }

@@ -20,9 +20,18 @@ import (
 // run by the same user as this one.
 func New() credentials.TransportCredentials { return creds{} }
 
-type creds struct{}
+// NewAllowing is like New, and also accepts processes of these user IDs.
+func NewAllowing(uids ...uint32) credentials.TransportCredentials {
+	allow := map[uint32]bool{}
+	for _, u := range uids {
+		allow[u] = true
+	}
+	return creds{allow: allow}
+}
 
-func (creds) ServerHandshake(conn net.Conn) (net.Conn, credentials.AuthInfo, error) {
+type creds struct{ allow map[uint32]bool }
+
+func (c creds) ServerHandshake(conn net.Conn) (net.Conn, credentials.AuthInfo, error) {
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
 		return nil, nil, errors.New("peercred: not a unix connection")
@@ -41,7 +50,7 @@ func (creds) ServerHandshake(conn net.Conn) (net.Conn, credentials.AuthInfo, err
 	if serr != nil {
 		return nil, nil, serr
 	}
-	if int(cred.Uid) != os.Getuid() {
+	if int(cred.Uid) != os.Getuid() && !c.allow[cred.Uid] {
 		return nil, nil, fmt.Errorf("peercred: peer user %d is not allowed", cred.Uid)
 	}
 	return conn, info{}, nil
@@ -55,8 +64,8 @@ func (creds) ClientHandshake(context.Context, string, net.Conn) (net.Conn, crede
 func (creds) Info() credentials.ProtocolInfo {
 	return credentials.ProtocolInfo{SecurityProtocol: "peercred"}
 }
-func (creds) Clone() credentials.TransportCredentials { return creds{} }
-func (creds) OverrideServerName(string) error         { return nil }
+func (c creds) Clone() credentials.TransportCredentials { return c }
+func (creds) OverrideServerName(string) error           { return nil }
 
 type info struct{}
 

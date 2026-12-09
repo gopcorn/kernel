@@ -10,7 +10,6 @@ import (
 	"io/fs" // NEW
 	"log/slog"
 	"net/http"
-	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -26,24 +25,27 @@ type entry struct {
 	spaces     map[string]sdk.KeySpace // NEW: the cache key spaces the feature declared
 	migrations fs.FS                   // the feature's SQL files; nil if it has none
 	version    string                  // from sdk.Versioned, or ""
+	generation int                     // 1 when loaded; Replace adds one each time
+	meta       map[string]string       // from the optional Meta method of the feature, for example "process"
 	guarded    map[string]guardedOp    // ops that read headers or have guards
 }
 
 // guardedOp is what the kernel prepared for an op's headers and guards.
 type guardedOp struct {
-	read    []string        // every header the op or its guards read, canonical
-	forward []string        // the headers a features process may receive
-	guards  []sdk.GuardFunc // ready to run: secrets already read
-	sees    [][]string      // for each guard, the headers it may see
+	read    []string     // every header the op or its guards read, canonical
+	forward []string     // the headers a features process may receive
+	guards  []*liveGuard // ready to run: secrets already read; ReloadSecrets can replace each one
+	sees    [][]string   // for each guard, the headers it may see
 }
 
 // Kernel holds the loaded features and the limits Dispatch applies.
 type Kernel struct {
-	features map[string]*entry
-	timeout  time.Duration
-	maxBody  int
-	enabled  func(feature string) bool // New points this at the flag store; tests may replace it
-	log      *slog.Logger
+	features  map[string]*entry
+	featMu    sync.RWMutex // features changes only in load and Replace; every read takes the read lock
+	timeoutNs atomic.Int64 // the handler timeout; the admin API can change it (see limits.go)
+	maxBody   int
+	enabled   func(feature string) bool // New points this at the flag store; tests may replace it
+	log       *slog.Logger
 
 	flags       FlagStore       // where flags are saved
 	flagMu      sync.RWMutex    // guards flagState
@@ -52,19 +54,36 @@ type Kernel struct {
 	adminTokens []AdminToken    // scoped admin credentials (see WithAdminTokens)
 	auditSink   AuditSink       // nil means "write to the log"
 	authn       Authenticate    // NEW: decides who is calling; the default says "anonymous"
-	mux         *http.ServeMux
+	mux         *http.ServeMux  // everything: Handler
+	publicMux   *http.ServeMux  // operations, /healthz, /readyz: PublicHandler
+	adminMux    *http.ServeMux  // /admin/*, the dashboard, /metrics, /healthz: AdminHandler
 
 	// Until phases 8 and 9, every feature shares these in-memory adapters.
 	storage Storage   // NEW (was: store *memory.Store)
 	cache   sdk.Cache // NEW (was: cache *memory.Cache)
 	bus     sdk.Bus   // NEW (was: bus *memory.Bus)
 
+	subMu sync.Mutex
+	subs  map[string]*subscription // feature and topic -> its current handlers
+
+	replaceMu sync.Mutex // Replace runs one at a time
+
+	recent      auditRing            // the last audit events, for the admin page
+	adminUse    adminUse             // last use and revocation of admin tokens, failed sign-ins
+	rateBackend RateBackend          // shared counters for the rate limits; nil means local counters
+	lock        adminLock            // blocks an address after repeated failed admin sign-ins
+	events      EventSource          // set by WithEventSource
+	storInfo    StorageInfoFunc      // set by WithStorageInfo
+	keys        KeySource            // set by WithKeySource
+	secFacts    func() SecurityFacts // set by WithSecurityFacts
+
 	providers map[reflect.Type]provider  // NEW: typed services, by interface type
 	edges     map[string]map[string]bool // NEW: consumer feature -> features it requires
 
 	metrics       *metrics        // NEW: call counts, see metrics.go
 	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
-	inFlight      chan struct{}   // NEW: nil means no limit; see WithMaxInFlight
+	inFlight      atomic.Int64    // requests running now
+	maxInFlight   atomic.Int64    // 0 means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
 
@@ -77,7 +96,7 @@ type Kernel struct {
 	policy     atomic.Pointer[policyState] // nil until a policy is loaded
 	policyMu   sync.Mutex                  // one policy reload at a time
 	protected  map[string]bool             // headers sign-in uses (WithProtectedHeaders)
-	limiter    *limiter                    // nil means no rate limiting
+	limiter    atomic.Pointer[limiter]     // nil means no rate limiting; the admin API can replace it
 	breakers   *breakerSet                 // nil means no circuit breakers
 	tracer     Tracer                      // never nil: a no-op unless WithTracer
 	checks     []namedCheck                // readiness checks
@@ -89,7 +108,7 @@ type Kernel struct {
 type Option func(*Kernel)
 
 // WithTimeout sets how long one handler may run.
-func WithTimeout(d time.Duration) Option { return func(k *Kernel) { k.timeout = d } }
+func WithTimeout(d time.Duration) Option { return func(k *Kernel) { k.timeoutNs.Store(int64(d)) } }
 
 // WithMaxBody sets the largest request body, in bytes.
 func WithMaxBody(n int) Option { return func(k *Kernel) { k.maxBody = n } }
@@ -120,17 +139,17 @@ func WithMetrics(sources ...MetricsSource) Option {
 // WithMaxInFlight limits how many HTTP requests run at once. Beyond that the
 // kernel answers 503 straight away instead of queueing without end.
 func WithMaxInFlight(n int) Option {
-	return func(k *Kernel) { k.inFlight = make(chan struct{}, n) }
+	return func(k *Kernel) { k.maxInFlight.Store(int64(n)) }
 }
 
 // New builds a Kernel. Defaults: 10 second timeout, 1 MiB body, every feature on.
 func New(opts ...Option) *Kernel {
 	k := &Kernel{
 		features:  map[string]*entry{},
+		subs:      map[string]*subscription{},
 		metrics:   newMetrics(),                 // NEW
 		providers: map[reflect.Type]provider{},  // NEW
 		edges:     map[string]map[string]bool{}, // NEW
-		timeout:   10 * time.Second,
 		maxBody:   1 << 20,
 		log:       slog.Default(),
 		storage:   &memoryStorage{},
@@ -138,7 +157,7 @@ func New(opts ...Option) *Kernel {
 		bus:       memory.NewBus(),
 
 		now:         time.Now,
-		getenv:      os.LookupEnv,
+		getenv:      LookupSecret,
 		protected:   map[string]bool{"Authorization": true, "Cookie": true, "Proxy-Authorization": true},
 		tracer:      noopTracer{},
 		tenantFlags: map[string]map[string]bool{},
@@ -147,7 +166,10 @@ func New(opts ...Option) *Kernel {
 		flagState:   map[string]bool{},
 		authn:       func(*http.Request) sdk.Caller { return sdk.Caller{} }, // NEW
 		mux:         http.NewServeMux(),
+		publicMux:   http.NewServeMux(),
+		adminMux:    http.NewServeMux(),
 	}
+	k.timeoutNs.Store(int64(10 * time.Second))
 	k.enabled = k.flagEnabled
 	for _, opt := range opts {
 		opt(k)
@@ -160,23 +182,58 @@ func New(opts ...Option) *Kernel {
 // Handler is the kernel's HTTP surface. Phase 5 puts the admin API on it.
 func (k *Kernel) Handler() http.Handler { return k.mux }
 
+// PublicHandler serves the operations (/v1/...), /healthz and /readyz, and
+// nothing else. Use it with AdminHandler on another listener, so that the admin
+// API, the dashboard and /metrics are not on the public port.
+func (k *Kernel) PublicHandler() http.Handler { return k.publicMux }
+
+// AdminHandler serves the admin API (/admin/...), the dashboard, /metrics and
+// /healthz, and nothing else.
+func (k *Kernel) AdminHandler() http.Handler { return k.adminMux }
+
+// route registers a URL on the combined handler and on one of the two
+// split handlers.
+func (k *Kernel) route(split *http.ServeMux, pattern string, h http.HandlerFunc) {
+	k.mux.HandleFunc(pattern, h)
+	split.HandleFunc(pattern, h)
+}
+
 // routes registers every URL the kernel answers.
 func (k *Kernel) routes() {
-	k.mux.HandleFunc("GET /admin/features", k.adminOnly("read", k.listFeatures))
-	k.mux.HandleFunc("PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
-	k.mux.HandleFunc("PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
-	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly("read", k.catalog))
-	k.mux.HandleFunc("GET /admin/policy", k.adminOnly("read", k.showPolicy))
-	k.mux.HandleFunc("GET /admin/whoami", k.whoami)
-	k.mux.HandleFunc("POST /admin/policy/reload", k.adminOnly("policy:write", k.reloadPolicy))
-	k.mux.HandleFunc("GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
-	k.mux.HandleFunc("GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
-	k.mux.HandleFunc("GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
+	adm, pub := k.adminMux, k.publicMux
+	k.route(adm, "GET /admin/features", k.adminOnly("read", k.listFeatures))
+	k.route(adm, "PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
+	k.route(adm, "PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
+	k.route(adm, "GET /admin/catalog", k.adminOnly("read", k.catalog))
+	k.route(adm, "GET /admin/policy", k.adminOnly("read", k.showPolicy))
+	k.route(adm, "GET /admin/whoami", k.whoami)
+	k.route(adm, "POST /admin/policy/reload", k.adminOnly("policy:write", k.reloadPolicy))
+	k.route(adm, "GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
+	k.route(adm, "GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
+	k.route(adm, "GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
+	k.route(adm, "GET /metrics", k.adminOnly("metrics", k.prometheus))
+	k.route(adm, "GET /admin/processes", k.adminOnly("read", k.listProcesses))
+	k.route(adm, "GET /admin/audit", k.adminOnly("read", k.showAudit))
+	k.route(adm, "GET /admin/events", k.adminOnly("read", k.showEvents))
+	k.route(adm, "POST /admin/events/replay", k.adminOnly("events:write", k.replayEvents))
+	k.route(adm, "GET /admin/storage", k.adminOnly("read", k.showStorage))
+	k.route(adm, "GET /admin/security", k.adminOnly("read", k.showSecurity))
+	k.route(adm, "GET /admin/tokens", k.adminOnly("tokens:read", k.listTokens))
+	k.route(adm, "POST /admin/tokens/{name}/revoke", k.adminOnly("tokens:write", k.revokeToken))
+	k.route(adm, "GET /admin/keys", k.adminOnly("keys:read", k.listKeys))
+	k.route(adm, "POST /admin/keys/{name}/revoke", k.adminOnly("keys:write", k.revokeKey))
+	k.route(adm, "GET /admin/limits", k.adminOnly("read", k.showLimits))
+	k.route(adm, "PUT /admin/limits", k.adminOnly("limits:write", k.setLimits))
+	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
+	k.route(pub, "POST /v1/{feature}/{op}", k.serveOp)
+	// Health checks are on both: a load balancer uses the public port, and an
+	// operator who reaches only the admin port still sees them.
 	k.mux.HandleFunc("GET /healthz", k.healthz)
 	k.mux.HandleFunc("GET /readyz", k.readyz)
-	k.mux.HandleFunc("GET /metrics", k.adminOnly("metrics", k.prometheus))
-	k.mux.HandleFunc("POST /v1/{feature}/{op}", k.serveOp)                        // NEW
-	k.mux.HandleFunc("GET /admin/metrics", k.adminOnly("metrics", k.showMetrics)) // NEW
+	pub.HandleFunc("GET /healthz", k.healthz)
+	pub.HandleFunc("GET /readyz", k.readyz)
+	adm.HandleFunc("GET /healthz", k.healthz)
+	adm.HandleFunc("GET /readyz", k.readyz)
 }
 
 // Use loads one feature. Tests call it directly; Start loads every registered
@@ -225,14 +282,17 @@ func (k *Kernel) load(fs ...sdk.Feature) (err error) {
 
 	for _, f := range fs {
 		name := f.Name()
-		if _, dup := k.features[name]; dup {
+		if k.feature(name) != nil {
 			return fmt.Errorf("feature %s: loaded twice", name)
 		}
 		e := &entry{ops: map[string]sdk.Op{}, spaces: map[string]sdk.KeySpace{}, guarded: map[string]guardedOp{}}
 		if v, ok := f.(sdk.Versioned); ok {
 			e.version = v.Version()
 		}
+		e.generation, e.meta = 1, metaOf(f)
+		k.featMu.Lock()
 		k.features[name] = e
+		k.featMu.Unlock()
 		h := newScopedHost(k, name, e)
 		hosts = append(hosts, h)
 

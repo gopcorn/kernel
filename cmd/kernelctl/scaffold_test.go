@@ -185,3 +185,20 @@ func TestDevEnvReadsTheFileAndKeepsTheEnvironment(t *testing.T) {
 		t.Error("a line without = must be refused")
 	}
 }
+
+func TestAdminHTTPClientReadsTLSSettings(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if hc, err := adminHTTPClient(env(nil)); err != nil || hc.Transport != nil {
+		t.Fatalf("no settings: plain client expected, got %v %v", hc.Transport, err)
+	}
+	for name, m := range map[string]map[string]string{
+		"missing CA file":  {"KERNEL_CACERT": "/nope.pem"},
+		"cert without key": {"KERNEL_CLIENT_CERT": "a"},
+		"key without cert": {"KERNEL_CLIENT_KEY": "a"},
+		"CA with no certs": {"KERNEL_CACERT": os.DevNull},
+	} {
+		if _, err := adminHTTPClient(env(m)); err == nil {
+			t.Errorf("%s must be refused", name)
+		}
+	}
+}

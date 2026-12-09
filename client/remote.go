@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -23,6 +24,9 @@ func fromStatus(err error) error {
 	if status.Code(err) == codes.NotFound {
 		return sdk.ErrNotFound
 	}
+	if status.Code(err) == codes.Unavailable {
+		return sdk.Err(503, "kernel_unavailable", "the kernel is not reachable; this process joins it again when it is back")
+	}
 	if s, ok := status.FromError(err); ok && s.Code() == codes.Unknown {
 		return errors.New(s.Message())
 	}
@@ -34,6 +38,7 @@ func fromStatus(err error) error {
 type remoteStore struct {
 	feature string
 	kernel  kernelv1.KernelClient
+	pipe    *atomic.Bool // true when the kernel poisons a transaction after a failed write, so writes can go without waiting
 }
 
 func (s remoteStore) Get(ctx context.Context, key string) ([]byte, error) {
@@ -66,7 +71,7 @@ func (s remoteStore) InTx(ctx context.Context, fn func(sdk.Tx) error) (err error
 	if err := stream.Send(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Begin{Begin: s.feature}}); err != nil {
 		return fromStatus(err)
 	}
-	tx := &remoteTx{stream: stream}
+	tx := &remoteTx{stream: stream, pipe: s.pipe != nil && s.pipe.Load()}
 	committed := false
 	defer func() {
 		if p := recover(); p != nil {
@@ -80,15 +85,23 @@ func (s remoteStore) InTx(ctx context.Context, fn func(sdk.Tx) error) (err error
 	if err := fn(tx); err != nil {
 		return err
 	}
+	if tx.failed != nil {
+		return tx.failed
+	}
+	// The commit goes out at once, behind any writes that have not been answered.
 	if err := stream.Send(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Commit{Commit: true}}); err != nil {
 		return fromStatus(err)
 	}
+	writeErr := tx.drainWrites() // the answers of those writes come first
 	final, err := stream.Recv()
 	if err != nil {
 		return fromStatus(err)
 	}
 	if !final.GetDone() {
 		return fmt.Errorf("unexpected reply while committing")
+	}
+	if writeErr != nil {
+		return writeErr
 	}
 	if final.GetDoneError() != "" {
 		return errors.New(final.GetDoneError())
@@ -99,10 +112,66 @@ func (s remoteStore) InTx(ctx context.Context, fn func(sdk.Tx) error) (err error
 }
 
 type remoteTx struct {
-	stream kernelv1.Kernel_StoreTxClient
+	stream  kernelv1.Kernel_StoreTxClient
+	pipe    bool  // writes go without waiting for their answer
+	pending int   // writes sent whose answers have not been read
+	failed  error // the first write that failed: the transaction cannot commit
+}
+
+// drainWrites reads the answers of the writes that went without waiting. It
+// reads all of them, so the next answer on the stream is the one that the next
+// step expects. It returns the first error.
+func (t *remoteTx) drainWrites() error {
+	var first error
+	for t.pending > 0 {
+		t.pending--
+		r, err := t.stream.Recv()
+		if err != nil {
+			return fromStatus(err)
+		}
+		switch {
+		case r.GetDone():
+			if first == nil {
+				first = errors.New(r.GetDoneError())
+			}
+			t.pending = 0
+		case r.GetError() != "" && first == nil:
+			first = errors.New(r.GetError())
+		}
+	}
+	if first != nil && t.failed == nil {
+		t.failed = first
+	}
+	return first
+}
+
+// write sends a step that has no result besides an error. With a kernel that
+// supports it, it does not wait: the error comes with the next step that waits,
+// or with the commit, and the transaction cannot commit after it.
+func (t *remoteTx) write(req *kernelv1.TxRequest) error {
+	if t.failed != nil {
+		return t.failed
+	}
+	if !t.pipe {
+		_, err := t.step(req)
+		return err
+	}
+	if err := t.stream.Send(req); err != nil {
+		if errors.Is(err, io.EOF) {
+			if final, rerr := t.stream.Recv(); rerr == nil && final.GetDoneError() != "" {
+				return errors.New(final.GetDoneError())
+			}
+		}
+		return fromStatus(err)
+	}
+	t.pending++
+	return nil
 }
 
 func (t *remoteTx) step(req *kernelv1.TxRequest) (*kernelv1.TxReply, error) {
+	if t.failed != nil {
+		return nil, t.failed
+	}
 	if err := t.stream.Send(req); err != nil {
 		if errors.Is(err, io.EOF) { // the kernel ended the transaction
 			if final, rerr := t.stream.Recv(); rerr == nil && final.GetDoneError() != "" {
@@ -110,6 +179,10 @@ func (t *remoteTx) step(req *kernelv1.TxRequest) (*kernelv1.TxReply, error) {
 			}
 		}
 		return nil, fromStatus(err)
+	}
+	if err := t.drainWrites(); err != nil { // the answers of earlier writes come first
+		_, _ = t.stream.Recv() // this step's own answer
+		return nil, err
 	}
 	r, err := t.stream.Recv()
 	if err != nil {
@@ -136,13 +209,11 @@ func (t *remoteTx) Get(_ context.Context, key string) ([]byte, error) {
 }
 
 func (t *remoteTx) Put(_ context.Context, key string, value []byte) error {
-	_, err := t.step(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Put{Put: &kernelv1.TxPut{Key: key, Value: value}}})
-	return err
+	return t.write(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Put{Put: &kernelv1.TxPut{Key: key, Value: value}}})
 }
 
 func (t *remoteTx) Delete(_ context.Context, key string) error {
-	_, err := t.step(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Delete{Delete: key}})
-	return err
+	return t.write(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Delete{Delete: key}})
 }
 
 // remoteKeys is the sdk.KeyHandle for one declared space.

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -36,6 +37,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("kernel", flag.ContinueOnError)
 	addr := fs.String("addr", envOr("KERNEL_ADDR", ":8080"), "address to listen on (default: $KERNEL_ADDR or :8080)")
 	showVersion := fs.Bool("version", false, "print the version and exit")
+	adminAddr := fs.String("admin-addr", os.Getenv("KERNEL_ADMIN_ADDR"), "address for the admin API, the dashboard and /metrics (default: $KERNEL_ADMIN_ADDR; empty = on the main address)")
 	socket := fs.String("socket", os.Getenv("KERNEL_SOCKET"), "Unix socket for a features process (default: $KERNEL_SOCKET; empty = no features process)")
 	expect := fs.Int("expect", 0, "how many features must say hello on the socket before the kernel starts (0 = all features of the first features process)")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for those features")
@@ -47,6 +49,13 @@ func run(args []string) error {
 		return nil
 	}
 
+	if err := applyFileSettings(); err != nil {
+		return err
+	}
+	cert, clientCA, err := tlsSettings(os.Getenv, *adminAddr) // before anything starts, so a mistake stops the kernel at once
+	if err != nil {
+		return err
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	adminToken := os.Getenv("KERNEL_ADMIN_TOKEN")
 	if adminToken == "" {
@@ -70,7 +79,7 @@ func run(args []string) error {
 		kernel.WithMetrics(chain),
 		kernel.WithProtectedHeaders(chain.CredentialHeaders()...), // no op may read an API key or gateway identity
 	}
-	// Operators can make operations stricter without a release; see Docs.md.
+	// Operators can make operations stricter without a release; see https://gopcorn.github.io/security/.
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
 		opts = append(opts, kernel.WithPolicyFile(path))
 	}
@@ -85,6 +94,15 @@ func run(args []string) error {
 		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
 	}
 	var outbox *postgres.Outbox // set when Postgres is the storage
+	var info storageInfo        // what the admin page shows about storage
+	var isolation string        // "role", "user" or "shared": how feature SQL is kept apart
+	var kref *kernel.Kernel     // set after kernel.New, for the admin hooks
+	info.features = func() []string {
+		if kref == nil {
+			return nil
+		}
+		return kref.FeatureNames()
+	}
 	chosen := 0
 	for _, name := range []string{"DATABASE_URL", "MARIADB_DSN", "SQLITE_DIR", "MONGODB_URI"} {
 		if os.Getenv(name) != "" {
@@ -104,6 +122,23 @@ func run(args []string) error {
 		}
 		defer db.Close()
 		store := mariadb.New(db)
+		info.maria, info.mariaPng, isolation = store, func(c context.Context) error { return db.PingContext(c) }, "shared"
+		// Each feature gets its own database user for its SQL, so one feature cannot
+		// read the tables of another. The account in MARIADB_DSN needs CREATE USER
+		// and GRANT OPTION. KERNEL_MARIADB_SQL=shared runs feature SQL with that
+		// account instead, as earlier versions did.
+		switch os.Getenv("KERNEL_MARIADB_SQL") {
+		case "", "isolated":
+			if err := store.IsolateSQL(dsn); err != nil {
+				return fmt.Errorf("mariadb: %w", err)
+			}
+			isolation = "user"
+			defer store.Close()
+		case "shared":
+			log.Warn("KERNEL_MARIADB_SQL=shared: the SQL of a feature runs with the kernel account, so features can read each other's tables")
+		default:
+			return errors.New("KERNEL_MARIADB_SQL must be isolated or shared")
+		}
 		opts = append(opts, kernel.WithStorage(store),
 			kernel.WithReadinessCheck("mariadb", func(ctx context.Context) error { return db.PingContext(ctx) }))
 		if flagsFile == "" {
@@ -122,6 +157,7 @@ func run(args []string) error {
 		}
 		defer pool.Close()
 		store := postgres.New(pool)
+		info.pg, info.pgPing, isolation = store, func(c context.Context) error { return pool.Ping(c) }, "role"
 		if err := store.SetupOutbox(ctx); err != nil {
 			return err
 		}
@@ -139,6 +175,9 @@ func run(args []string) error {
 	// Valkey speaks the Redis protocol, so one adapter serves both.
 	cacheURL := os.Getenv("REDIS_URL")
 	if v := os.Getenv("VALKEY_URL"); v != "" {
+		if os.Getenv("KERNEL_RATE_LIMIT_SCOPE") == "shared" && cacheURL == "" {
+			return errors.New("KERNEL_RATE_LIMIT_SCOPE=shared needs REDIS_URL or VALKEY_URL: the counters live there")
+		}
 		if cacheURL != "" {
 			return errors.New("set only one of REDIS_URL and VALKEY_URL")
 		}
@@ -152,17 +191,61 @@ func run(args []string) error {
 		defer rdb.Close()
 		opts = append(opts, kernel.WithReadinessCheck("cache", func(ctx context.Context) error { return rdb.Ping(ctx).Err() }))
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
+		info.cache, info.cacheKind = func(c context.Context) error { return rdb.Ping(c).Err() }, "redis"
+		switch scope := os.Getenv("KERNEL_RATE_LIMIT_SCOPE"); scope {
+		case "shared":
+			opts = append(opts, kernel.WithRateBackend(redis.NewRateLimiter(rdb)))
+		case "", "process":
+		default:
+			return errors.New("KERNEL_RATE_LIMIT_SCOPE must be process or shared")
+		}
 	}
-	if err := setupEvents(ctx, log, outbox, &opts); err != nil {
+	bus, err := setupEvents(ctx, log, outbox, &opts)
+	if err != nil {
 		return err
 	}
+	if bus != nil || outbox != nil {
+		opts = append(opts, kernel.WithEventSource(eventSource{outbox: outbox, bus: bus}))
+	}
+	if bus != nil {
+		info.broker = "broker"
+	}
+	opts = append(opts, kernel.WithStorageInfo(info.status), kernel.WithKeySource(keySource{chain}),
+		kernel.WithSecurityFacts(func() kernel.SecurityFacts {
+			return kernel.SecurityFacts{TLS: cert != nil, AdminSeparate: *adminAddr != "", ClientCert: clientCA != "",
+				SocketPrivate: *socket != "" && runtime.GOOS == "linux", SignIn: os.Getenv("KERNEL_AUTH_CONFIG") != "",
+				StorageIsolation: isolation}
+		}))
 	k := kernel.New(opts...)
+	kref = k
+	// SIGHUP reads the secrets of the guards again (NAME_FILE variables), so that a
+	// secret can change without a restart. Sign-in keys and certificates have their own reload on SIGHUP.
+	hupSecrets := make(chan os.Signal, 1)
+	signal.Notify(hupSecrets, syscall.SIGHUP)
+	go func() {
+		for range hupSecrets {
+			if err := k.ReloadSecrets(); err != nil {
+				log.Error("secrets were not reloaded; the old ones stay in use", "err", err)
+			} else {
+				log.Info("guard secrets reloaded")
+			}
+		}
+	}()
 	// Features are added here, with k.Use(...), or arrive over the socket.
 	if *socket != "" {
 		stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 		s := &socketServer{k: k, hellos: make(chan remoteFeature, max(*expect, 64))}
-		gs, err := listenSocket(*socket, s, log)
+		if path := os.Getenv("KERNEL_SOCKET_TOKEN_FILE"); path != "" {
+			if s.secret, err = loadSocketSecret(path); err != nil {
+				return err
+			}
+		}
+		uids, err := parseUIDs(os.Getenv("KERNEL_SOCKET_UIDS"))
+		if err != nil {
+			return err
+		}
+		gs, err := listenSocket(*socket, s, log, uids...)
 		if err != nil {
 			return fmt.Errorf("socket: %w", err)
 		}
@@ -176,10 +259,40 @@ func run(args []string) error {
 		return fmt.Errorf("start: %w", err)
 	}
 
-	srv := k.Server(*addr)
-	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	log.Info("listening", "addr", *addr, "version", version)
+	var servers []*http.Server
+	if *adminAddr != "" {
+		servers = append(servers, k.PublicServer(*addr), k.AdminServer(*adminAddr))
+	} else {
+		servers = append(servers, k.Server(*addr))
+	}
+	if cert != nil {
+		for n, srv := range servers {
+			ca := ""
+			if *adminAddr != "" && n == 1 { // only the admin listener asks for a client certificate
+				ca = clientCA
+			}
+			if srv.TLSConfig, err = serverTLS(cert, ca); err != nil {
+				return err
+			}
+		}
+		hup := make(chan os.Signal, 1)
+		signal.Notify(hup, syscall.SIGHUP)
+		go reloadOnHUP(cert, hup, log)
+	}
+	errc := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func(srv *http.Server) {
+			if cert != nil {
+				errc <- srv.ListenAndServeTLS("", "")
+			} else {
+				errc <- srv.ListenAndServe()
+			}
+		}(srv)
+	}
+	log.Info("listening", "addr", *addr, "admin_addr", *adminAddr, "tls", cert != nil, "version", version)
+	if cert == nil {
+		log.Warn("the kernel serves plain HTTP: put TLS in front of it, or set KERNEL_TLS_CERT and KERNEL_TLS_KEY")
+	}
 
 	// Wait for Ctrl-C or SIGTERM, then stop accepting and let requests finish.
 	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -205,8 +318,10 @@ func run(args []string) error {
 	time.Sleep(delay)
 	ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
 	defer done()
-	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("shutdown: %w", err)
+	for _, srv := range servers {
+		if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("shutdown: %w", err)
+		}
 	}
 	log.Info("stopped")
 	return nil

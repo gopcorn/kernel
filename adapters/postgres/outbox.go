@@ -21,6 +21,7 @@ func (s *Storage) SetupOutbox(ctx context.Context) error {
 			topic   text  NOT NULL,
 			payload bytea NOT NULL,
 			sent_at timestamptz)`,
+		`ALTER TABLE kernel.outbox ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()`,
 		`CREATE INDEX IF NOT EXISTS outbox_unsent ON kernel.outbox (id) WHERE sent_at IS NULL`,
 	} {
 		if _, err := s.pool.Exec(ctx, q); err != nil {
@@ -156,4 +157,33 @@ func (o *Outbox) deliver(ctx context.Context, r row) error {
 		}
 	}
 	return nil
+}
+
+// TopicWaiting is the number of events of one topic that the broker has not
+// confirmed yet.
+type TopicWaiting struct {
+	Topic   string
+	Waiting int
+	Oldest  time.Duration // the age of the oldest of them
+}
+
+// Waiting reads the events that wait in the outbox, for each topic.
+func (o *Outbox) Waiting(ctx context.Context) ([]TopicWaiting, error) {
+	rows, err := o.s.pool.Query(ctx, `SELECT topic, count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0)
+		FROM kernel.outbox WHERE sent_at IS NULL GROUP BY topic ORDER BY topic`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TopicWaiting
+	for rows.Next() {
+		var t TopicWaiting
+		var secs float64
+		if err := rows.Scan(&t.Topic, &t.Waiting, &secs); err != nil {
+			return nil, err
+		}
+		t.Oldest = time.Duration(secs * float64(time.Second))
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }

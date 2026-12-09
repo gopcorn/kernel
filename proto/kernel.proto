@@ -31,6 +31,11 @@ service Kernel {
 // Features is served by a features process. The kernel calls it.
 service Features {
   rpc Invoke(InvokeRequest) returns (Reply);
+  // InvokeStream carries many Invoke calls on one long-lived stream, so a call
+  // does not pay for a new stream. Every request has an id, and its reply has
+  // the same id. Replies can come in any order. A features process that does
+  // not have this method answers Unimplemented, and the kernel uses Invoke.
+  rpc InvokeStream(stream InvokeStreamRequest) returns (stream InvokeStreamReply);
   // Event delivers one event to a topic the feature subscribed to. An error
   // asks the kernel's bus to retry.
   rpc Event(EventRequest) returns (Empty);
@@ -67,6 +72,7 @@ message HelloRequest {
   repeated string subscriptions = 6; // topics the feature listens to
   string version = 7; // from sdk.Versioned, or "" when the feature has no version
   int32 process_features = 8; // how many features this process says hello for, so the kernel knows when all have joined
+  string process = 9; // a name for the features process, for example "host:1234", shown by the admin API
 }
 
 message KeySpaceInfo {
@@ -184,6 +190,11 @@ message EventRequest {
 // An older kernel sends an empty reply: no capabilities.
 message HelloReply {
   repeated string enforces = 1; // "requires", "headers", "guards"; also "sql" and "enabled" for what the socket offers
+  // session names this connection. The features process sends it in the
+  // metadata key "x-kernel-session" on every later call, and in a hello for
+  // another feature. The kernel lets a session use only the features that it
+  // said hello for. An older kernel sends no session.
+  string session = 2;
 }
 
 message CallRequest {
@@ -215,4 +226,17 @@ message InvokeRequest {
 message Reply {
   int32 status = 1;
   bytes body = 2;
+}
+
+message InvokeStreamRequest {
+  uint64 id = 1;
+  InvokeRequest call = 2; // the call; empty when cancel is set
+  bool cancel = 3;        // the kernel no longer waits for call id: stop it
+}
+
+message InvokeStreamReply {
+  uint64 id = 1;
+  Reply reply = 2;
+  int32 error_code = 3; // a gRPC code, when the call failed before the handler ran (for example NOT_FOUND)
+  string error = 4;
 }

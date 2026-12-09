@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,7 +34,47 @@ func newAdminClient() (*adminClient, error) {
 	if base == "" {
 		base = "http://127.0.0.1:8080"
 	}
-	return &adminClient{base: base, token: token, http: &http.Client{Timeout: 10 * time.Second}}, nil
+	hc, err := adminHTTPClient(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	return &adminClient{base: base, token: token, http: hc}, nil
+}
+
+// adminHTTPClient builds the HTTP client. KERNEL_CACERT is a PEM file for a
+// private CA that signed the kernel's certificate. KERNEL_CLIENT_CERT and
+// KERNEL_CLIENT_KEY are the client certificate that the admin listener asks
+// for when the kernel has KERNEL_TLS_CLIENT_CA.
+func adminHTTPClient(getenv func(string) string) (*http.Client, error) {
+	hc := &http.Client{Timeout: 10 * time.Second}
+	ca, cert, key := getenv("KERNEL_CACERT"), getenv("KERNEL_CLIENT_CERT"), getenv("KERNEL_CLIENT_KEY")
+	if ca == "" && cert == "" && key == "" {
+		return hc, nil
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if ca != "" {
+		pem, err := os.ReadFile(ca)
+		if err != nil {
+			return nil, fmt.Errorf("KERNEL_CACERT: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("KERNEL_CACERT %s has no certificate", ca)
+		}
+		cfg.RootCAs = pool
+	}
+	if (cert == "") != (key == "") {
+		return nil, errors.New("set both KERNEL_CLIENT_CERT and KERNEL_CLIENT_KEY, or neither")
+	}
+	if cert != "" {
+		pair, err := tls.LoadX509KeyPair(cert, key)
+		if err != nil {
+			return nil, fmt.Errorf("client certificate: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{pair}
+	}
+	hc.Transport = &http.Transport{TLSClientConfig: cfg}
+	return hc, nil
 }
 
 type feature struct {
@@ -43,6 +85,9 @@ type feature struct {
 	Percent *int            `json:"percent"`
 	Tenants map[string]bool `json:"tenants"`
 	Circuit string          `json:"circuit"`
+
+	Process    string `json:"process"`
+	Generation int    `json:"generation"`
 }
 
 // do sends a request and decodes the answer. It turns the admin API's error
@@ -137,11 +182,28 @@ func (c *adminClient) list(out io.Writer) error {
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "FEATURE\tVERSION\tSTATE\tOPS\tTENANTS")
+	// The process and the generation show only when a features process runs a feature.
+	withProcess := false
+	for _, f := range fs {
+		withProcess = withProcess || f.Process != ""
+	}
+	if withProcess {
+		fmt.Fprintln(w, "FEATURE\tVERSION\tSTATE\tOPS\tTENANTS\tPROCESS\tGEN")
+	} else {
+		fmt.Fprintln(w, "FEATURE\tVERSION\tSTATE\tOPS\tTENANTS")
+	}
 	for _, f := range fs {
 		v := f.Version
 		if v == "" {
 			v = "-"
+		}
+		if withProcess {
+			p := f.Process
+			if p == "" {
+				p = "kernel"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%d\n", f.Name, v, state(f), f.Ops, tenantList(f.Tenants), p, f.Generation)
+			continue
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\n", f.Name, v, state(f), f.Ops, tenantList(f.Tenants))
 	}

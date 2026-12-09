@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync/atomic"
+	"time"
 	"unicode"
 
 	"go.yaml.in/yaml/v3"
@@ -51,7 +52,22 @@ type apiKeyProvider struct {
 	name   string
 	header string
 	path   string
-	keys   atomic.Pointer[map[[32]byte]sdk.Caller]
+	keys   atomic.Pointer[map[[32]byte]*keyRec]
+}
+
+// keyRec is one loaded key: who it is, and how it was used.
+type keyRec struct {
+	name   string
+	caller sdk.Caller
+	stat   *keyStat
+}
+
+// keyStat counts the use of a key. A reload keeps it, so the counts survive a
+// change of the keys file.
+type keyStat struct {
+	last    atomic.Int64 // Unix nanoseconds of the last use
+	count   atomic.Int64
+	revoked atomic.Bool // set by the admin API; cleared when the keys file is read again
 }
 
 func newAPIKey(name string, cfg APIKeyConfig) (*apiKeyProvider, error) {
@@ -69,11 +85,16 @@ func (p *apiKeyProvider) Claims(r *http.Request) bool { return r.Header.Get(p.he
 func (p *apiKeyProvider) Verify(r *http.Request) (sdk.Caller, error) {
 	// Looking up the key's hash leaks nothing useful through timing: an
 	// attacker would need a key whose hash shares a prefix with a real one.
-	c, ok := (*p.keys.Load())[sha256.Sum256([]byte(r.Header.Get(p.header)))]
+	rec, ok := (*p.keys.Load())[sha256.Sum256([]byte(r.Header.Get(p.header)))]
 	if !ok {
 		return sdk.Caller{}, errors.New("unknown API key")
 	}
-	return c, nil
+	if rec.stat.revoked.Load() {
+		return sdk.Caller{}, errors.New("API key revoked")
+	}
+	rec.stat.last.Store(time.Now().UnixNano())
+	rec.stat.count.Add(1)
+	return rec.caller, nil
 }
 
 // reload reads the keys file. On any error the old keys stay in use.
@@ -82,11 +103,19 @@ func (p *apiKeyProvider) reload() error {
 	if err != nil {
 		return err
 	}
+	if old := p.keys.Load(); old != nil { // keep the counts of a key that is still there
+		for h, rec := range keys {
+			if o, ok := (*old)[h]; ok {
+				rec.stat.last.Store(o.stat.last.Load())
+				rec.stat.count.Store(o.stat.count.Load())
+			}
+		}
+	}
 	p.keys.Store(&keys)
 	return nil
 }
 
-func readKeysFile(path string) (map[[32]byte]sdk.Caller, error) {
+func readKeysFile(path string) (map[[32]byte]*keyRec, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("api_key: %w", err)
@@ -97,7 +126,7 @@ func readKeysFile(path string) (map[[32]byte]sdk.Caller, error) {
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("api_key: keys file %s: %w", path, err)
 	}
-	out := map[[32]byte]sdk.Caller{}
+	out := map[[32]byte]*keyRec{}
 	names := map[string]bool{}
 	for i, k := range f.Keys {
 		where := fmt.Sprintf("api_key: keys file %s: key %d", path, i+1)
@@ -127,7 +156,7 @@ func readKeysFile(path string) (map[[32]byte]sdk.Caller, error) {
 		if k.Operator {
 			kind = sdk.Operator
 		}
-		out[h] = sdk.Caller{Kind: kind, Subject: k.Subject, Tenant: k.Tenant, Scopes: sdk.Scopes(k.Scopes...)}
+		out[h] = &keyRec{name: k.Name, caller: sdk.Caller{Kind: kind, Subject: k.Subject, Tenant: k.Tenant, Scopes: sdk.Scopes(k.Scopes...)}, stat: &keyStat{}}
 	}
 	return out, nil
 }

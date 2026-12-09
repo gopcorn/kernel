@@ -750,3 +750,43 @@ func TestHugeNumericDatesAreRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestKeysShowUseAndCanBeRevoked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.yaml")
+	writeKeys(t, path, "keys:\n- name: acme\n  sha256: "+hashHex("key-one")+"\n  subject: partner:acme\n  scopes: [catalog:read]\n- name: idle\n  sha256: "+hashHex("key-two")+"\n  subject: partner:idle\n")
+	c := mustChain(t, Config{Providers: []ProviderConfig{{Name: "partners", APIKey: &APIKeyConfig{KeysFile: path}}}})
+	use := func(k string) sdk.Caller { return c.Authenticate(req(map[string]string{"X-Api-Key": k})) }
+	use("key-one")
+	use("key-one")
+	byName := map[string]KeyStatus{}
+	for _, k := range c.Keys() {
+		byName[k.Name] = k
+	}
+	if byName["acme"].Requests != 2 || byName["acme"].LastUsed.IsZero() || byName["acme"].Subject != "partner:acme" {
+		t.Fatalf("use must be counted: %+v", byName["acme"])
+	}
+	if !byName["idle"].LastUsed.IsZero() || byName["idle"].Requests != 0 {
+		t.Fatalf("an unused key shows no use: %+v", byName["idle"])
+	}
+	// Revoke: the key stops, and a reload (the file is read again) brings it back, with its counts.
+	if !c.RevokeKey("acme") || c.RevokeKey("nobody") {
+		t.Fatal("revoke must find the key by name")
+	}
+	if use("key-one") != (sdk.Caller{}) {
+		t.Fatal("a revoked key must be refused")
+	}
+	if !c.Keys()[0].Revoked {
+		t.Fatal("the list must say that it is revoked")
+	}
+	if err := c.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if use("key-one").Subject != "partner:acme" {
+		t.Fatal("reading the keys file again ends a revoke")
+	}
+	for _, k := range c.Keys() {
+		if k.Name == "acme" && k.Requests < 3 {
+			t.Fatalf("the counts must survive a reload: %d", k.Requests)
+		}
+	}
+}
