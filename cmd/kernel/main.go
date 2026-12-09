@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -48,6 +49,10 @@ func run(args []string) error {
 		return nil
 	}
 
+	cert, clientCA, err := tlsSettings(os.Getenv, *adminAddr) // before anything starts, so a mistake stops the kernel at once
+	if err != nil {
+		return err
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	adminToken := os.Getenv("KERNEL_ADMIN_TOKEN")
 	if adminToken == "" {
@@ -86,6 +91,15 @@ func run(args []string) error {
 		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
 	}
 	var outbox *postgres.Outbox // set when Postgres is the storage
+	var info storageInfo        // what the admin page shows about storage
+	var isolation string        // "role", "user" or "shared": how feature SQL is kept apart
+	var kref *kernel.Kernel     // set after kernel.New, for the admin hooks
+	info.features = func() []string {
+		if kref == nil {
+			return nil
+		}
+		return kref.FeatureNames()
+	}
 	chosen := 0
 	for _, name := range []string{"DATABASE_URL", "MARIADB_DSN", "SQLITE_DIR", "MONGODB_URI"} {
 		if os.Getenv(name) != "" {
@@ -105,6 +119,7 @@ func run(args []string) error {
 		}
 		defer db.Close()
 		store := mariadb.New(db)
+		info.maria, info.mariaPng, isolation = store, func(c context.Context) error { return db.PingContext(c) }, "shared"
 		// Each feature gets its own database user for its SQL, so one feature cannot
 		// read the tables of another. The account in MARIADB_DSN needs CREATE USER
 		// and GRANT OPTION. KERNEL_MARIADB_SQL=shared runs feature SQL with that
@@ -114,6 +129,7 @@ func run(args []string) error {
 			if err := store.IsolateSQL(dsn); err != nil {
 				return fmt.Errorf("mariadb: %w", err)
 			}
+			isolation = "user"
 			defer store.Close()
 		case "shared":
 			log.Warn("KERNEL_MARIADB_SQL=shared: the SQL of a feature runs with the kernel account, so features can read each other's tables")
@@ -138,6 +154,7 @@ func run(args []string) error {
 		}
 		defer pool.Close()
 		store := postgres.New(pool)
+		info.pg, info.pgPing, isolation = store, func(c context.Context) error { return pool.Ping(c) }, "role"
 		if err := store.SetupOutbox(ctx); err != nil {
 			return err
 		}
@@ -168,11 +185,26 @@ func run(args []string) error {
 		defer rdb.Close()
 		opts = append(opts, kernel.WithReadinessCheck("cache", func(ctx context.Context) error { return rdb.Ping(ctx).Err() }))
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
+		info.cache, info.cacheKind = func(c context.Context) error { return rdb.Ping(c).Err() }, "redis"
 	}
-	if err := setupEvents(ctx, log, outbox, &opts); err != nil {
+	bus, err := setupEvents(ctx, log, outbox, &opts)
+	if err != nil {
 		return err
 	}
+	if bus != nil || outbox != nil {
+		opts = append(opts, kernel.WithEventSource(eventSource{outbox: outbox, bus: bus}))
+	}
+	if bus != nil {
+		info.broker = "broker"
+	}
+	opts = append(opts, kernel.WithStorageInfo(info.status), kernel.WithKeySource(keySource{chain}),
+		kernel.WithSecurityFacts(func() kernel.SecurityFacts {
+			return kernel.SecurityFacts{TLS: cert != nil, AdminSeparate: *adminAddr != "", ClientCert: clientCA != "",
+				SocketPrivate: *socket != "" && runtime.GOOS == "linux", SignIn: os.Getenv("KERNEL_AUTH_CONFIG") != "",
+				StorageIsolation: isolation}
+		}))
 	k := kernel.New(opts...)
+	kref = k
 	// Features are added here, with k.Use(...), or arrive over the socket.
 	if *socket != "" {
 		stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -192,10 +224,6 @@ func run(args []string) error {
 		return fmt.Errorf("start: %w", err)
 	}
 
-	cert, clientCA, err := tlsSettings(os.Getenv, *adminAddr)
-	if err != nil {
-		return err
-	}
 	var servers []*http.Server
 	if *adminAddr != "" {
 		servers = append(servers, k.PublicServer(*addr), k.AdminServer(*adminAddr))

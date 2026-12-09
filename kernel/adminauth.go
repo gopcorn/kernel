@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // AdminToken is one credential for the admin API. Give each person or tool its
@@ -25,6 +26,8 @@ type AdminToken struct {
 	Name   string // shown in the audit log; never the token itself
 	Token  string
 	Scopes []string
+	// Expires is the end of the token. The zero time means it does not end.
+	Expires time.Time
 }
 
 // holds reports whether the token has exactly this scope, or "*".
@@ -93,6 +96,12 @@ func (k *Kernel) identify(r *http.Request) (AdminToken, bool) {
 		if subtle.ConstantTimeCompare(hg[:], ht[:]) == 1 {
 			who, ok = t, true
 		}
+	}
+	if ok && (k.tokenRevoked(who.Name) || (!who.Expires.IsZero() && !k.now().Before(who.Expires))) {
+		return AdminToken{}, false // a token that was revoked or has ended is as good as unknown
+	}
+	if ok {
+		k.noteTokenUse(who.Name, remoteHost(r))
 	}
 	return who, ok
 }

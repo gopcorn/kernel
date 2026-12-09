@@ -59,6 +59,10 @@ func (k *Kernel) audit(ctx context.Context, r *http.Request, e AuditEvent) {
 			e.Actor = who.Name
 		}
 	}
+	k.recent.add(e)
+	if e.Action == "admin.denied" && e.Outcome == "unauthenticated" {
+		k.noteFailedAdmin(e.Time)
+	}
 	sink := k.auditSink
 	if sink == nil {
 		sink = logAudit{k.log}

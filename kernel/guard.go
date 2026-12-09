@@ -90,7 +90,7 @@ func (k *Kernel) runGuards(ctx context.Context, e *entry, op sdk.Op, r sdk.Reque
 		return sdk.Response{}, false
 	}
 	in, _ := ctx.Value(guardInputKey{}).(guardInput)
-	ctx, cancel := context.WithTimeout(ctx, k.timeout)
+	ctx, cancel := context.WithTimeout(ctx, k.timeoutDur())
 	defer cancel()
 	defer func() {
 		if p := recover(); p != nil {

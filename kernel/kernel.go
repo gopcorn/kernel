@@ -41,12 +41,12 @@ type guardedOp struct {
 
 // Kernel holds the loaded features and the limits Dispatch applies.
 type Kernel struct {
-	features map[string]*entry
-	featMu   sync.RWMutex // features changes only in load and Replace; every read takes the read lock
-	timeout  time.Duration
-	maxBody  int
-	enabled  func(feature string) bool // New points this at the flag store; tests may replace it
-	log      *slog.Logger
+	features  map[string]*entry
+	featMu    sync.RWMutex // features changes only in load and Replace; every read takes the read lock
+	timeoutNs atomic.Int64 // the handler timeout; the admin API can change it (see limits.go)
+	maxBody   int
+	enabled   func(feature string) bool // New points this at the flag store; tests may replace it
+	log       *slog.Logger
 
 	flags       FlagStore       // where flags are saved
 	flagMu      sync.RWMutex    // guards flagState
@@ -69,12 +69,20 @@ type Kernel struct {
 
 	replaceMu sync.Mutex // Replace runs one at a time
 
+	recent   auditRing            // the last audit events, for the admin page
+	adminUse adminUse             // last use and revocation of admin tokens, failed sign-ins
+	events   EventSource          // set by WithEventSource
+	storInfo StorageInfoFunc      // set by WithStorageInfo
+	keys     KeySource            // set by WithKeySource
+	secFacts func() SecurityFacts // set by WithSecurityFacts
+
 	providers map[reflect.Type]provider  // NEW: typed services, by interface type
 	edges     map[string]map[string]bool // NEW: consumer feature -> features it requires
 
 	metrics       *metrics        // NEW: call counts, see metrics.go
 	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
-	inFlight      chan struct{}   // NEW: nil means no limit; see WithMaxInFlight
+	inFlight      atomic.Int64    // requests running now
+	maxInFlight   atomic.Int64    // 0 means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
 
@@ -87,7 +95,7 @@ type Kernel struct {
 	policy     atomic.Pointer[policyState] // nil until a policy is loaded
 	policyMu   sync.Mutex                  // one policy reload at a time
 	protected  map[string]bool             // headers sign-in uses (WithProtectedHeaders)
-	limiter    *limiter                    // nil means no rate limiting
+	limiter    atomic.Pointer[limiter]     // nil means no rate limiting; the admin API can replace it
 	breakers   *breakerSet                 // nil means no circuit breakers
 	tracer     Tracer                      // never nil: a no-op unless WithTracer
 	checks     []namedCheck                // readiness checks
@@ -99,7 +107,7 @@ type Kernel struct {
 type Option func(*Kernel)
 
 // WithTimeout sets how long one handler may run.
-func WithTimeout(d time.Duration) Option { return func(k *Kernel) { k.timeout = d } }
+func WithTimeout(d time.Duration) Option { return func(k *Kernel) { k.timeoutNs.Store(int64(d)) } }
 
 // WithMaxBody sets the largest request body, in bytes.
 func WithMaxBody(n int) Option { return func(k *Kernel) { k.maxBody = n } }
@@ -130,7 +138,7 @@ func WithMetrics(sources ...MetricsSource) Option {
 // WithMaxInFlight limits how many HTTP requests run at once. Beyond that the
 // kernel answers 503 straight away instead of queueing without end.
 func WithMaxInFlight(n int) Option {
-	return func(k *Kernel) { k.inFlight = make(chan struct{}, n) }
+	return func(k *Kernel) { k.maxInFlight.Store(int64(n)) }
 }
 
 // New builds a Kernel. Defaults: 10 second timeout, 1 MiB body, every feature on.
@@ -141,7 +149,6 @@ func New(opts ...Option) *Kernel {
 		metrics:   newMetrics(),                 // NEW
 		providers: map[reflect.Type]provider{},  // NEW
 		edges:     map[string]map[string]bool{}, // NEW
-		timeout:   10 * time.Second,
 		maxBody:   1 << 20,
 		log:       slog.Default(),
 		storage:   &memoryStorage{},
@@ -161,6 +168,7 @@ func New(opts ...Option) *Kernel {
 		publicMux:   http.NewServeMux(),
 		adminMux:    http.NewServeMux(),
 	}
+	k.timeoutNs.Store(int64(10 * time.Second))
 	k.enabled = k.flagEnabled
 	for _, opt := range opts {
 		opt(k)
@@ -203,6 +211,18 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
 	k.route(adm, "GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
 	k.route(adm, "GET /metrics", k.adminOnly("metrics", k.prometheus))
+	k.route(adm, "GET /admin/processes", k.adminOnly("read", k.listProcesses))
+	k.route(adm, "GET /admin/audit", k.adminOnly("read", k.showAudit))
+	k.route(adm, "GET /admin/events", k.adminOnly("read", k.showEvents))
+	k.route(adm, "POST /admin/events/replay", k.adminOnly("events:write", k.replayEvents))
+	k.route(adm, "GET /admin/storage", k.adminOnly("read", k.showStorage))
+	k.route(adm, "GET /admin/security", k.adminOnly("read", k.showSecurity))
+	k.route(adm, "GET /admin/tokens", k.adminOnly("tokens:read", k.listTokens))
+	k.route(adm, "POST /admin/tokens/{name}/revoke", k.adminOnly("tokens:write", k.revokeToken))
+	k.route(adm, "GET /admin/keys", k.adminOnly("keys:read", k.listKeys))
+	k.route(adm, "POST /admin/keys/{name}/revoke", k.adminOnly("keys:write", k.revokeKey))
+	k.route(adm, "GET /admin/limits", k.adminOnly("read", k.showLimits))
+	k.route(adm, "PUT /admin/limits", k.adminOnly("limits:write", k.setLimits))
 	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
 	k.route(pub, "POST /v1/{feature}/{op}", k.serveOp)
 	// Health checks are on both: a load balancer uses the public port, and an

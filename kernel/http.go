@@ -24,27 +24,28 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 	// NEW from here
 	// Take a slot, or refuse at once. A kernel that queues without end
 	// answers everyone slowly instead of some people quickly.
-	if k.inFlight != nil {
-		select {
-		case k.inFlight <- struct{}{}:
-			defer func() { <-k.inFlight }()
-		default:
+	if max := k.maxInFlight.Load(); max > 0 {
+		if k.inFlight.Add(1) > max {
+			k.inFlight.Add(-1)
 			w.Header().Set("Retry-After", "1")
 			writeResponse(w, sdk.Fail(503, "overloaded", "too many requests in progress"))
 			return
 		}
+		defer k.inFlight.Add(-1)
 	}
+	// The write deadline follows the timeout, which can change while the kernel runs.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(k.timeoutDur() + 10*time.Second))
 
 	id := requestIDFor(r)
 	w.Header().Set("X-Request-ID", id)
 	ctx := withRequestID(k.tracer.Extract(r.Context(), r.Header), id)
 
 	caller := k.authn(r)
-	if k.limiter != nil {
+	if lim := k.limiter.Load(); lim != nil {
 		feature, op := r.PathValue("feature"), r.PathValue("op")
-		ok, wait := k.limiter.allow(feature+"."+op, callerKey(caller, remoteHost(r)))
+		ok, wait := lim.allow(feature+"."+op, callerKey(caller, remoteHost(r)))
 		if ok && caller.Tenant != "" {
-			ok, wait = k.limiter.allowTenant(caller.Tenant)
+			ok, wait = lim.allowTenant(caller.Tenant)
 		}
 		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
@@ -113,7 +114,7 @@ func (k *Kernel) serverFor(addr string, h http.Handler) *http.Server {
 		ReadTimeout:       15 * time.Second,
 		// WriteTimeout must be longer than the handler timeout (default 10s),
 		// or the connection closes before a 504 can be written.
-		WriteTimeout: k.timeout + 10*time.Second,
+		WriteTimeout: k.timeoutDur() + 10*time.Second,
 		IdleTimeout:  60 * time.Second,
 	}
 }

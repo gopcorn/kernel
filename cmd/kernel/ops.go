@@ -83,6 +83,8 @@ func loadAdminTokens(path string) ([]kernel.AdminToken, error) {
 		Name   string   `json:"name"`
 		Token  string   `json:"token"`
 		Scopes []string `json:"scopes"`
+		// Expires is a date ("2027-03-01", the end of that day, UTC) or a time (RFC 3339). Empty means never.
+		Expires string `json:"expires"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -101,7 +103,14 @@ func loadAdminTokens(path string) ([]kernel.AdminToken, error) {
 			return nil, fmt.Errorf("%s: two tokens are named %q", path, t.Name)
 		}
 		seen[t.Name] = true
-		out = append(out, kernel.AdminToken{Name: t.Name, Token: t.Token, Scopes: t.Scopes})
+		var exp time.Time
+		if t.Expires != "" {
+			var err error
+			if exp, err = parseExpiry(t.Expires); err != nil {
+				return nil, fmt.Errorf("%s: token %q: expires: %w", path, t.Name, err)
+			}
+		}
+		out = append(out, kernel.AdminToken{Name: t.Name, Token: t.Token, Scopes: t.Scopes, Expires: exp})
 	}
 	return out, nil
 }
@@ -223,4 +232,17 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string) (opts 
 		log.Info("tracing on", "endpoint", endpoint)
 	}
 	return opts, shutdown, nil
+}
+
+// parseExpiry reads the end of an admin token: an RFC 3339 time, or a date, which
+// means the end of that day in UTC.
+func parseExpiry(v string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t, nil
+	}
+	d, err := time.Parse("2006-01-02", v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%q is not a date (2027-03-01) or a time (2027-03-01T12:00:00Z)", v)
+	}
+	return d.Add(24*time.Hour - time.Second), nil
 }

@@ -91,7 +91,7 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 		defer func() { k.breakers.record(r.Feature, res.Status >= 500) }()
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, k.timeout)
+	ctx, cancel := context.WithTimeout(ctx, k.timeoutDur())
 	defer cancel()
 	defer func() {
 		if p := recover(); p != nil {

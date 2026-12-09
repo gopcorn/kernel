@@ -33,7 +33,9 @@ type RateLimits struct {
 
 // WithRateLimits turns rate limiting on. A request over its limit gets 429
 // with a Retry-After header, and never reaches Dispatch.
-func WithRateLimits(r RateLimits) Option { return func(k *Kernel) { k.limiter = newLimiter(r, k) } }
+func WithRateLimits(r RateLimits) Option {
+	return func(k *Kernel) { k.limiter.Store(newLimiter(r, k)) }
+}
 
 type bucket struct {
 	tokens float64
@@ -50,6 +52,8 @@ type limiter struct {
 }
 
 const maxBuckets = 200_000
+
+func newLimiter0(l RateLimits, k *Kernel) *limiter { return newLimiter(l, k) }
 
 func newLimiter(l RateLimits, k *Kernel) *limiter {
 	return &limiter{k: k, limits: l, buckets: map[string]*bucket{}}
