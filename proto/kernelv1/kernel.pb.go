@@ -1595,8 +1595,13 @@ func (x *EventRequest) GetPayload() []byte {
 // features process can refuse to run its ops unprotected on an older kernel.
 // An older kernel sends an empty reply: no capabilities.
 type HelloReply struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Enforces      []string               `protobuf:"bytes,1,rep,name=enforces,proto3" json:"enforces,omitempty"` // "requires", "headers", "guards"; also "sql" and "enabled" for what the socket offers
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Enforces []string               `protobuf:"bytes,1,rep,name=enforces,proto3" json:"enforces,omitempty"` // "requires", "headers", "guards"; also "sql" and "enabled" for what the socket offers
+	// session names this connection. The features process sends it in the
+	// metadata key "x-kernel-session" on every later call, and in a hello for
+	// another feature. The kernel lets a session use only the features that it
+	// said hello for. An older kernel sends no session.
+	Session       string `protobuf:"bytes,2,opt,name=session,proto3" json:"session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1636,6 +1641,13 @@ func (x *HelloReply) GetEnforces() []string {
 		return x.Enforces
 	}
 	return nil
+}
+
+func (x *HelloReply) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
 }
 
 type CallRequest struct {
@@ -2038,10 +2050,11 @@ const file_kernel_proto_rawDesc = "" +
 	"\fEventRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12\x14\n" +
 	"\x05topic\x18\x02 \x01(\tR\x05topic\x12\x18\n" +
-	"\apayload\x18\x03 \x01(\fR\apayload\"(\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\"B\n" +
 	"\n" +
 	"HelloReply\x12\x1a\n" +
-	"\benforces\x18\x01 \x03(\tR\benforces\"\xc2\x01\n" +
+	"\benforces\x18\x01 \x03(\tR\benforces\x12\x18\n" +
+	"\asession\x18\x02 \x01(\tR\asession\"\xc2\x01\n" +
 	"\vCallRequest\x12!\n" +
 	"\ffrom_feature\x18\x01 \x01(\tR\vfromFeature\x12\x18\n" +
 	"\afeature\x18\x02 \x01(\tR\afeature\x12\x0e\n" +
