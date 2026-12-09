@@ -6,6 +6,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"net"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -18,31 +20,54 @@ import (
 const sessionKey = "x-kernel-session"
 
 // joinSession adds a feature to the session of the caller, or opens a new
-// session for a caller that has none. A feature that another session already
-// owns is refused: two processes cannot claim the same feature name.
-func (s *socketServer) joinSession(ctx context.Context, feature string) (string, error) {
+// session for a caller that has none.
+//
+// A feature that another session owns is refused, except in one case: the
+// kernel has started, and the new process replaces the old one. That is when it
+// listens on the same socket as the old process (the same place, redeployed),
+// or when the old process cannot be reached any more. The feature then moves to
+// the new session.
+func (s *socketServer) joinSession(ctx context.Context, feature, featuresSocket string, started bool) (string, error) {
 	s.smu.Lock()
 	defer s.smu.Unlock()
 	if s.sessions == nil {
-		s.sessions, s.owner = map[string]map[string]bool{}, map[string]string{}
+		s.sessions, s.owner, s.socketOf = map[string]map[string]bool{}, map[string]string{}, map[string]string{}
 	}
 	id := sessionFrom(ctx)
+	fresh := false
 	if id == "" {
 		b := make([]byte, 16)
 		if _, err := rand.Read(b); err != nil {
 			return "", status.Error(codes.Internal, "cannot make a session")
 		}
 		id = hex.EncodeToString(b)
-		s.sessions[id] = map[string]bool{}
+		fresh = true
 	} else if s.sessions[id] == nil {
 		return "", status.Error(codes.Unauthenticated, "unknown session")
 	}
 	if o, taken := s.owner[feature]; taken && o != id {
-		return "", status.Errorf(codes.AlreadyExists, "feature %s is already registered by another process", feature)
+		if !started || !(s.socketOf[feature] == featuresSocket || !reachable(s.socketOf[feature])) {
+			return "", status.Errorf(codes.AlreadyExists, "feature %s is already registered by another process that is running", feature)
+		}
+		delete(s.sessions[o], feature) // the new process takes the feature over
+	}
+	if fresh {
+		s.sessions[id] = map[string]bool{}
 	}
 	s.sessions[id][feature] = true
 	s.owner[feature] = id
+	s.socketOf[feature] = featuresSocket
 	return id, nil
+}
+
+// reachable says whether a process listens on a Unix socket.
+func reachable(path string) bool {
+	c, err := net.DialTimeout("unix", path, 300*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 func sessionFrom(ctx context.Context) string {

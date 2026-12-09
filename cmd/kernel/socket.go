@@ -39,15 +39,14 @@ type socketServer struct {
 	smu      sync.Mutex
 	sessions map[string]map[string]bool // session -> the features it said hello for
 	owner    map[string]string          // feature -> its session
+	socketOf map[string]string          // feature -> the socket of its process
 }
 
 // Hello records a feature that wants to join. Start has not run yet, so main
 // adds it with k.Use after enough hellos have arrived.
 func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*kernelv1.HelloReply, error) {
-	if s.started.Load() {
-		return nil, status.Error(codes.FailedPrecondition, "the kernel has already started; restart the features process after the kernel")
-	}
-	session, err := s.joinSession(ctx, in.GetFeature())
+	started := s.started.Load()
+	session, err := s.joinSession(ctx, in.GetFeature(), in.GetFeaturesSocket(), started)
 	if err != nil {
 		return nil, err
 	}
@@ -57,14 +56,31 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	select {
-	case s.hellos <- remoteFeature{
-		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
+	rf := remoteFeature{
+		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), process: in.GetProcess(),
+		ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
-	}:
-		// Tell the features process which checks this kernel enforces, so it
-		// can refuse to run its ops unprotected on a kernel that does not.
-		return &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled"}, Session: session}, nil
+	}
+	// Tell the features process which checks this kernel enforces, so it can
+	// refuse to run its ops unprotected on a kernel that does not.
+	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled"}, Session: session}
+
+	if started {
+		// The kernel runs already: the feature joins it in place of the one of the same name.
+		prev := s.currentHost(rf.name)
+		if err := s.k.Replace(rf); err != nil {
+			conn.Close()
+			if prev != nil {
+				s.setHost(rf.name, prev)
+			}
+			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		}
+		return reply, nil
+	}
+	// Start has not run yet, so main adds it with k.Use after enough hellos have arrived.
+	select {
+	case s.hellos <- rf:
+		return reply, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -97,6 +113,7 @@ type remoteFeature struct {
 	name      string
 	version   string // from sdk.Versioned in the features process, or ""
 	inProcess int    // how many features the sending process has (0 from an older client)
+	process   string // the name of the features process, for the admin API
 	ops       []*kernelv1.OpInfo
 	features  kernelv1.FeaturesClient
 
@@ -107,6 +124,14 @@ type remoteFeature struct {
 }
 
 func (f remoteFeature) Name() string { return f.name }
+
+// Meta tells the kernel which process runs the feature. The admin API shows it.
+func (f remoteFeature) Meta() map[string]string {
+	if f.process == "" {
+		return nil
+	}
+	return map[string]string{"process": f.process}
+}
 
 // Version makes the kernel show the version that the features process sent.
 func (f remoteFeature) Version() string { return f.version }

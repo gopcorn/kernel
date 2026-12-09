@@ -85,6 +85,9 @@ type feature struct {
 	Percent *int            `json:"percent"`
 	Tenants map[string]bool `json:"tenants"`
 	Circuit string          `json:"circuit"`
+
+	Process    string `json:"process"`
+	Generation int    `json:"generation"`
 }
 
 // do sends a request and decodes the answer. It turns the admin API's error
@@ -179,11 +182,28 @@ func (c *adminClient) list(out io.Writer) error {
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "FEATURE\tVERSION\tSTATE\tOPS\tTENANTS")
+	// The process and the generation show only when a features process runs a feature.
+	withProcess := false
+	for _, f := range fs {
+		withProcess = withProcess || f.Process != ""
+	}
+	if withProcess {
+		fmt.Fprintln(w, "FEATURE\tVERSION\tSTATE\tOPS\tTENANTS\tPROCESS\tGEN")
+	} else {
+		fmt.Fprintln(w, "FEATURE\tVERSION\tSTATE\tOPS\tTENANTS")
+	}
 	for _, f := range fs {
 		v := f.Version
 		if v == "" {
 			v = "-"
+		}
+		if withProcess {
+			p := f.Process
+			if p == "" {
+				p = "kernel"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%d\n", f.Name, v, state(f), f.Ops, tenantList(f.Tenants), p, f.Generation)
+			continue
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%s\n", f.Name, v, state(f), f.Ops, tenantList(f.Tenants))
 	}
