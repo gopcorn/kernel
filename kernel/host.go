@@ -56,7 +56,7 @@ func (h *scopedHost) Handle(op sdk.Op) {
 		if err != nil {
 			panic("operation " + op.Name + ": " + err.Error())
 		}
-		g.guards = append(g.guards, fn)
+		g.guards = append(g.guards, newLiveGuard(guard, fn))
 		g.sees = append(g.sees, op.GuardSees(i))
 	}
 	op.Headers = op.CanonicalHeaders()

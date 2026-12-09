@@ -1,0 +1,32 @@
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  chaos:
+    # One hour of load with 12 faults (kernel restarts, features process redeploys), then the fuzz tests.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+      - name: Create a workspace
+        run: |
+          go work init
+          go work use -r .
+          for m in sdk kernel proto adapters conformance client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
+      - name: Chaos, one hour
+        run: cd cmd/kernel && KERNEL_CHAOS_DURATION=1h go test -race -count=1 -run TestChaos -timeout 100m -v .
+      - name: Fuzz, 3 minutes each
+        run: |
+          (cd sdk && go test -run xxx -fuzz FuzzHMACGuard -fuzztime 3m . && go test -run xxx -fuzz FuzzAllowIPs -fuzztime 3m .)
+          (cd kernel && go test -run xxx -fuzz FuzzJWTBearer -fuzztime 3m ./auth && go test -run xxx -fuzz FuzzKeysFile -fuzztime 3m ./auth)
+          (cd proto && go test -run xxx -fuzz FuzzAssign -fuzztime 3m ./sqlvalue)

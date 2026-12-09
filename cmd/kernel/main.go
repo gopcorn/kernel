@@ -49,6 +49,9 @@ func run(args []string) error {
 		return nil
 	}
 
+	if err := applyFileSettings(); err != nil {
+		return err
+	}
 	cert, clientCA, err := tlsSettings(os.Getenv, *adminAddr) // before anything starts, so a mistake stops the kernel at once
 	if err != nil {
 		return err
@@ -172,6 +175,9 @@ func run(args []string) error {
 	// Valkey speaks the Redis protocol, so one adapter serves both.
 	cacheURL := os.Getenv("REDIS_URL")
 	if v := os.Getenv("VALKEY_URL"); v != "" {
+		if os.Getenv("KERNEL_RATE_LIMIT_SCOPE") == "shared" && cacheURL == "" {
+			return errors.New("KERNEL_RATE_LIMIT_SCOPE=shared needs REDIS_URL or VALKEY_URL: the counters live there")
+		}
 		if cacheURL != "" {
 			return errors.New("set only one of REDIS_URL and VALKEY_URL")
 		}
@@ -186,6 +192,13 @@ func run(args []string) error {
 		opts = append(opts, kernel.WithReadinessCheck("cache", func(ctx context.Context) error { return rdb.Ping(ctx).Err() }))
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
 		info.cache, info.cacheKind = func(c context.Context) error { return rdb.Ping(c).Err() }, "redis"
+		switch scope := os.Getenv("KERNEL_RATE_LIMIT_SCOPE"); scope {
+		case "shared":
+			opts = append(opts, kernel.WithRateBackend(redis.NewRateLimiter(rdb)))
+		case "", "process":
+		default:
+			return errors.New("KERNEL_RATE_LIMIT_SCOPE must be process or shared")
+		}
 	}
 	bus, err := setupEvents(ctx, log, outbox, &opts)
 	if err != nil {
@@ -205,6 +218,19 @@ func run(args []string) error {
 		}))
 	k := kernel.New(opts...)
 	kref = k
+	// SIGHUP reads the secrets of the guards again (NAME_FILE variables), so that a
+	// secret can change without a restart. Sign-in keys and certificates have their own reload on SIGHUP.
+	hupSecrets := make(chan os.Signal, 1)
+	signal.Notify(hupSecrets, syscall.SIGHUP)
+	go func() {
+		for range hupSecrets {
+			if err := k.ReloadSecrets(); err != nil {
+				log.Error("secrets were not reloaded; the old ones stay in use", "err", err)
+			} else {
+				log.Info("guard secrets reloaded")
+			}
+		}
+	}()
 	// Features are added here, with k.Use(...), or arrive over the socket.
 	if *socket != "" {
 		stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

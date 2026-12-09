@@ -102,7 +102,7 @@ func (k *Kernel) runGuards(ctx context.Context, e *entry, op sdk.Op, r sdk.Reque
 	for i, check := range g.guards {
 		req := sdk.GuardRequest{Feature: r.Feature, Op: r.Op, Headers: subset(in.all.Get, g.sees[i]),
 			Body: r.Body, RemoteAddr: in.remote, Caller: r.Caller, Time: now}
-		if err := check(ctx, req); err != nil {
+		if err := check.run(ctx, req); err != nil {
 			k.log.DebugContext(ctx, "guard refused the request", "feature", r.Feature, "op", r.Op,
 				"guard", op.Guards[i].Spec().Kind, "reason", err.Error())
 			return sdk.Fail(401, "guard_failed", "the request could not be verified"), true
