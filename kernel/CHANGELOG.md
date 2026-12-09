@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/gopcorn/kernel/compare/kernel/v0.1.3...kernel/v0.1.4) (2026-12-09)
+
+
+### Features
+
+* **kernel:** add Enabled and trace inject/extract for socket features ([d5af5dd](https://github.com/gopcorn/kernel/commit/d5af5dd6b2c2340c6687c215a259658a1bcad7d7))
+
 ## [0.1.3](https://github.com/gopcorn/kernel/compare/kernel/v0.1.2...kernel/v0.1.3) (2026-12-08)
 
 
