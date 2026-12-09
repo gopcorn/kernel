@@ -189,13 +189,36 @@ This page tells you what to do today. Where the kernel does not protect you yet,
 | A caller (a user, a partner, a provider) | Its own credential | Call the operations that its access level, scopes and guards allow |
 | An administrator | An admin token with scopes | Do what the scopes of the token allow in the admin API and the dashboard |
 
-Treat your features process as trusted code. A feature in it can read and write the data of all features in the same process. The features process has no database password, but through the kernel it can run SQL for its features.
+Treat your features process as trusted code. A feature in it can read and write the data of all features in the same process. The features process has no database password, but through the kernel it can run SQL for its features. A process cannot use the features of another process, because the kernel checks the session of each call.
 
 ### Do these first
 
-1. **Put TLS in front of the kernel.** The kernel serves plain HTTP. Anybody on the network path can read credentials and tokens. Use a reverse proxy or a load balancer with TLS 1.2 or later. Do not expose the kernel port directly.
+1. **Use TLS.** The kernel can serve HTTPS itself. Set a certificate and a key:
 
-2. **Keep the admin routes off the public network.** The admin API (`/admin/...`), the dashboard and `/metrics` are on the same port as the operations. Block them at the proxy, and give your operators another way in, for example a VPN or a second internal host name.
+   ```sh
+   KERNEL_TLS_CERT=/etc/shop/tls.crt
+   KERNEL_TLS_KEY=/etc/shop/tls.key
+   ```
+
+   The kernel refuses to start with only one of the two, or with a key that does not match the certificate. It accepts TLS 1.2 or later. Send `SIGHUP` to load a renewed certificate. If the new files do not load, the kernel keeps the old certificate and logs the error. Without these settings the kernel serves plain HTTP and logs a warning. In that case, put TLS in front of it with a reverse proxy or a load balancer.
+
+2. **Keep the admin routes off the public network.** The admin API (`/admin/...`), the dashboard and `/metrics` can have their own listener. Set an address that only your operators can reach:
+
+   ```sh
+   kernel -addr :8080 -admin-addr 127.0.0.1:9090
+   ```
+
+   You can also set `KERNEL_ADMIN_ADDR`. Then the main address serves the operations, `/healthz` and `/readyz` only. `/admin` and `/metrics` answer 404 there. The admin address serves the admin API, the dashboard, `/metrics` and `/healthz`, and no operations. Both addresses use the TLS settings of step 1.
+
+   To make the admin address stricter, ask for a client certificate. Only a client with a certificate from your CA can connect to it:
+
+   ```sh
+   KERNEL_TLS_CLIENT_CA=/etc/shop/ops-ca.pem
+   ```
+
+   `KERNEL_TLS_CLIENT_CA` needs TLS and an admin address. `kernelctl` reads `KERNEL_CACERT` (the CA that signed the kernel certificate), `KERNEL_CLIENT_CERT` and `KERNEL_CLIENT_KEY`.
+
+   If you use a proxy and do not use an admin address, block `/admin` and `/metrics` in the proxy, and give your operators another way in, for example a VPN or a second internal host name.
 
    ```nginx
    limit_req_zone $binary_remote_addr zone=admin:1m rate=5r/s;     # in the http block
@@ -210,14 +233,6 @@ Treat your features process as trusted code. A feature in it can read and write 
        location /metrics { return 404; }
        location /        { proxy_pass http://127.0.0.1:8080; proxy_set_header Host $host; }
    }
-
-   server {                                  # for operators only
-       listen 10.0.0.5:9443 ssl;
-       server_name kernel-admin.internal;
-       ssl_certificate     /etc/ssl/internal.crt;
-       ssl_certificate_key /etc/ssl/internal.key;
-       location / { limit_req zone=admin burst=10; proxy_pass http://127.0.0.1:8080; }
-   }
    ```
 
    > **NOTE:** Behind a proxy, the address of the connection is the address of the proxy. The `AllowIPs` guard and the `trusted_header` provider use the address of the connection. Put the IP allow-list in the proxy, or give the kernel a private address that only the proxy can reach. See [Guards](#guards-webhooks-and-callbacks).
@@ -228,14 +243,14 @@ Treat your features process as trusted code. A feature in it can read and write 
 
 4. **Write the audit trail where you cannot change it.** Set `KERNEL_AUDIT_LOG` and ship the file to your log system. Each admin action and each refusal is a line with the name of the token, never the token. Alert on `admin.denied`.
 
-5. **Make the socket private.** The kernel makes its socket with mode 0600 and, on Linux, accepts only a process of the same user. Run the kernel and the features process as the same service user, and put the sockets in a directory that only that user can enter (mode 0700), for example `/run/shop`. On systems other than Linux there is no peer check. Use those systems for development only.
+5. **Make the socket private.** The kernel makes its socket with mode 0600 and, on Linux, accepts only a process of the same user. When a features process says hello, the kernel gives it a session. A session can use only the features that its process said hello for. A process cannot read the store or the cache of another process, publish for it, or call as one of its features. A process with no session can do nothing. Run the kernel and the features process as the same service user, and put the sockets in a directory that only that user can enter (mode 0700), for example `/run/shop`. On systems other than Linux there is no peer check. Use those systems for development only.
 
 6. **Give the kernel the database rights that it needs, and no more.**
 
    | Storage | What to do |
    | --- | --- |
    | Postgres | Use a dedicated database and a dedicated role for the kernel. The role must be able to create roles and schemas in that database. It must not be a superuser. The kernel makes a schema and a login-less role for each feature, and runs the SQL of a feature as that role. Allow connections only from the kernel host, and use `sslmode=verify-full`. |
-   | MariaDB or MySQL | Use a dedicated account that can reach only the databases of your features. The SQL of a feature runs with the kernel account, so features on the same MariaDB can read each other. Do not put features that must not see each other's data on one MariaDB. |
+   | MariaDB or MySQL | The account in `MARIADB_DSN` needs `CREATE USER` and `GRANT OPTION`, so that the kernel can make one database user for each feature. The SQL of a feature runs as that user, with the rights `SELECT`, `INSERT`, `UPDATE`, `DELETE` and `CREATE TEMPORARY TABLES` on the database of the feature only. Use a dedicated account that can reach only the databases of your features. The passwords of the feature users are random. They are in the table `kernel_system.feature_users`, which no feature user can read. |
    | SQLite | Keep `SQLITE_DIR` in a directory that only the service user can read. |
    | MongoDB | Turn on authentication and TLS. The kernel uses key-value only. |
    | Redis, Kafka, RabbitMQ, NATS | Turn on authentication and TLS. Allow connections only from the kernel host. The features process never connects to them. |
@@ -289,11 +304,8 @@ These are the places where the kernel does not protect you yet. Each one has a w
 
 | Limit | Effect | What to do today |
 | --- | --- | --- |
-| The kernel has no TLS | Credentials cross the network in clear text | Use a proxy with TLS (step 1) |
-| The admin routes use the public port | Anybody who reaches the port can try admin tokens | Block `/admin` and `/metrics` at the proxy (step 2) |
-| A socket call names its feature, and the kernel does not check that the caller owns it | A process that can connect to the socket can read and write the data of any feature | Make the socket private (step 5). Run only features of one trust level in the processes that can reach it |
-| The peer check is for Linux and for the same user | On other systems only the file mode protects the socket. On Linux, a process of the same user can connect | Use a private socket directory. Use other systems for development only |
-| On MariaDB, SQL runs with the kernel account | One feature can read the tables of another | Use Postgres, or one kernel for each group of features that trust each other |
+| Without a separate admin address, the admin routes use the public port | Anybody who reaches the port can try admin tokens | Set `-admin-addr`, or block `/admin` and `/metrics` at the proxy (step 2) |
+| The peer check is for Linux and for the same user | On other systems only the file mode protects the socket. On Linux, a process of the same user can connect and say hello for a feature name that is not taken | Use a private socket directory. Use other systems for development only |
 | The kernel does not limit failed admin sign-ins, and admin tokens do not expire | Somebody can try tokens without a limit | Limit them in the proxy. Rotate tokens on a schedule |
 | Rate limits and circuit breakers are for one kernel process | With more than one kernel, the limits add up | Plan limits for the number of kernels |
 | Only Postgres has a durable outbox | On the other storage, a stopped process can lose an event | Use Postgres when you cannot lose events |
@@ -1611,6 +1623,9 @@ Notes:
 | Flag or variable | Meaning |
 | --- | --- |
 | `-addr` | The listen address. The default is `:8080`. |
+| `-admin-addr`, `KERNEL_ADMIN_ADDR` | A separate address for the admin API, the dashboard and `/metrics`. With it, the main address serves the operations, `/healthz` and `/readyz` only. See [Secure the kernel](#secure-the-kernel). |
+| `KERNEL_TLS_CERT`, `KERNEL_TLS_KEY` | A certificate and a key. The kernel then serves HTTPS on both addresses, with TLS 1.2 or later. `SIGHUP` loads renewed files. Set both or neither. |
+| `KERNEL_TLS_CLIENT_CA` | A CA file. The admin address then asks for a client certificate from this CA. It needs TLS and `-admin-addr`. |
 | `-socket` | The Unix socket for a separate features process. See [section 8](#8-run-features-in-a-separate-process). |
 | `-expect`, `-wait` | How many features must connect on the socket, and how long to wait for them. The default for `-expect` is 0: the kernel waits for all features of the first features process. |
 | `-version` | Shows the version, then stops. |
@@ -1621,7 +1636,8 @@ Notes:
 | `KERNEL_USER_TOKEN` | Older. One shared token that means "an end user". Use JWT or API keys instead. |
 | `KERNEL_FLAGS_FILE` | Keeps the feature flags in this JSON file, so they stay after a restart. For one kernel process only. |
 | `KERNEL_POLICY_FILE` | A policy file that makes operations stricter. See [Policy file](#policy-file). |
-| `MARIADB_DSN` | Uses MariaDB or MySQL storage in place of Postgres, for example `user:pass@tcp(127.0.0.1:3306)/`. Set only one of `DATABASE_URL` and `MARIADB_DSN`. It has the same key-value store, a database for each feature, migrations and request transactions. It has no role for each feature and no durable outbox. |
+| `MARIADB_DSN` | Uses MariaDB or MySQL storage in place of Postgres, for example `user:pass@tcp(127.0.0.1:3306)/`. Set only one of `DATABASE_URL` and `MARIADB_DSN`. It has the same key-value store, a database for each feature, migrations and request transactions. The kernel makes one database user for each feature, and the SQL of a feature runs as that user, on the database of the feature only. The account needs `CREATE USER` and `GRANT OPTION`. SQL commits when the `InTx` call ends, and it is not in the same transaction as the key-value changes of that call. It has no durable outbox. |
+| `KERNEL_MARIADB_SQL` | `isolated` (the default) or `shared`. With `shared`, the SQL of a feature runs with the kernel account, as in earlier versions, and features can read each other's tables. Use it only when the account cannot make users. |
 | `REDIS_URL` / `VALKEY_URL` | The cache. The kernel accepts `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs. Valkey uses the same adapter. Set only one. |
 | `KERNEL_ADMIN_TOKENS_FILE` | A JSON file of admin tokens with scopes. See [Operations](#operations-limits-breakers-health-metrics-traces-and-audit). `KERNEL_ADMIN_TOKEN` still works and has all scopes. |
 | `KERNEL_AUDIT_LOG` | Adds admin actions (flag changes, policy reloads, refused attempts) to this file as JSON lines. |
@@ -1925,7 +1941,7 @@ Each adapter below passes the same contract tests (`conformance/adaptertest`) on
 | Storage | Use it for | Notes |
 | --- | --- | --- |
 | Postgres (`DATABASE_URL`) | Production (default) | A schema and a role for each feature, request transactions, a durable outbox. |
-| MariaDB/MySQL (`MARIADB_DSN`) | When you already use it | A database for each feature. No role isolation. DDL is not transactional. No outbox. |
+| MariaDB/MySQL (`MARIADB_DSN`) | When you already use it | A database and a database user for each feature (SQL isolation). SQL is a separate transaction from the key-value changes of the same call. DDL is not transactional. No outbox. |
 | SQLite (`SQLITE_DIR`) | Tests, laptops, edge | One file for each feature. Pure Go, no cgo. Only one process can own the files. No outbox. |
 | MongoDB (`MONGODB_URI`) | When you already use it | Key-value only. There is no SQL, so the kernel refuses migrations. `InTx` needs a replica set. No outbox. |
 
@@ -2052,7 +2068,7 @@ A feature in a separate process can use all that an in-process feature can use. 
 
 - `Store`, `Keys`/`Key`, `Cache`, `Bus` and `Schema` go through the kernel. The kernel uses the scope of the feature: its own schema or database and its own key prefix. The data stays in the database of the kernel. The features process has no database credentials.
 - `Store.InTx` is one transaction on the kernel for the time of the call. Each `Get`, `Put` or `Delete` call is a separate transaction. None of them join the request transaction of the kernel.
-- **SQL** works as in the kernel process: use `tx.(sdk.SQL)` inside `InTx`. The statements run on the kernel, on the connection of the transaction, so a failed `InTx` rolls them back with the key/value changes. `Query` sends all rows in one message, with 10,000 rows at most. Use `LIMIT` for a larger result, and read it in pages. A query with no row gives an error for which `errors.Is(err, sdk.ErrNotFound)` is true. Time values come back in UTC. A column of a type that the socket does not know, for example a Postgres `numeric`, comes back as text. Cast it in the query if you need a number.
+- **SQL** works as in the kernel process: use `tx.(sdk.SQL)` inside `InTx`. The statements run on the kernel, on the connection of the transaction, so a failed `InTx` rolls them back with the key/value changes. On MariaDB, the SQL runs as the database user of the feature, in its own transaction. It commits just before the other changes of the `InTx` call, and it rolls back when the call returns an error. `Query` sends all rows in one message, with 10,000 rows at most. Use `LIMIT` for a larger result, and read it in pages. A query with no row gives an error for which `errors.Is(err, sdk.ErrNotFound)` is true. Time values come back in UTC. A column of a type that the socket does not know, for example a Postgres `numeric`, comes back as text. Cast it in the query if you need a number.
 - **Typed calls** (`sdk.Provide` and `sdk.Require`) work between features in the same features process. Before each call, the features process asks the kernel whether the provider is on, and keeps a positive answer for one second. A switched-off provider answers `503 feature_disabled`. To call a feature in another process, use `sdk.CallJSON` or `h.Call`.
 - `Subscribe` handlers run in the features process. The kernel sends the events to them over the socket. If a handler returns an error, the bus tries again.
 - Declare `Keys`, `Schema` and `Subscribe` in `Init`. The feature sends them to the kernel when it connects, before the kernel starts.
