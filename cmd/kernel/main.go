@@ -105,6 +105,21 @@ func run(args []string) error {
 		}
 		defer db.Close()
 		store := mariadb.New(db)
+		// Each feature gets its own database user for its SQL, so one feature cannot
+		// read the tables of another. The account in MARIADB_DSN needs CREATE USER
+		// and GRANT OPTION. KERNEL_MARIADB_SQL=shared runs feature SQL with that
+		// account instead, as earlier versions did.
+		switch os.Getenv("KERNEL_MARIADB_SQL") {
+		case "", "isolated":
+			if err := store.IsolateSQL(dsn); err != nil {
+				return fmt.Errorf("mariadb: %w", err)
+			}
+			defer store.Close()
+		case "shared":
+			log.Warn("KERNEL_MARIADB_SQL=shared: the SQL of a feature runs with the kernel account, so features can read each other's tables")
+		default:
+			return errors.New("KERNEL_MARIADB_SQL must be isolated or shared")
+		}
 		opts = append(opts, kernel.WithStorage(store),
 			kernel.WithReadinessCheck("mariadb", func(ctx context.Context) error { return db.PingContext(ctx) }))
 		if flagsFile == "" {
