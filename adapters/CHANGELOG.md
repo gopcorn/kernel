@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/gopcorn/kernel/compare/adapters/v0.1.2...adapters/v0.1.3) (2026-12-09)
+
+
+### Features
+
+* **adapters:** name SQL columns and map no-rows to sdk.ErrNotFound ([0029dc5](https://github.com/gopcorn/kernel/commit/0029dc5dfd30b7d26b316438e3981beb2a2499aa))
+
 ## [0.1.2](https://github.com/gopcorn/kernel/compare/adapters/v0.1.1...adapters/v0.1.2) (2026-12-08)
 
 
