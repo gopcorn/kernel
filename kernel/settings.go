@@ -200,3 +200,8 @@ func (k *Kernel) tenantsOf(feature string) map[string]bool {
 	}
 	return out
 }
+
+// Enabled says whether a feature is switched on globally. A features process
+// asks it (through the socket) before it makes a typed call to a feature that
+// lives in the same process.
+func (k *Kernel) Enabled(feature string) bool { return k.enabled(feature) }
