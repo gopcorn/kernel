@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/gopcorn/kernel/compare/client/v0.1.4...client/v0.1.5) (2026-12-09)
+
+
+### Features
+
+* **client:** SQL, typed calls and trace propagation in a features process ([462524b](https://github.com/gopcorn/kernel/commit/462524bed2a5d719c36993fa11dd06474d519d66))
+
 ## [0.1.4](https://github.com/gopcorn/kernel/compare/client/v0.1.3...client/v0.1.4) (2026-12-08)
 
 
