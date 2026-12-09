@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.4](https://github.com/gopcorn/kernel/compare/proto/v0.1.3...proto/v0.1.4) (2026-12-09)
+
+
+### Features
+
+* block an address after failed admin sign-ins, socket secret and user allow-list, fuzz tests, vulnerability and provenance checks in CI ([c9f14aa](https://github.com/gopcorn/kernel/commit/c9f14aa72931ac977ec93bee28a6547e76da038e))
+* **kernel:** Replace loads a feature after Start, with generations ([35e2a2f](https://github.com/gopcorn/kernel/commit/35e2a2fec0cd57a2e13ecdaa4413eaa84c520cc7))
+* **proto:** the hello reply carries a session ([ec62fd4](https://github.com/gopcorn/kernel/commit/ec62fd45a12b7f233b3165e230d8ddf930d0eae7))
+* refuse a broker without an outbox unless KERNEL_EVENTS=at-most-once; set socket message limits ([f1ca4ad](https://github.com/gopcorn/kernel/commit/f1ca4ad5ba92b3f1a923f8656bf8b83705438c54))
+* road to v1 (phases 1 to 5): security, compatibility, speed, admin UI, hardening ([9662a1c](https://github.com/gopcorn/kernel/commit/9662a1c374c7e23e4ba9753cbdd253bc17c0feeb))
+
+
+### Performance Improvements
+
+* long-lived streams for calls to a features process, writes in InTx without waiting ([94ec7a5](https://github.com/gopcorn/kernel/commit/94ec7a559080660bd63472b508a5e28fc544ce65))
+
 ## [0.1.3](https://github.com/gopcorn/kernel/compare/proto/v0.1.2...proto/v0.1.3) (2026-12-09)
 
 
