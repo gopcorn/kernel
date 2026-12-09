@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
@@ -28,6 +30,7 @@ import (
 type Config struct {
 	KernelSocket string // the kernel's socket: where to say hello and make calls
 	OwnSocket    string // this process's socket: where the kernel sends Invoke
+	Name         string // a name for this process in the admin API; the default is host:pid
 	Log          *slog.Logger
 }
 
@@ -38,7 +41,13 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		cfg.Log = slog.Default()
 	}
 	sess := &session{}
+	if cfg.Name == "" {
+		host, _ := os.Hostname()
+		cfg.Name = fmt.Sprintf("%s:%d", host, os.Getpid())
+	}
 	conn, err := grpc.NewClient("unix://"+cfg.KernelSocket, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()),
+		// A kernel that restarts is back within seconds. Do not wait for the long default pause.
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.Config{BaseDelay: 100 * time.Millisecond, Multiplier: 1.6, Jitter: 0.2, MaxDelay: 2 * time.Second}, MinConnectTimeout: time.Second}),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(limits.MaxMessageBytes), grpc.MaxCallSendMsgSize(limits.MaxMessageBytes))}, sess.dialOptions()...)...)
 	if err != nil {
 		return err
@@ -87,34 +96,74 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	defer gs.GracefulStop()
 
 	// 3. Say hello for each feature. WaitForReady waits until the kernel is up.
-	helloCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	for _, h := range hosts {
-		req := &kernelv1.HelloRequest{
-			Feature: h.name, FeaturesSocket: cfg.OwnSocket,
-			KeySpaces: h.spaces, Migrations: h.migrations, ProcessFeatures: int32(len(hosts)),
+	hello := func(wait time.Duration) error {
+		helloCtx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		for _, h := range hosts {
+			req := &kernelv1.HelloRequest{
+				Feature: h.name, FeaturesSocket: cfg.OwnSocket, Process: cfg.Name,
+				KeySpaces: h.spaces, Migrations: h.migrations, ProcessFeatures: int32(len(hosts)),
+			}
+			setHelloVersion(req, h.version)
+			for topic := range h.subs {
+				req.Subscriptions = append(req.Subscriptions, topic)
+			}
+			for _, op := range h.ops {
+				req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access), Requires: op.Requires,
+					Headers: op.Headers, Guards: guardSpecs(op.Guards)})
+			}
+			reply, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true))
+			if err != nil {
+				return fmt.Errorf("hello for %s: %w", h.name, err)
+			}
+			sess.set(reply.GetSession()) // the next hello and every later call carry it
+			if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
+				return err
+			}
+			if typed.used() && !slices.Contains(reply.GetEnforces(), "enabled") {
+				return fmt.Errorf("feature %s: typed calls need a kernel that reports which features are on; upgrade the kernel", h.name)
+			}
+			cfg.Log.Info("feature joined the kernel", "feature", h.name, "ops", len(h.ops))
 		}
-		setHelloVersion(req, h.version)
-		for topic := range h.subs {
-			req.Subscriptions = append(req.Subscriptions, topic)
-		}
-		for _, op := range h.ops {
-			req.Ops = append(req.Ops, &kernelv1.OpInfo{Name: op.Name, Access: int32(op.Access), Requires: op.Requires,
-				Headers: op.Headers, Guards: guardSpecs(op.Guards)})
-		}
-		reply, err := kernel.Hello(helloCtx, req, grpc.WaitForReady(true))
-		if err != nil {
-			return fmt.Errorf("hello for %s: %w", h.name, err)
-		}
-		sess.set(reply.GetSession()) // the next hello and every later call carry it
-		if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
-			return err
-		}
-		if typed.used() && !slices.Contains(reply.GetEnforces(), "enabled") {
-			return fmt.Errorf("feature %s: typed calls need a kernel that reports which features are on; upgrade the kernel", h.name)
-		}
-		cfg.Log.Info("feature joined the kernel", "feature", h.name, "ops", len(h.ops))
+		return nil
 	}
+	if err := hello(30 * time.Second); err != nil {
+		return err
+	}
+
+	// 4. If the kernel goes away and comes back, it knows nothing about us:
+	// say hello again, with no session, until it accepts.
+	go func() {
+		state := conn.GetState()
+		for {
+			if state == connectivity.Idle {
+				conn.Connect()
+			}
+			if !conn.WaitForStateChange(ctx, state) {
+				return
+			}
+			next := conn.GetState()
+			if state == connectivity.Ready && next != connectivity.Ready {
+				cfg.Log.Warn("the kernel went away; waiting for it")
+				sess.reset()
+			}
+			if next == connectivity.Ready && state != connectivity.Ready {
+				for ctx.Err() == nil {
+					if err := hello(10 * time.Second); err != nil {
+						cfg.Log.Warn("could not join the kernel again", "err", err)
+						select {
+						case <-ctx.Done():
+						case <-time.After(500 * time.Millisecond):
+						}
+						continue
+					}
+					break
+				}
+				next = conn.GetState()
+			}
+			state = next
+		}
+	}()
 
 	<-ctx.Done()
 	return nil
