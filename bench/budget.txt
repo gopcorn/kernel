@@ -1,0 +1,16 @@
+# The speed budget: the most that one request may cost, on the CI runner.
+# Each line: NAME, nanoseconds for one request with 8 parallel callers, allocations.
+# The kernel process is the reference. The features process pays for the socket.
+# Change a line only in a pull request that says why.
+BenchmarkKernelProcess/run          4000ns   45allocs
+BenchmarkKernelProcess/put          4000ns   45allocs
+BenchmarkKernelProcess/chain        5000ns   55allocs
+BenchmarkKernelProcess/tx1          4500ns   50allocs
+BenchmarkKernelProcess/tx3          4500ns   52allocs
+BenchmarkKernelProcess/tx10         6000ns   60allocs
+BenchmarkFeaturesProcess/run       30000ns  230allocs
+BenchmarkFeaturesProcess/put       55000ns  420allocs
+BenchmarkFeaturesProcess/chain     80000ns  620allocs
+BenchmarkFeaturesProcess/tx1       70000ns  500allocs
+BenchmarkFeaturesProcess/tx3       85000ns  570allocs
+BenchmarkFeaturesProcess/tx10     150000ns  800allocs
