@@ -36,7 +36,8 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	conn, err := grpc.NewClient("unix://"+cfg.KernelSocket, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	sess := &session{}
+	conn, err := grpc.NewClient("unix://"+cfg.KernelSocket, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}, sess.dialOptions()...)...)
 	if err != nil {
 		return err
 	}
@@ -103,6 +104,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		if err != nil {
 			return fmt.Errorf("hello for %s: %w", h.name, err)
 		}
+		sess.set(reply.GetSession()) // the next hello and every later call carry it
 		if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
 			return err
 		}
