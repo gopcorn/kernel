@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.2...cmd/kernelctl/v0.1.3) (2026-12-09)
+
+
+### Features
+
+* **cmd/kernelctl:** features process is the default project layout; add dev command ([3b5e6f3](https://github.com/gopcorn/kernel/commit/3b5e6f3a5b226a79bff33217cab2017ff653c275))
+
 ## [0.1.2](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.1...cmd/kernelctl/v0.1.2) (2026-12-08)
 
 
