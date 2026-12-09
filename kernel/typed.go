@@ -53,7 +53,9 @@ func (h *scopedHost) RequireTyped(t reflect.Type) any {
 
 // forget removes everything a feature added, after a failed load.
 func (k *Kernel) forget(name string) {
+	k.featMu.Lock()
 	delete(k.features, name)
+	k.featMu.Unlock()
 	delete(k.edges, name)
 	for t, p := range k.providers {
 		if p.feature == name {

@@ -62,8 +62,9 @@ func (h *scopedHost) Schema(s sdk.Schema) { h.e.migrations = s.Migrations }
 // for switched-off features too: switching one on later must never find a
 // missing table.
 func (k *Kernel) prepareStorage(ctx context.Context) error {
-	for _, name := range sortedKeys(k.features) {
-		if err := k.storage.Prepare(ctx, name, k.features[name].migrations); err != nil {
+	all := k.entries()
+	for _, name := range sortedKeys(all) {
+		if err := k.storage.Prepare(ctx, name, all[name].migrations); err != nil {
 			return fmt.Errorf("feature %s: prepare storage: %w", name, err)
 		}
 	}

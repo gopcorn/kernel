@@ -67,6 +67,7 @@ message HelloRequest {
   repeated string subscriptions = 6; // topics the feature listens to
   string version = 7; // from sdk.Versioned, or "" when the feature has no version
   int32 process_features = 8; // how many features this process says hello for, so the kernel knows when all have joined
+  string process = 9; // a name for the features process, for example "host:1234", shown by the admin API
 }
 
 message KeySpaceInfo {
