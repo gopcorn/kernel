@@ -2135,12 +2135,12 @@ If you need code in the kernel that the settings cannot give, build the kernel i
 - An incoming `traceparent` header continues the trace of the caller.
 - In code: `kernel.WithTracer(otel.New(tracerProvider, nil))` from `adapters/otel`.
 
-**Admin tokens with scopes, and the audit log.** Put the tokens in a JSON file (`KERNEL_ADMIN_TOKENS_FILE`). Each token must have 16 characters or more:
+**Admin tokens with scopes, and the audit log.** Put the tokens in a JSON file (`KERNEL_ADMIN_TOKENS_FILE`). Each token must have 16 characters or more. A token can have an `expires` date (`"2027-03-01"` is the end of that day in UTC) or a time (`"2027-03-01T12:00:00Z"`). The kernel refuses a token after that time, as if it were unknown:
 
 ```json
 [
   {"name": "ops",    "token": "a-long-random-token-1", "scopes": ["read", "metrics", "flags:write"]},
-  {"name": "viewer", "token": "a-long-random-token-2", "scopes": ["read"]},
+  {"name": "viewer", "token": "a-long-random-token-2", "scopes": ["read"], "expires": "2027-03-01"},
   {"name": "echo-owner", "token": "a-long-random-token-3", "scopes": ["flags:write:echo"]}
 ]
 ```
@@ -2153,6 +2153,10 @@ If you need code in the kernel that the settings cannot give, build the kernel i
 | `flags:write` | Switch any feature on or off. |
 | `flags:write:<feature>` | Switch one feature on or off. |
 | `policy:write` | Reload the policy file. |
+| `limits:write` | Change the timeout, the requests in flight and the rate limits. |
+| `events:write` | Replay dead letters. |
+| `tokens:read`, `tokens:write` | List the admin tokens by name, and revoke one. |
+| `keys:read`, `keys:write` | List the API keys by name, and revoke one. |
 
 - An unknown token gets 401. A known token without the scope gets 403.
 - The kernel writes each flag change, each policy reload and each refused admin request to the audit log. The log is `KERNEL_AUDIT_LOG`, or the normal log with `audit=true`.
@@ -2173,6 +2177,18 @@ All admin routes need `Authorization: Bearer <admin token>`. The token must have
 | `GET /admin/catalog` | `read` | The operations with their access level, scopes, headers, guards, policy additions, request and response shape, and the version of each feature. `kernelctl ops [feature]` shows the access columns. |
 | `GET /admin/policy` | `read` | The policy in force: its rules, its file, its SHA-256 and its load time. |
 | `POST /admin/policy/reload` | `policy:write` | Reads the policy file again. If the file has an error, the kernel refuses it and keeps the old policy. The audit log records both results. |
+| `GET /admin/processes` | `read` | The features processes: name, since when, and the features that each runs. `GET /admin/features` also shows the process and the generation of each feature. |
+| `GET /admin/limits` | `read` | The timeout, the limit of requests in flight and the rate limits now in force. |
+| `PUT /admin/limits` | `limits:write` | Changes them while the kernel runs: `{"timeout_ms": 5000, "max_in_flight": 500, "rate_limit": {"per_second": 20, "burst": 40, "ops": {"orders.place": {"per_second": 1, "burst": 5}}}}`. Each field is optional. A bad value changes nothing. The change lasts until the kernel restarts, and goes to the audit log with the old and new values. |
+| `GET /admin/events` | `read` | The events: how many wait in the outbox and for how long, retries and dead letters since the kernel started, and for each topic who listens to it. |
+| `POST /admin/events/replay` | `events:write` | `{"topic": "order.placed"}` moves the dead letters of a topic back to its handlers, and says how many. The audit log records it. |
+| `GET /admin/storage` | `read` | The state of the database, the cache and the broker, and the migrations that the kernel applied, with their checksums. |
+| `GET /admin/audit` | `read` | The last 1,000 audit events, the newest first. Filters: `actor`, `action` (a prefix), `outcome`, `q` and `limit`. With `format=jsonl`, one JSON line for each event. |
+| `GET /admin/tokens` | `tokens:read` | The admin tokens by name: scopes, last use, expiry and source address. It never shows a token. |
+| `POST /admin/tokens/{name}/revoke` | `tokens:write` | Stops a token at once. It lasts until the kernel restarts. A token cannot revoke itself. |
+| `GET /admin/keys` | `keys:read` | The API keys by name: subject, tenant, scopes, last use and number of requests. |
+| `POST /admin/keys/{name}/revoke` | `keys:write` | Stops an API key at once. It lasts until the keys file is read again. |
+| `GET /admin/security` | `read` | A summary: the admin tokens, those with all scopes, whether the development token is in use, failed admin sign-ins in the last hour, and the facts of the kernel (TLS, admin address, features socket, SQL isolation). |
 | `GET /admin/metrics` | `metrics` | Counts of calls and statuses, as JSON. |
 | `GET /metrics` | `metrics` | The same counts, in the Prometheus text format. |
 | `GET /admin/whoami` | any valid token | The name and scopes of the token that calls it. It never returns the token. The dashboard uses it to show who is signed in and to disable actions the token cannot do. |
@@ -2186,14 +2202,17 @@ curl -X PUT localhost:8080/admin/features/hello \
 
 ### Dashboard
 
-The kernel serves a dashboard at `/admin/ui`. It uses only the admin API, with the token that you paste. The token stays in the browser tab, and the page forgets it when you close the tab.
+The kernel serves a dashboard at `/admin/ui`. It uses only the admin API, with the token that you paste. The token stays in the browser tab. The page forgets it when you close the tab, and after 15 minutes without a click or a key. The page shows a "Not encrypted" mark when it is open over plain HTTP from another computer.
 
 | View | What it shows and does |
 | --- | --- |
-| Overview | Readiness, requests per second, the share of server errors, p95 latency, requests in flight, items that need attention, a summary of each feature, and sign-in results. |
-| Features | Switch a feature on or off, set a rollout (0, 10, 50 or 100 %), and add or remove tenant switches. It also shows the circuit state and the operations of each feature. |
+| Overview | Readiness, requests per second, the share of server errors, p95 latency, events waiting in the outbox, items that need attention (plain HTTP, the development token, tokens with all scopes, old events), a summary of each feature and where it runs, a security summary, sign-in results and the state of the storage. |
+| Features | Switch a feature on or off, set a rollout (0, 10, 50 or 100 %), and add or remove tenant switches. It also shows the circuit state, the operations of each feature, the process that runs it, and the limits (timeout, requests in flight, rate limit), which you can change with the scope `limits:write`. |
 | Operations | Each operation with its access level, required scopes, guards, policy additions and request fields. You can search and filter by access level. |
-| Access | Accepted and rejected sign-ins for each provider, the scopes of your token, and the policy file. You can reload the policy. |
+| Events | Waiting events, retries and dead letters, and each topic with its listeners. You can replay the dead letters of a topic (scope `events:write`). |
+| Storage | The database, the cache and the broker with their state and connections, and the migrations that the kernel applied for each feature. |
+| Access | Accepted and rejected sign-ins for each provider, the scopes of your token, the admin tokens and the API keys (last use, expiry, revoke), and the policy file. You can reload the policy. |
+| Audit | The last 1,000 audit events. You can filter them, search them and export them as JSON lines. |
 
 - The dashboard refreshes every 10 seconds while the tab is visible.
 - Rates come from the difference between two reads of `/metrics`. Thus the first rates show after a few seconds. Latency shows as the upper limit of a histogram bucket, for example "≤ 25 ms".
