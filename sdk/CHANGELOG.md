@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/gopcorn/kernel/compare/sdk/v0.1.4...sdk/v0.1.5) (2026-12-09)
+
+
+### Features
+
+* **sdk:** add ColumnRows and document sdk.ErrNotFound for SQL rows ([5f3f3e3](https://github.com/gopcorn/kernel/commit/5f3f3e3003c4539be88223090605993449a323cf))
+
 ## [0.1.4](https://github.com/gopcorn/kernel/compare/sdk/v0.1.3...sdk/v0.1.4) (2026-12-08)
 
 
