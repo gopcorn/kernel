@@ -34,8 +34,8 @@ github.com/gopcorn/kernel/conformance v0.1.1 h1:PRA8Nqk3BiTJp8V6b/wqHFqkRFlG2deT
 github.com/gopcorn/kernel/conformance v0.1.1/go.mod h1:o48X+j9M/znTTfxfUGG+XVhYkdVLbn4eFaQ949qnNLs=
 github.com/gopcorn/kernel/kernel v0.1.1 h1:+ACCmcYvgy0OvuPBUmtI+Js4Z5Avjrid6GbE98RUJgs=
 github.com/gopcorn/kernel/kernel v0.1.1/go.mod h1:sF0B6JAjhc1p1j+VfrE2caiNUINbZpoOuBnAs6Te7g4=
-github.com/gopcorn/kernel/sdk v0.1.2 h1:EyfxruTyfTJ+pyw1Odla7OkMbieqhl8cSB5oOBsFcZY=
-github.com/gopcorn/kernel/sdk v0.1.2/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
+github.com/gopcorn/kernel/sdk v0.1.6 h1:3i203MgRhxJOTcAck5xyH3w/ZSqZNFljqiLLEs/r8x0=
+github.com/gopcorn/kernel/sdk v0.1.6/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePCEX9iuS+cneUwncnw=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:zOBXOsUaBSjKgmH4OGzV1esUpR3oUSCPYVd2cUBjKYY=
 github.com/hashicorp/golang-lru/v2 v2.0.7 h1:a+bsQ5rvGLjzHuww6tVxozPZFVghXaHOwFs4luLUK2k=
