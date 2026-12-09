@@ -27,7 +27,7 @@ import (
 //	            (or the in-memory bus when there is no Postgres)
 //	RABBITMQ_URL, KAFKA_BROKERS, NATS_URL or STREAMS_URL: outbox rows are relayed to the broker, and
 //	            subscribers consume from it (retry, then <topic>.dlq)
-func setupEvents(ctx context.Context, log *slog.Logger, outbox *postgres.Outbox, opts *[]kernel.Option) error {
+func setupEvents(ctx context.Context, log *slog.Logger, outbox *postgres.Outbox, opts *[]kernel.Option) (*broker.Bus, error) {
 	amqpURL, kafkaAddrs := os.Getenv("RABBITMQ_URL"), os.Getenv("KAFKA_BROKERS")
 	natsURL, streamsURL := os.Getenv("NATS_URL"), os.Getenv("STREAMS_URL")
 	chosen := 0
@@ -37,10 +37,10 @@ func setupEvents(ctx context.Context, log *slog.Logger, outbox *postgres.Outbox,
 		}
 	}
 	if chosen > 1 {
-		return fmt.Errorf("set only one broker: RABBITMQ_URL, KAFKA_BROKERS, NATS_URL or STREAMS_URL")
+		return nil, fmt.Errorf("set only one broker: RABBITMQ_URL, KAFKA_BROKERS, NATS_URL or STREAMS_URL")
 	}
 	if err := checkEventDurability(os.Getenv, outbox != nil); err != nil {
-		return err
+		return nil, err
 	}
 	var b broker.Broker
 	var err error
@@ -58,13 +58,13 @@ func setupEvents(ctx context.Context, log *slog.Logger, outbox *postgres.Outbox,
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("broker: %w", err)
+		return nil, fmt.Errorf("broker: %w", err)
 	}
 	if b == nil {
 		if outbox != nil {
 			go outbox.Run(ctx, time.Second) // stops when ctx is cancelled
 		}
-		return nil
+		return nil, nil
 	}
 
 	o := broker.Options{Group: envOr("KERNEL_EVENT_GROUP", "kernel"), Log: log}
@@ -78,7 +78,7 @@ func setupEvents(ctx context.Context, log *slog.Logger, outbox *postgres.Outbox,
 		log.Warn("a broker without Postgres has no outbox: an event can be lost if the process dies between a commit and its publish")
 	}
 	*opts = append(*opts, kernel.WithBus(bus))
-	return nil
+	return bus, nil
 }
 
 // storageName says which storage the environment chose, for messages.

@@ -201,3 +201,12 @@ section.card.split-main, aside.card.split-side, section.card.split-side { gap: 0
   .kpi-sub { display: none; }
   .toast { bottom: 84px; }
 }
+
+/* admin additions: encryption chip, severity rows, small forms */
+.chip-bad { color: var(--bad); border-color: #F4C7C3; background: var(--bad-bg); }
+.att-body span:first-child { font-weight: 600; }
+.limit-form { display: grid; gap: 8px; }
+.limit-form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.limit-form .input { width: 100%; }
+.table td .btn { white-space: nowrap; }
+.inline-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

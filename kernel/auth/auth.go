@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -250,4 +251,57 @@ func checkScopes(what string, names []string) error {
 		}
 	}
 	return nil
+}
+
+// KeyStatus describes one API key for the admin page. The key itself is never
+// known to the kernel, only its hash.
+type KeyStatus struct {
+	Name     string
+	Provider string
+	Subject  string
+	Tenant   string
+	Scopes   []string
+	Operator bool
+	LastUsed time.Time // zero when the key was never used
+	Requests int64
+	Revoked  bool
+}
+
+// Keys lists the API keys of every api_key provider, by name.
+func (c *Chain) Keys() []KeyStatus {
+	var out []KeyStatus
+	for _, p := range c.providers {
+		ap, ok := p.(*apiKeyProvider)
+		if !ok {
+			continue
+		}
+		for _, rec := range *ap.keys.Load() {
+			ks := KeyStatus{Name: rec.name, Provider: ap.name, Subject: rec.caller.Subject, Tenant: rec.caller.Tenant,
+				Scopes: rec.caller.Scopes.List(), Operator: rec.caller.Kind == sdk.Operator,
+				Requests: rec.stat.count.Load(), Revoked: rec.stat.revoked.Load()}
+			if ns := rec.stat.last.Load(); ns != 0 {
+				ks.LastUsed = time.Unix(0, ns)
+			}
+			out = append(out, ks)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// RevokeKey stops the API key with this name at once. It lasts until the keys
+// file is read again. It reports whether a key has that name.
+func (c *Chain) RevokeKey(name string) bool {
+	found := false
+	for _, p := range c.providers {
+		if ap, ok := p.(*apiKeyProvider); ok {
+			for _, rec := range *ap.keys.Load() {
+				if rec.name == name {
+					rec.stat.revoked.Store(true)
+					found = true
+				}
+			}
+		}
+	}
+	return found
 }

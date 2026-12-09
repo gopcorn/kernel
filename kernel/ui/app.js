@@ -8,9 +8,11 @@
   "use strict";
 
   var REFRESH_MS = 10000;
+  var IDLE_MS = 15 * 60 * 1000; // the page forgets the token after this long without a click or a key
   var FIRST_FOLLOW_UP_MS = 4000;
   var MIN_WINDOW_MS = 3000; // the shortest window a rate is measured over
   var $ = function (id) { return document.getElementById(id); };
+  var VIEWS = ["overview", "features", "operations", "events", "storage", "access", "audit"];
 
   var state = {
     token: "",
@@ -27,6 +29,9 @@
     selected: "",
     featureFilter: "all", featureQuery: "",
     opFilter: "all", opQuery: "",
+    security: null, events: null, storage: null, limits: null, processes: [],
+    audit: null, auditFilter: "all", auditQuery: "", tokens: null, keys: null,
+    lastActive: Date.now(),
     timer: 0, loading: false
   };
   try { state.token = sessionStorage.getItem("kernel-admin-token") || ""; } catch (e) { state.token = ""; }
@@ -217,6 +222,20 @@
       items.push({ kind: "bad", tag: "Not ready", title: "The kernel reports " + r.status,
         detail: r.failing && r.failing.length ? "Failing checks: " + r.failing.join(", ") + "." : "Load balancers will stop sending it traffic.", view: "overview" });
     }
+    var sec = state.security;
+    if (isRemotePlainHTTP()) {
+      items.push({ kind: "bad", tag: "High", title: "The admin page is served over plain HTTP", detail: "Anyone on the network path can read the admin token. Set KERNEL_TLS_CERT and KERNEL_TLS_KEY, or put TLS in front of the kernel.", view: "access" });
+    }
+    if (sec && sec.default_admin_token) {
+      items.push({ kind: "warn", tag: "Medium", title: "The public development admin token is in use", detail: "KERNEL_ADMIN_TOKEN has the value that kernelctl dev uses. Use a tokens file with one token for each person.", view: "access" });
+    }
+    if (sec && sec.admin_tokens_all_scopes > 0 && !(sec.admin_tokens_all_scopes === 1 && sec.default_admin_token)) {
+      items.push({ kind: "warn", tag: "Medium", title: plural(sec.admin_tokens_all_scopes, "admin token") + " can do everything", detail: "A token with the * scope has every right. Give people scoped tokens instead.", view: "access" });
+    }
+    var ev = state.events;
+    if (ev && ev.waiting > 0 && ev.oldest_age_ms > 60000) {
+      items.push({ kind: "warn", tag: "Medium", title: plural(ev.waiting, "event") + " wait in the outbox", detail: "The oldest has waited " + fmtAge(ev.oldest_age_ms) + ". Check the broker.", view: "events" });
+    }
     state.features.forEach(function (f) {
       if (f.circuit === "open") items.push({ kind: "bad", tag: "Circuit open", title: f.name + " is failing", detail: "Calls get 503 circuit_open until the cooldown ends.", view: "features", feature: f.name });
       else if (f.circuit === "half-open") items.push({ kind: "warn", tag: "Half-open", title: f.name + " is being tested", detail: "One probe call is let through to see if it has recovered.", view: "features", feature: f.name });
@@ -242,6 +261,37 @@
 
   // ---------- loading ----------
 
+  // isRemotePlainHTTP is true when this page came over HTTP from another computer.
+  // On the same computer (development), plain HTTP is normal, so it is not flagged.
+  function isRemotePlainHTTP() {
+    var h = location.hostname;
+    return location.protocol === "http:" && h !== "localhost" && h !== "127.0.0.1" && h !== "[::1]" && h !== "::1";
+  }
+  function fmtAge(ms) {
+    var s = Math.round(ms / 1000);
+    return s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : Math.round(s / 3600) + " h";
+  }
+  function fmtWhen(iso) {
+    if (!iso) return "never";
+    var d = new Date(iso), s = (Date.now() - d.getTime()) / 1000;
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.round(s / 60) + " min ago";
+    if (s < 172800) return Math.round(s / 3600) + " h ago";
+    return d.toLocaleDateString();
+  }
+  function optional(path) { return api("GET", path).catch(function () { return null; }); }
+
+  // loadExtra reads what only some views need.
+  function loadExtra() {
+    var jobs = [];
+    if (state.view === "audit") jobs.push(api("GET", "/admin/audit?limit=500").then(function (a) { state.audit = a; }).catch(function () { state.audit = null; }));
+    if (state.view === "access") {
+      jobs.push(optional("/admin/tokens").then(function (t) { state.tokens = t; }));
+      jobs.push(optional("/admin/keys").then(function (k) { state.keys = k; }));
+    }
+    return jobs.length ? Promise.all(jobs).then(render) : Promise.resolve();
+  }
+
   function load() {
     if (state.loading) return Promise.resolve();
     state.loading = true;
@@ -253,8 +303,10 @@
       api("GET", "/admin/features"),
       api("GET", "/admin/catalog").catch(function () { return []; }),
       api("GET", "/admin/policy").catch(function () { return null; }),
-      readyReq, metricsReq
+      readyReq, metricsReq,
+      optional("/admin/security"), optional("/admin/events"), optional("/admin/storage"), optional("/admin/limits"), optional("/admin/processes")
     ]).then(function (res) {
+      state.security = res[5]; state.events = res[6]; state.storage = res[7]; state.limits = res[8]; state.processes = res[9] || [];
       state.features = res[0] || [];
       state.catalog = res[1] || [];
       state.policy = res[2];
@@ -273,6 +325,7 @@
         state.selected = first ? first.name : "";
       }
       render();
+      return loadExtra();
     }).catch(function (e) {
       if (e.status === 401) { disconnect("That token is no longer accepted."); return; }
       toast(e.message, true);
@@ -301,11 +354,15 @@
       if (a.getAttribute("data-view") === state.view) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     });
-    ["overview", "features", "operations", "access"].forEach(function (v) { $("view-" + v).hidden = v !== state.view; });
+    $("enc-chip").hidden = !isRemotePlainHTTP();
+    VIEWS.forEach(function (v) { $("view-" + v).hidden = v !== state.view; });
     if (state.view === "overview") renderOverview();
     if (state.view === "features") renderFeatures();
     if (state.view === "operations") renderOperations();
     if (state.view === "access") renderAccess();
+    if (state.view === "events") renderEvents();
+    if (state.view === "storage") renderStorage();
+    if (state.view === "audit") renderAudit();
   }
 
   function kpi(label, value, sub, bad) {
@@ -334,7 +391,9 @@
         kpi("Requests per second", w && w.rate !== null ? fmtRate(w.rate) : "–", w && w.rate !== null ? windowLabel() : "measuring, back in a few seconds"),
         kpi("Server errors (5xx)", w ? fmtPct(w.c5, w.total) : "–", windowLabel(), w && w.c5 > 0),
         kpi("p95 latency", w ? fmtLatency(w.p95) : "–", "handler time, " + windowLabel()),
-        kpi("In flight", state.prom && state.prom.inflight !== null ? fmtInt(state.prom.inflight) : "–", "requests running now")
+        state.events && (state.events.durable || state.events.waiting > 0)
+          ? kpi("Events waiting", fmtInt(state.events.waiting), state.events.waiting ? "in the outbox, the oldest " + fmtAge(state.events.oldest_age_ms) : "in the outbox", state.events.waiting > 0 && state.events.oldest_age_ms > 60000)
+          : kpi("In flight", state.prom && state.prom.inflight !== null ? fmtInt(state.prom.inflight) : "–", "requests running now")
       ];
     }
     fill($("ov-kpis"), kpis);
@@ -354,6 +413,7 @@
       return el("tr", {}, [
         el("td", {}, [el("span", { class: "name", text: f.name }), f.version ? " " : null, f.version ? el("span", { class: "name-sub", text: f.version }) : null]),
         el("td", {}, [pill(s.text, s.kind)]),
+        el("td", { class: f.process ? "" : "dim", text: f.process ? "features process" : "kernel" }),
         el("td", { class: "num", text: fw && fw.rate !== null ? fmtRate(fw.rate) : "–" }),
         el("td", { class: "num" + (fw && fw.c5 > 0 ? " bad-text" : ""), text: fw ? fmtPct(fw.c5, fw.total) : "–" }),
         el("td", { class: "num", text: fw ? fmtLatency(fw.p95) : "–" })
@@ -368,6 +428,8 @@
       return el("div", {}, [el("dt", { text: row[0] }), el("dd", { class: row[2] && row[1] > 0 ? "bad-text" : "", text: total ? fmtPct(row[1], total) : "–" })]);
     }));
 
+    renderSecurityCard();
+    renderStorageCard();
     var auth = state.prom ? state.prom.auth : {};
     var names = Object.keys(auth).filter(function (p) { return p; });
     var rows = names.map(function (p) {
@@ -376,6 +438,33 @@
     });
     if (auth[""]) rows.push(el("li", {}, [el("span", { class: "muted", text: "anonymous" }), el("span", { class: "small muted", text: fmtInt(auth[""].none) + " requests" })]));
     fill($("ov-signin"), rows.length ? rows : [el("li", { class: "empty" }, [state.metricsAllowed ? "No sign-in config: every caller is anonymous." : "This token lacks the metrics scope."])]);
+  }
+
+  function row(label, value) { return el("li", {}, [el("span", { text: label }), value]); }
+
+  function renderSecurityCard() {
+    var sec = state.security, f = sec && sec.facts;
+    if (!sec) { fill($("ov-security"), [el("li", { class: "empty" }, ["This token cannot read the security summary."])]); return; }
+    var plain = !(f && f.tls) && isRemotePlainHTTP();
+    var items = [
+      row("Admin connection", pill(isRemotePlainHTTP() ? "Plain HTTP" : (f && f.tls ? "TLS" : "Local"), isRemotePlainHTTP() ? "bad" : "ok")),
+      row("Admin address", f ? pill(f.admin_separate ? "Separate" : "Same as the API", f.admin_separate ? "ok" : "warn") : el("span", { class: "dim", text: "–" })),
+      row("Admin tokens", el("span", { class: "small", text: sec.admin_tokens + (sec.admin_tokens_all_scopes ? " · " + sec.admin_tokens_all_scopes + " with *" : "") })),
+      f && f.socket_private !== undefined ? row("Features socket", pill(f.socket_private ? "Private, same user" : "Not checked", f.socket_private ? "ok" : "warn")) : null,
+      f && f.storage_isolation ? row("Feature SQL isolation", pill(f.storage_isolation === "shared" ? "Shared account" : "Own " + f.storage_isolation, f.storage_isolation === "shared" ? "warn" : "ok")) : null,
+      row("Failed admin sign-ins, 1 h", el("span", { text: String(sec.failed_admin_signins_1h) }))
+    ];
+    void plain;
+    fill($("ov-security"), items);
+  }
+
+  function renderStorageCard() {
+    var st = state.storage;
+    if (!st) { fill($("ov-storage"), [el("li", { class: "empty" }, ["This token cannot read the storage state."])]); return; }
+    var rows = (st.backends || []).map(function (b) {
+      return row(cap(b.kind) + (b.open ? " · " + b.open + (b.max ? " of " + b.max : "") + " connections" : ""), pill(b.healthy ? "Healthy" : "Down", b.healthy ? "ok" : "bad"));
+    });
+    fill($("ov-storage"), rows.length ? rows : [el("li", { class: "empty" }, [st.note || "The data is in memory."])]);
   }
 
   // ---------- features ----------
@@ -411,7 +500,8 @@
         el("td", {}, [switchButton(f)]),
         el("td", {}, [el("div", { class: "meter-row" }, [meter(f.enabled ? pct : 0), el("span", { text: !f.enabled ? "Nobody (off)" : pct >= 100 ? "Everyone" : pct + "%" })])]),
         el("td", { class: tenants ? "" : "dim", text: tenants || "None" }),
-        el("td", {}, [circuit])
+        el("td", {}, [circuit]),
+        el("td", {}, [f.process ? el("div", { class: "stack-2" }, [el("span", { text: processName(f.process) }), el("span", { class: "name-sub", text: "generation " + f.generation })]) : el("span", { class: "dim", text: "kernel" })])
       ]);
     }));
     // Don't rebuild the detail while someone is typing in it.
@@ -427,6 +517,33 @@
       onclick: function () {
         act(api("PUT", "/admin/features/" + encodeURIComponent(f.name), { enabled: !f.enabled }), f.name + " switched " + (f.enabled ? "off" : "on") + ".");
       } });
+  }
+
+  function processName(p) { return p; }
+
+  function limitsPanel() {
+    var l = state.limits;
+    if (!l) return null;
+    var can = holds("limits:write");
+    var rl = l.rate_limit || { per_second: 0, burst: 0 };
+    var t = el("input", { id: "lim-timeout", class: "input", type: "number", min: "100", max: "300000", value: String(l.timeout_ms), disabled: !can });
+    var m = el("input", { id: "lim-inflight", class: "input", type: "number", min: "0", value: String(l.max_in_flight), disabled: !can });
+    var ps = el("input", { id: "lim-rate", class: "input", type: "number", min: "0", step: "any", value: String(rl.per_second), disabled: !can });
+    var bu = el("input", { id: "lim-burst", class: "input", type: "number", min: "0", value: String(rl.burst), disabled: !can });
+    var form = el("form", { class: "limit-form", onsubmit: function (ev) {
+      ev.preventDefault();
+      var body = { timeout_ms: Number(t.value), max_in_flight: Number(m.value), rate_limit: { per_second: Number(ps.value), burst: Number(bu.value), ops: (rl.ops || {}) } };
+      act(api("PUT", "/admin/limits", body), "Limits changed. They last until the kernel restarts.");
+    } }, [
+      el("label", { for: "lim-timeout" }, ["Timeout (ms)", t]),
+      el("label", { for: "lim-inflight" }, ["Requests in flight (0 = no limit)", m]),
+      el("label", { for: "lim-rate" }, ["Rate limit for each caller and operation, per second (0 = none)", ps]),
+      el("label", { for: "lim-burst" }, ["Burst", bu]),
+      el("button", { type: "submit", class: "btn btn-sm", disabled: !can, text: "Change limits" }),
+      can ? null : el("span", { class: "small muted", text: "Needs the limits:write scope." })
+    ]);
+    return el("div", { class: "detail-sec" }, [el("span", { class: "sec-title", text: "Limits" }),
+      el("span", { class: "small muted", text: l.in_flight + " running now. A change lasts until the kernel restarts, and goes to the audit log." }), form]);
   }
 
   function renderDetail() {
@@ -478,6 +595,8 @@
         pill(s.text, s.kind)
       ]),
       allowed ? null : el("p", { class: "detail-foot", text: "This token may look but not change " + f.name + ". It needs flags:write." }),
+      f.process ? el("div", { class: "detail-sec" }, [el("span", { class: "sec-title", text: "Where it runs" }),
+        el("span", { class: "small muted", text: "Features process " + f.process + ", generation " + f.generation + ". If that process restarts, calls to this feature answer 503 until it joins the kernel again. It joins by itself." })]) : null,
       el("div", { class: "detail-sec" }, [el("div", { class: "detail-row" }, [
         el("div", { class: "stack-2" }, [el("span", { class: "sec-title", text: "Global switch" }),
           el("span", { class: "small muted", text: f.enabled ? "On for everyone, except tenant switches." : "Off for everyone, except tenant switches." })]),
@@ -490,6 +609,7 @@
       ]),
       el("div", { class: "detail-sec" }, [el("span", { class: "sec-title", text: "Tenant switches" })].concat(tenantRows, [form])),
       el("div", { class: "detail-sec" }, [el("span", { class: "sec-title", text: "Circuit" }), el("span", { class: "small muted", text: circuitText })]),
+      limitsPanel(),
       ops.length ? el("div", { class: "detail-sec" }, [
         el("div", { class: "detail-row" }, [el("span", { class: "sec-title", text: "Operations" }), el("a", { href: "#operations", text: "All operations", onclick: function () { state.opQuery = f.name + "."; } })]),
         el("ul", { class: "list stack-6" }, ops)
@@ -549,6 +669,54 @@
 
   // ---------- access ----------
 
+  function renderTokens() {
+    var box = $("ac-tokens"), list = state.tokens;
+    if (!list) { fill(box, [el("div", { class: "card-head" }, [el("div", { class: "stack-2" }, [el("h2", { text: "Admin tokens" }), el("span", { class: "small muted", text: "This token cannot list the admin tokens. It needs the tokens:read scope." })])])]); return; }
+    var can = holds("tokens:write");
+    fill(box, [
+      el("div", { class: "card-head" }, [el("div", { class: "stack-2" }, [el("h2", { text: "Admin tokens" }), el("span", { class: "small muted", text: "From the tokens file. The kernel never shows a token, only its name." })])]),
+      el("div", { class: "scroll" }, [el("table", { class: "table" }, [
+        el("thead", {}, [el("tr", {}, ["Name", "Scopes", "Last used", "Expires", "From", ""].map(function (h) { return el("th", { text: h }); }))]),
+        el("tbody", {}, list.map(function (t) {
+          var all = (t.scopes || []).indexOf("*") >= 0;
+          return el("tr", {}, [
+            el("td", {}, [el("span", { class: "name", text: t.name }), all ? " " : null, all ? pill("all scopes", "bad") : null, t.revoked ? " " : null, t.revoked ? pill("revoked", "off") : null]),
+            el("td", { class: "code-sm", text: (t.scopes || []).join(", ") }),
+            el("td", { text: fmtWhen(t.last_used) }),
+            el("td", { text: t.expires ? new Date(t.expires).toLocaleDateString() : "never" }),
+            el("td", { class: "small muted", text: t.last_from || "–" }),
+            el("td", {}, [el("button", { type: "button", class: "btn btn-sm", disabled: !can || t.revoked || (state.me && t.name === state.me.name), text: "Revoke",
+              onclick: function () { act(api("POST", "/admin/tokens/" + encodeURIComponent(t.name) + "/revoke").then(loadExtra), "Revoked " + t.name + " until the kernel restarts."); } })])
+          ]);
+        }))
+      ])]),
+      el("p", { class: "card-foot", text: "A revoke lasts until the kernel restarts. To remove a token for good, remove it from the tokens file. Add an expires date to a token in the file to end it by itself." })
+    ]);
+  }
+
+  function renderKeys() {
+    var box = $("ac-keys"), list = state.keys;
+    if (!list) { fill(box, [el("div", { class: "card-head" }, [el("div", { class: "stack-2" }, [el("h2", { text: "API keys" }), el("span", { class: "small muted", text: "This token cannot list the API keys. It needs the keys:read scope." })])])]); return; }
+    var can = holds("keys:write");
+    fill(box, [
+      el("div", { class: "card-head" }, [el("div", { class: "stack-2" }, [el("h2", { text: "API keys" }), el("span", { class: "small muted", text: "The kernel keeps only hashes. A key that was never used can go." })])]),
+      list.length ? el("div", { class: "scroll" }, [el("table", { class: "table" }, [
+        el("thead", {}, [el("tr", {}, ["Key", "Subject", "Tenant", "Scopes", "Last used", "Requests", ""].map(function (h, i) { return el("th", { class: i === 5 ? "num" : "", text: h }); }))]),
+        el("tbody", {}, list.map(function (k) {
+          return el("tr", {}, [
+            el("td", {}, [el("span", { class: "name", text: k.name }), k.operator ? " " : null, k.operator ? pill("operator", "admin") : null, k.revoked ? " " : null, k.revoked ? pill("revoked", "off") : null]),
+            el("td", { text: k.subject }), el("td", { class: k.tenant ? "" : "dim", text: k.tenant || "–" }),
+            el("td", { class: "code-sm", text: (k.scopes || []).join(", ") || "–" }),
+            el("td", {}, [k.last_used ? fmtWhen(k.last_used) : pill("never used", "warn")]),
+            el("td", { class: "num", text: fmtInt(k.requests) }),
+            el("td", {}, [el("button", { type: "button", class: "btn btn-sm", disabled: !can || k.revoked, text: "Revoke",
+              onclick: function () { act(api("POST", "/admin/keys/" + encodeURIComponent(k.name) + "/revoke").then(loadExtra), "Revoked " + k.name + " until the keys file is read again."); } })])
+          ]);
+        }))
+      ])]) : el("p", { class: "empty", text: "No API keys are loaded." })
+    ]);
+  }
+
   function renderAccess() {
     var auth = state.prom ? state.prom.auth : {};
     var names = Object.keys(auth).filter(function (p) { return p; });
@@ -581,6 +749,8 @@
       el("p", { class: "small muted", text: "Your actions are written to the audit log under this name, never the token itself." })
     ]);
 
+    renderTokens();
+    renderKeys();
     var p = state.policy;
     var box = $("ac-policy");
     if (!p) { fill(box, [el("p", { class: "empty", text: "The policy could not be read with this token." })]); return; }
@@ -610,6 +780,80 @@
     ]);
   }
 
+  // ---------- events ----------
+
+  function renderEvents() {
+    var ev = state.events;
+    if (!ev) { fill($("ev-kpis"), []); fill($("ev-rows"), []); $("ev-note").textContent = "This token cannot read the events (it needs the read scope)."; return; }
+    fill($("ev-kpis"), [
+      kpi("Waiting in the outbox", fmtInt(ev.waiting), ev.waiting ? "the oldest has waited " + fmtAge(ev.oldest_age_ms) : (ev.durable ? "nothing waits" : "no outbox"), ev.waiting > 0 && ev.oldest_age_ms > 60000),
+      kpi("Retries", fmtInt(ev.retries), "failed handler runs since this kernel started"),
+      kpi("Dead letters", fmtInt(ev.dead_letters), "moved to a dead-letter topic since this kernel started", ev.dead_letters > 0)
+    ]);
+    $("ev-mode").textContent = ev.durable ? "Postgres outbox" : "no durable outbox";
+    var can = holds("events:write");
+    fill($("ev-rows"), (ev.topics || []).map(function (t) {
+      return el("tr", {}, [
+        el("td", { class: "mono", text: t.topic }),
+        el("td", { class: (t.subscribers || []).length ? "" : "dim", text: (t.subscribers || []).join(", ") || "nobody" }),
+        el("td", { class: "num" }, [t.waiting ? pill(String(t.waiting), "warn") : "0"]),
+        el("td", { class: "num", text: fmtInt(t.retries) }),
+        el("td", { class: "num" }, [t.dead_letters ? pill(String(t.dead_letters), "bad") : "0"]),
+        el("td", {}, [el("button", { type: "button", class: "btn btn-sm", disabled: !can || !t.dead_letters, text: "Replay dead letters",
+          onclick: function () { act(api("POST", "/admin/events/replay", { topic: t.topic }).then(function (r) { toast("Moved " + plural(r.moved, "event") + " back to " + t.topic + "."); }), "Replay finished."); } })])
+      ]);
+    }));
+    if (!(ev.topics || []).length) fill($("ev-rows"), [el("tr", {}, [el("td", { colspan: "6", class: "empty", text: "No topic has had an event or a handler yet." })])]);
+    $("ev-note").textContent = "Repair the cause first. A replayed event goes to its handlers again, and each replay is written to the audit log. " + (can ? "" : "Replay needs the events:write scope.");
+  }
+
+  // ---------- storage ----------
+
+  function renderStorage() {
+    var st = state.storage;
+    if (!st) { fill($("st-backends"), []); fill($("st-migrations"), []); $("st-note").textContent = "This token cannot read the storage state."; return; }
+    fill($("st-backends"), (st.backends || []).map(function (b) {
+      return el("tr", {}, [el("td", { class: "name", text: cap(b.kind) }),
+        el("td", {}, [pill(b.healthy ? "Healthy" : "Down", b.healthy ? "ok" : "bad"), b.error ? el("span", { class: "small muted", text: " " + b.error }) : null]),
+        el("td", { class: "num", text: b.open ? b.open + (b.max ? " of " + b.max : "") : "–" }),
+        el("td", { class: "small muted", text: b.detail || "" })]);
+    }));
+    $("st-note").textContent = st.note || "";
+    var ms = st.migrations || [];
+    fill($("st-migrations"), ms.length ? ms.map(function (m) {
+      return el("tr", {}, [el("td", { class: "name", text: m.feature }), el("td", { class: "mono", text: m.file }),
+        el("td", { text: m.applied_at ? new Date(m.applied_at).toLocaleString() : "" }), el("td", { class: "mono", text: (m.checksum || "").slice(0, 12) })]);
+    }) : [el("tr", {}, [el("td", { colspan: "4", class: "empty", text: "No feature has SQL migrations." })])]);
+  }
+
+  // ---------- audit ----------
+
+  function renderAudit() {
+    var filters = [
+      { id: "all", label: "All", test: function () { return true; } },
+      { id: "changes", label: "Changes", test: function (e) { return e.outcome === "ok"; } },
+      { id: "refusals", label: "Refusals", test: function (e) { return e.outcome !== "ok" && e.outcome !== "error"; } },
+      { id: "policy", label: "Policy", test: function (e) { return e.action.indexOf("policy") === 0; } },
+      { id: "replays", label: "Replays", test: function (e) { return e.action.indexOf("events.replay") === 0; } }
+    ];
+    var list = state.audit || [];
+    fill($("au-filters"), filters.map(function (fl) {
+      return el("button", { type: "button", "aria-pressed": String(state.auditFilter === fl.id), text: fl.label + " " + list.filter(fl.test).length,
+        onclick: function () { state.auditFilter = fl.id; renderAudit(); } });
+    }));
+    var test = filters.filter(function (fl) { return fl.id === state.auditFilter; })[0].test;
+    var q = state.auditQuery.trim().toLowerCase();
+    var shown = list.filter(function (e) { return test(e) && (!q || (e.actor + " " + e.action + " " + (e.feature || "") + " " + e.outcome).toLowerCase().indexOf(q) >= 0); });
+    $("au-empty").hidden = shown.length > 0;
+    fill($("au-rows"), shown.map(function (e) {
+      var kind = e.outcome === "ok" ? "ok" : e.outcome === "error" ? "warn" : "bad";
+      var detail = Object.keys(e.detail || {}).sort().map(function (k) { return k + ": " + e.detail[k]; }).join(" · ");
+      return el("tr", {}, [el("td", { class: "small", text: new Date(e.time).toLocaleTimeString() }), el("td", { class: e.actor ? "name" : "dim", text: e.actor || "unknown" }),
+        el("td", { class: "mono", text: e.action }), el("td", { class: e.feature ? "" : "dim", text: e.feature || "–" }),
+        el("td", {}, [pill(e.outcome, kind)]), el("td", { class: "small muted", text: detail }), el("td", { class: "small muted", text: e.remote || "" })]);
+    }));
+  }
+
   // ---------- connect, navigation ----------
 
   function showApp(on) { $("connect").hidden = on; $("app").hidden = !on; }
@@ -635,8 +879,8 @@
 
   function route() {
     var v = (location.hash || "").replace("#", "");
-    state.view = ["overview", "features", "operations", "access"].indexOf(v) >= 0 ? v : "overview";
-    if (!$("app").hidden) { render(); window.scrollTo(0, 0); }
+    state.view = VIEWS.indexOf(v) >= 0 ? v : "overview";
+    if (!$("app").hidden) { render(); window.scrollTo(0, 0); loadExtra(); }
   }
 
   $("login").addEventListener("submit", function (ev) {
@@ -653,6 +897,19 @@
   $("refresh").addEventListener("click", function () { load(); });
   $("feat-search").addEventListener("input", function (ev) { state.featureQuery = ev.target.value; renderFeatures(); });
   $("op-search").addEventListener("input", function (ev) { state.opQuery = ev.target.value; renderOperations(); });
+  $("au-search").addEventListener("input", function (ev) { state.auditQuery = ev.target.value; renderAudit(); });
+  $("au-export").addEventListener("click", function () {
+    api("GET", "/admin/audit?limit=1000&format=jsonl", null, true).then(function (text) {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "application/x-ndjson" }));
+      a.download = "kernel-audit.jsonl";
+      document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function (e) { toast(e.message, true); });
+  });
+  ["click", "keydown", "pointerdown"].forEach(function (n) { document.addEventListener(n, function () { state.lastActive = Date.now(); }, true); });
+  setInterval(function () {
+    if (!$("app").hidden && Date.now() - state.lastActive > IDLE_MS) disconnect("The page forgot the token after 15 minutes without use.");
+  }, 30000);
   window.addEventListener("hashchange", route);
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && !$("app").hidden) load(); });
 

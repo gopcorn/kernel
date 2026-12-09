@@ -34,3 +34,6 @@ func (k *Kernel) entries() map[string]*entry {
 	}
 	return out
 }
+
+// FeatureNames returns the names of the loaded features, in order.
+func (k *Kernel) FeatureNames() []string { return k.featureNames() }

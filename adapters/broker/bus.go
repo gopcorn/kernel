@@ -60,6 +60,56 @@ type Bus struct {
 
 	mu     sync.Mutex
 	topics map[string][]sdk.EventHandler
+
+	statMu sync.Mutex
+	stats  map[string]*TopicCounts
+}
+
+// TopicCounts counts what happened to the events of one topic since the process started.
+type TopicCounts struct {
+	Retries     int64 // times a handler failed and was tried again
+	DeadLetters int64 // events moved to the dead-letter topic
+}
+
+// Counts returns what the bus counted for each topic.
+func (x *Bus) Counts() map[string]TopicCounts {
+	x.statMu.Lock()
+	defer x.statMu.Unlock()
+	out := make(map[string]TopicCounts, len(x.stats))
+	for t, c := range x.stats {
+		out[t] = *c
+	}
+	return out
+}
+
+func (x *Bus) count(topic string, fn func(*TopicCounts)) {
+	x.statMu.Lock()
+	defer x.statMu.Unlock()
+	if x.stats == nil {
+		x.stats = map[string]*TopicCounts{}
+	}
+	c := x.stats[topic]
+	if c == nil {
+		c = &TopicCounts{}
+		x.stats[topic] = c
+	}
+	fn(c)
+}
+
+// Topics lists the topics that have a handler.
+func (x *Bus) Topics() []string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	out := make([]string, 0, len(x.topics))
+	for t := range x.topics {
+		out = append(out, t)
+	}
+	return out
+}
+
+// Replay moves the dead letters of a topic back, once. It uses the group of this bus.
+func (x *Bus) Replay(ctx context.Context, topic string) (int, error) {
+	return Replay(ctx, x.b, topic, x.opt.Group, 3*time.Second)
 }
 
 // NewBus returns a bus. ctx bounds every consumer it starts.
@@ -115,6 +165,7 @@ func (x *Bus) dispatch(ctx context.Context, m Message) error {
 	for _, h := range handlers {
 		if err := x.attempt(ctx, h, m); err != nil {
 			x.opt.Log.Error("event dead-lettered", "topic", m.Topic, "err", err)
+			x.count(m.Topic, func(c *TopicCounts) { c.DeadLetters++ })
 			if perr := x.b.Publish(ctx, Message{Topic: DeadLetterTopic(m.Topic), Payload: m.Payload}); perr != nil {
 				dlqErr = perr
 			}
@@ -132,6 +183,7 @@ func (x *Bus) attempt(ctx context.Context, h sdk.EventHandler, m Message) (err e
 			return nil
 		}
 		x.opt.Log.Warn("event handler failed", "topic", m.Topic, "attempt", i, "err", err)
+		x.count(m.Topic, func(c *TopicCounts) { c.Retries++ })
 		if i == x.opt.MaxAttempts {
 			break
 		}

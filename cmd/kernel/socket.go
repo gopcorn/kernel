@@ -57,7 +57,7 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	rf := remoteFeature{
-		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), process: in.GetProcess(),
+		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), process: in.GetProcess(), since: time.Now(),
 		ops: in.GetOps(), features: newInvoker(conn),
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
 	}
@@ -111,9 +111,10 @@ func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*ker
 // an ordinary sdk.Feature whose operations forward to that process.
 type remoteFeature struct {
 	name      string
-	version   string // from sdk.Versioned in the features process, or ""
-	inProcess int    // how many features the sending process has (0 from an older client)
-	process   string // the name of the features process, for the admin API
+	version   string    // from sdk.Versioned in the features process, or ""
+	inProcess int       // how many features the sending process has (0 from an older client)
+	process   string    // the name of the features process, for the admin API
+	since     time.Time // when it said hello
 	ops       []*kernelv1.OpInfo
 	features  *invoker // calls to the features process, on streams
 
@@ -130,7 +131,7 @@ func (f remoteFeature) Meta() map[string]string {
 	if f.process == "" {
 		return nil
 	}
-	return map[string]string{"process": f.process}
+	return map[string]string{"process": f.process, "since": f.since.UTC().Format(time.RFC3339)}
 }
 
 // Version makes the kernel show the version that the features process sent.
