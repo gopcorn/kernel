@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.4](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.3...cmd/kernelctl/v0.1.4) (2026-12-09)
+
+
+### Features
+
+* a features process can join a running kernel; kernelctl shows process and generation ([50b6b9a](https://github.com/gopcorn/kernel/commit/50b6b9a78d8a53002883b8b8e906617592f1a8a5))
+* block an address after failed admin sign-ins, socket secret and user allow-list, fuzz tests, vulnerability and provenance checks in CI ([c9f14aa](https://github.com/gopcorn/kernel/commit/c9f14aa72931ac977ec93bee28a6547e76da038e))
+* **cmd/kernelctl:** TLS settings for the admin client and --admin-addr for dev ([5d00d75](https://github.com/gopcorn/kernel/commit/5d00d75c36ad42acec9cf74190ed586f5802484e))
+* refuse a broker without an outbox unless KERNEL_EVENTS=at-most-once; set socket message limits ([f1ca4ad](https://github.com/gopcorn/kernel/commit/f1ca4ad5ba92b3f1a923f8656bf8b83705438c54))
+* road to v1 (phases 1 to 5): security, compatibility, speed, admin UI, hardening ([9662a1c](https://github.com/gopcorn/kernel/commit/9662a1c374c7e23e4ba9753cbdd253bc17c0feeb))
+
 ## [0.1.3](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.2...cmd/kernelctl/v0.1.3) (2026-12-09)
 
 
