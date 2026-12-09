@@ -184,6 +184,11 @@ message EventRequest {
 // An older kernel sends an empty reply: no capabilities.
 message HelloReply {
   repeated string enforces = 1; // "requires", "headers", "guards"; also "sql" and "enabled" for what the socket offers
+  // session names this connection. The features process sends it in the
+  // metadata key "x-kernel-session" on every later call, and in a hello for
+  // another feature. The kernel lets a session use only the features that it
+  // said hello for. An older kernel sends no session.
+  string session = 2;
 }
 
 message CallRequest {

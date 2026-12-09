@@ -46,7 +46,7 @@ func toStatus(err error) error {
 }
 
 func (s *socketServer) StoreGet(ctx context.Context, in *kernelv1.StoreKey) (*kernelv1.StoreValue, error) {
-	h, err := s.host(in.GetFeature())
+	h, err := s.hostFor(ctx, in.GetFeature())
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (s *socketServer) StoreGet(ctx context.Context, in *kernelv1.StoreKey) (*ke
 }
 
 func (s *socketServer) StorePut(ctx context.Context, in *kernelv1.StorePutRequest) (*kernelv1.Empty, error) {
-	h, err := s.host(in.GetFeature())
+	h, err := s.hostFor(ctx, in.GetFeature())
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (s *socketServer) StorePut(ctx context.Context, in *kernelv1.StorePutReques
 }
 
 func (s *socketServer) StoreDelete(ctx context.Context, in *kernelv1.StoreKey) (*kernelv1.Empty, error) {
-	h, err := s.host(in.GetFeature())
+	h, err := s.hostFor(ctx, in.GetFeature())
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (s *socketServer) StoreTx(stream kernelv1.Kernel_StoreTxServer) error {
 	if name == "" {
 		return status.Error(codes.InvalidArgument, "the first message must be Begin with the feature name")
 	}
-	h, err := s.host(name)
+	h, err := s.hostFor(stream.Context(), name)
 	if err != nil {
 		return err
 	}
@@ -154,12 +154,15 @@ func (s *socketServer) StoreTx(stream kernelv1.Kernel_StoreTxServer) error {
 
 // FeatureEnabled answers a features process that wants to know whether a
 // feature is switched on.
-func (s *socketServer) FeatureEnabled(_ context.Context, in *kernelv1.FeatureRef) (*kernelv1.Enabled, error) {
+func (s *socketServer) FeatureEnabled(ctx context.Context, in *kernelv1.FeatureRef) (*kernelv1.Enabled, error) {
+	if _, err := s.sessionOf(ctx); err != nil { // any joined process may ask; a stranger may not
+		return nil, err
+	}
 	return &kernelv1.Enabled{Enabled: s.k.Enabled(in.GetFeature())}, nil
 }
 
 func (s *socketServer) CacheGet(ctx context.Context, in *kernelv1.CacheKey) (*kernelv1.CacheValue, error) {
-	k, err := s.keyHandle(in.GetFeature(), in.GetSpace())
+	k, err := s.keyHandle(ctx, in.GetFeature(), in.GetSpace())
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +174,7 @@ func (s *socketServer) CacheGet(ctx context.Context, in *kernelv1.CacheKey) (*ke
 }
 
 func (s *socketServer) CacheSet(ctx context.Context, in *kernelv1.CacheSetRequest) (*kernelv1.Empty, error) {
-	k, err := s.keyHandle(in.GetFeature(), in.GetSpace())
+	k, err := s.keyHandle(ctx, in.GetFeature(), in.GetSpace())
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +182,7 @@ func (s *socketServer) CacheSet(ctx context.Context, in *kernelv1.CacheSetReques
 }
 
 func (s *socketServer) CacheDelete(ctx context.Context, in *kernelv1.CacheKey) (*kernelv1.Empty, error) {
-	k, err := s.keyHandle(in.GetFeature(), in.GetSpace())
+	k, err := s.keyHandle(ctx, in.GetFeature(), in.GetSpace())
 	if err != nil {
 		return nil, err
 	}
@@ -188,8 +191,8 @@ func (s *socketServer) CacheDelete(ctx context.Context, in *kernelv1.CacheKey) (
 
 // keyHandle returns the kernel's handle for a space the feature declared. The
 // kernel's Key panics for an undeclared space, so that becomes an error here.
-func (s *socketServer) keyHandle(feature, space string) (kh sdk.KeyHandle, err error) {
-	h, err := s.host(feature)
+func (s *socketServer) keyHandle(ctx context.Context, feature, space string) (kh sdk.KeyHandle, err error) {
+	h, err := s.hostFor(ctx, feature)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +205,7 @@ func (s *socketServer) keyHandle(feature, space string) (kh sdk.KeyHandle, err e
 }
 
 func (s *socketServer) Publish(ctx context.Context, in *kernelv1.PublishRequest) (*kernelv1.Empty, error) {
-	h, err := s.host(in.GetFeature())
+	h, err := s.hostFor(ctx, in.GetFeature())
 	if err != nil {
 		return nil, err
 	}

@@ -49,7 +49,10 @@ func Open(ctx context.Context, dsn string, maxConns int) (*sql.DB, error) {
 }
 
 // Storage implements the kernel's Storage (and Transactor) interfaces.
-type Storage struct{ db *sql.DB }
+type Storage struct {
+	db  *sql.DB
+	iso *isolation // set by IsolateSQL
+}
 
 // New wraps a pool. The pool must allow multiple statements per query (Open does).
 func New(db *sql.DB) *Storage { return &Storage{db: db} }
@@ -84,6 +87,11 @@ func (s *Storage) Prepare(ctx context.Context, feature string, migrations fs.FS)
 		"k VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY, "+
 		"v LONGBLOB NOT NULL)"); err != nil {
 		return fmt.Errorf("create kv table: %w", err)
+	}
+	if s.iso != nil {
+		if err := s.ensureUser(ctx, feature); err != nil {
+			return err
+		}
 	}
 	if migrations == nil {
 		return nil

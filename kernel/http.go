@@ -94,12 +94,21 @@ func writeResponse(w http.ResponseWriter, res sdk.Response) {
 	_, _ = w.Write(res.Body)
 }
 
-// Server returns an http.Server with timeouts set. A server with no timeouts
-// lets one slow client hold a connection open for ever.
-func (k *Kernel) Server(addr string) *http.Server {
+// Server returns an http.Server for the whole kernel (operations, admin API,
+// dashboard and metrics on one address), with timeouts set. A server with no
+// timeouts lets one slow client hold a connection open for ever.
+func (k *Kernel) Server(addr string) *http.Server { return k.serverFor(addr, k.Handler()) }
+
+// PublicServer is like Server, but it serves only PublicHandler.
+func (k *Kernel) PublicServer(addr string) *http.Server { return k.serverFor(addr, k.PublicHandler()) }
+
+// AdminServer is like Server, but it serves only AdminHandler.
+func (k *Kernel) AdminServer(addr string) *http.Server { return k.serverFor(addr, k.AdminHandler()) }
+
+func (k *Kernel) serverFor(addr string, h http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
-		Handler:           k.Handler(),
+		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		// WriteTimeout must be longer than the handler timeout (default 10s),

@@ -36,6 +36,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("kernel", flag.ContinueOnError)
 	addr := fs.String("addr", envOr("KERNEL_ADDR", ":8080"), "address to listen on (default: $KERNEL_ADDR or :8080)")
 	showVersion := fs.Bool("version", false, "print the version and exit")
+	adminAddr := fs.String("admin-addr", os.Getenv("KERNEL_ADMIN_ADDR"), "address for the admin API, the dashboard and /metrics (default: $KERNEL_ADMIN_ADDR; empty = on the main address)")
 	socket := fs.String("socket", os.Getenv("KERNEL_SOCKET"), "Unix socket for a features process (default: $KERNEL_SOCKET; empty = no features process)")
 	expect := fs.Int("expect", 0, "how many features must say hello on the socket before the kernel starts (0 = all features of the first features process)")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for those features")
@@ -104,6 +105,21 @@ func run(args []string) error {
 		}
 		defer db.Close()
 		store := mariadb.New(db)
+		// Each feature gets its own database user for its SQL, so one feature cannot
+		// read the tables of another. The account in MARIADB_DSN needs CREATE USER
+		// and GRANT OPTION. KERNEL_MARIADB_SQL=shared runs feature SQL with that
+		// account instead, as earlier versions did.
+		switch os.Getenv("KERNEL_MARIADB_SQL") {
+		case "", "isolated":
+			if err := store.IsolateSQL(dsn); err != nil {
+				return fmt.Errorf("mariadb: %w", err)
+			}
+			defer store.Close()
+		case "shared":
+			log.Warn("KERNEL_MARIADB_SQL=shared: the SQL of a feature runs with the kernel account, so features can read each other's tables")
+		default:
+			return errors.New("KERNEL_MARIADB_SQL must be isolated or shared")
+		}
 		opts = append(opts, kernel.WithStorage(store),
 			kernel.WithReadinessCheck("mariadb", func(ctx context.Context) error { return db.PingContext(ctx) }))
 		if flagsFile == "" {
@@ -176,10 +192,44 @@ func run(args []string) error {
 		return fmt.Errorf("start: %w", err)
 	}
 
-	srv := k.Server(*addr)
-	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	log.Info("listening", "addr", *addr, "version", version)
+	cert, clientCA, err := tlsSettings(os.Getenv, *adminAddr)
+	if err != nil {
+		return err
+	}
+	var servers []*http.Server
+	if *adminAddr != "" {
+		servers = append(servers, k.PublicServer(*addr), k.AdminServer(*adminAddr))
+	} else {
+		servers = append(servers, k.Server(*addr))
+	}
+	if cert != nil {
+		for n, srv := range servers {
+			ca := ""
+			if *adminAddr != "" && n == 1 { // only the admin listener asks for a client certificate
+				ca = clientCA
+			}
+			if srv.TLSConfig, err = serverTLS(cert, ca); err != nil {
+				return err
+			}
+		}
+		hup := make(chan os.Signal, 1)
+		signal.Notify(hup, syscall.SIGHUP)
+		go reloadOnHUP(cert, hup, log)
+	}
+	errc := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func(srv *http.Server) {
+			if cert != nil {
+				errc <- srv.ListenAndServeTLS("", "")
+			} else {
+				errc <- srv.ListenAndServe()
+			}
+		}(srv)
+	}
+	log.Info("listening", "addr", *addr, "admin_addr", *adminAddr, "tls", cert != nil, "version", version)
+	if cert == nil {
+		log.Warn("the kernel serves plain HTTP: put TLS in front of it, or set KERNEL_TLS_CERT and KERNEL_TLS_KEY")
+	}
 
 	// Wait for Ctrl-C or SIGTERM, then stop accepting and let requests finish.
 	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -205,8 +255,10 @@ func run(args []string) error {
 	time.Sleep(delay)
 	ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
 	defer done()
-	if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("shutdown: %w", err)
+	for _, srv := range servers {
+		if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("shutdown: %w", err)
+		}
 	}
 	log.Info("stopped")
 	return nil

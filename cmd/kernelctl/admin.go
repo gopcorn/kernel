@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,7 +34,47 @@ func newAdminClient() (*adminClient, error) {
 	if base == "" {
 		base = "http://127.0.0.1:8080"
 	}
-	return &adminClient{base: base, token: token, http: &http.Client{Timeout: 10 * time.Second}}, nil
+	hc, err := adminHTTPClient(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	return &adminClient{base: base, token: token, http: hc}, nil
+}
+
+// adminHTTPClient builds the HTTP client. KERNEL_CACERT is a PEM file for a
+// private CA that signed the kernel's certificate. KERNEL_CLIENT_CERT and
+// KERNEL_CLIENT_KEY are the client certificate that the admin listener asks
+// for when the kernel has KERNEL_TLS_CLIENT_CA.
+func adminHTTPClient(getenv func(string) string) (*http.Client, error) {
+	hc := &http.Client{Timeout: 10 * time.Second}
+	ca, cert, key := getenv("KERNEL_CACERT"), getenv("KERNEL_CLIENT_CERT"), getenv("KERNEL_CLIENT_KEY")
+	if ca == "" && cert == "" && key == "" {
+		return hc, nil
+	}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if ca != "" {
+		pem, err := os.ReadFile(ca)
+		if err != nil {
+			return nil, fmt.Errorf("KERNEL_CACERT: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("KERNEL_CACERT %s has no certificate", ca)
+		}
+		cfg.RootCAs = pool
+	}
+	if (cert == "") != (key == "") {
+		return nil, errors.New("set both KERNEL_CLIENT_CERT and KERNEL_CLIENT_KEY, or neither")
+	}
+	if cert != "" {
+		pair, err := tls.LoadX509KeyPair(cert, key)
+		if err != nil {
+			return nil, fmt.Errorf("client certificate: %w", err)
+		}
+		cfg.Certificates = []tls.Certificate{pair}
+	}
+	hc.Transport = &http.Transport{TLSClientConfig: cfg}
+	return hc, nil
 }
 
 type feature struct {
