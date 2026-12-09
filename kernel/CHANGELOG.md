@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.5](https://github.com/gopcorn/kernel/compare/kernel/v0.1.4...kernel/v0.1.5) (2026-12-09)
+
+
+### Features
+
+* admin API for processes, events, storage, audit, tokens, keys, security and limits ([3b3577e](https://github.com/gopcorn/kernel/commit/3b3577eb8f5e128d7c3ed6f2c6584a084207cc33))
+* block an address after failed admin sign-ins, socket secret and user allow-list, fuzz tests, vulnerability and provenance checks in CI ([c9f14aa](https://github.com/gopcorn/kernel/commit/c9f14aa72931ac977ec93bee28a6547e76da038e))
+* **kernel:** admin page with Events, Storage and Audit, tokens and keys, security summary and limits ([2ee4fe8](https://github.com/gopcorn/kernel/commit/2ee4fe82d007db998c58d95aaec3a56da67ccd01))
+* **kernel:** Replace loads a feature after Start, with generations ([35e2a2f](https://github.com/gopcorn/kernel/commit/35e2a2fec0cd57a2e13ecdaa4413eaa84c520cc7))
+* **kernel:** serve the admin routes on their own handler ([c16cdc1](https://github.com/gopcorn/kernel/commit/c16cdc17978632de3e0d7f624251eca2cd0e0eb1))
+* road to v1 (phases 1 to 5): security, compatibility, speed, admin UI, hardening ([9662a1c](https://github.com/gopcorn/kernel/commit/9662a1c374c7e23e4ba9753cbdd253bc17c0feeb))
+* shared rate limits through Redis, secrets from files with reload, chaos test and nightly job ([b6f19cf](https://github.com/gopcorn/kernel/commit/b6f19cf1fd04e9c23f3f1e1ee12da83f062cb5f2))
+
+
+### Performance Improvements
+
+* long-lived streams for calls to a features process, writes in InTx without waiting ([94ec7a5](https://github.com/gopcorn/kernel/commit/94ec7a559080660bd63472b508a5e28fc544ce65))
+
 ## [0.1.4](https://github.com/gopcorn/kernel/compare/kernel/v0.1.3...kernel/v0.1.4) (2026-12-09)
 
 

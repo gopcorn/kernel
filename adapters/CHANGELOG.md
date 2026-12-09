@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.4](https://github.com/gopcorn/kernel/compare/adapters/v0.1.3...adapters/v0.1.4) (2026-12-09)
+
+
+### Features
+
+* **adapters:** one database user for each feature's SQL on MariaDB ([336a20a](https://github.com/gopcorn/kernel/commit/336a20acbd5bcbadac062ab2a1fd20fa955d592f))
+* admin API for processes, events, storage, audit, tokens, keys, security and limits ([3b3577e](https://github.com/gopcorn/kernel/commit/3b3577eb8f5e128d7c3ed6f2c6584a084207cc33))
+* road to v1 (phases 1 to 5): security, compatibility, speed, admin UI, hardening ([9662a1c](https://github.com/gopcorn/kernel/commit/9662a1c374c7e23e4ba9753cbdd253bc17c0feeb))
+* shared rate limits through Redis, secrets from files with reload, chaos test and nightly job ([b6f19cf](https://github.com/gopcorn/kernel/commit/b6f19cf1fd04e9c23f3f1e1ee12da83f062cb5f2))
+
 ## [0.1.3](https://github.com/gopcorn/kernel/compare/adapters/v0.1.2...adapters/v0.1.3) (2026-12-09)
 
 
