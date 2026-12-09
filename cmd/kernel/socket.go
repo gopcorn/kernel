@@ -58,12 +58,12 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 	}
 	rf := remoteFeature{
 		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), process: in.GetProcess(),
-		ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
+		ops: in.GetOps(), features: newInvoker(conn),
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
 	}
 	// Tell the features process which checks this kernel enforces, so it can
 	// refuse to run its ops unprotected on a kernel that does not.
-	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled"}, Session: session}
+	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled", "txpipe"}, Session: session}
 
 	if started {
 		// The kernel runs already: the feature joins it in place of the one of the same name.
@@ -115,7 +115,7 @@ type remoteFeature struct {
 	inProcess int    // how many features the sending process has (0 from an older client)
 	process   string // the name of the features process, for the admin API
 	ops       []*kernelv1.OpInfo
-	features  kernelv1.FeaturesClient
+	features  *invoker // calls to the features process, on streams
 
 	spaces     []*kernelv1.KeySpaceInfo
 	migrations []*kernelv1.MigrationFile
@@ -155,7 +155,7 @@ func (f remoteFeature) Init(h sdk.Host) error {
 	for _, topic := range f.topics {
 		topic := topic
 		h.Bus().Subscribe(topic, func(ctx context.Context, e sdk.Event) error {
-			_, err := f.features.Event(ctx, &kernelv1.EventRequest{Feature: f.name, Topic: e.Topic, Payload: e.Payload})
+			_, err := f.features.client.Event(ctx, &kernelv1.EventRequest{Feature: f.name, Topic: e.Topic, Payload: e.Payload})
 			return err
 		})
 	}
@@ -178,8 +178,11 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 		if r.Caller.Kind == sdk.FromFeature { // a call from a feature carries no HTTP request
 			headers, remote = nil, ""
 		}
-		trace := http.Header{}
-		f.owner.k.InjectTrace(ctx, trace)
+		var trace http.Header
+		if f.owner.k.TracingOn() {
+			trace = http.Header{}
+			f.owner.k.InjectTrace(ctx, trace)
+		}
 		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
 			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,
 			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature, CallerTenant: r.Caller.Tenant,

@@ -8,9 +8,9 @@ BenchmarkKernelProcess/chain        5000ns   55allocs
 BenchmarkKernelProcess/tx1          4500ns   50allocs
 BenchmarkKernelProcess/tx3          4500ns   52allocs
 BenchmarkKernelProcess/tx10         6000ns   60allocs
-BenchmarkFeaturesProcess/run       30000ns  230allocs
-BenchmarkFeaturesProcess/put       55000ns  420allocs
-BenchmarkFeaturesProcess/chain     80000ns  620allocs
-BenchmarkFeaturesProcess/tx1       70000ns  500allocs
-BenchmarkFeaturesProcess/tx3       85000ns  570allocs
-BenchmarkFeaturesProcess/tx10     150000ns  800allocs
+BenchmarkFeaturesProcess/run       20000ns   95allocs
+BenchmarkFeaturesProcess/put       50000ns  300allocs
+BenchmarkFeaturesProcess/chain     65000ns  370allocs
+BenchmarkFeaturesProcess/tx1       60000ns  390allocs
+BenchmarkFeaturesProcess/tx3       80000ns  460allocs
+BenchmarkFeaturesProcess/tx10     150000ns  730allocs
