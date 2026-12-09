@@ -2,6 +2,7 @@
 
 The kernel is a Go host for independent **features**, for example deposits, a wallet or withdrawals. A feature is a normal Go package that implements `sdk.Feature`. The kernel sends every call to a feature through one function, `Dispatch`. `Dispatch` does the same checks on every call. You can switch features on and off at runtime through an admin API.
 
+- [Ways to use the kernel](#ways-to-use-the-kernel)
 - [Quick start](#quick-start)
 - [Guide 1: one feature](#guide-1-one-feature)
 - [Guide 2: two features that call each other](#guide-2-two-features-that-call-each-other)
@@ -21,17 +22,72 @@ The kernel is a Go host for independent **features**, for example deposits, a wa
 
 ---
 
+## Ways to use the kernel
+
+You have two ways to run your features. The first way is the default. Use it unless you have a reason to use the second.
+
+**Default: a features process and the ready-made kernel.** You write features. You do not write a `main` for the kernel.
+
+```
+   curl, apps
+       |  HTTP :8080
+       v
+  +----------------------------+  Postgres, Redis, Kafka ...
+  | kernel (ready-made binary) |-------------------------------
+  +----------------------------+  (the kernel has the credentials)
+       |  Unix socket
+       v
+  +----------------------------+
+  | your features process      |  cmd/features: client.Run(...)
+  +----------------------------+
+```
+
+**Embedded: the kernel in your program.** You write one program with `kernel.New`, and your features run inside it.
+
+```
+   curl, apps
+       |  HTTP :8080
+       v
+  +----------------------------+  Postgres, Redis, Kafka ...
+  | your program (cmd/server)  |-------------------------------
+  |  kernel.New + your features|  (your program has the credentials)
+  +----------------------------+
+```
+
+| | **Features process and ready-made kernel** (default) | **Embedded kernel** |
+| --- | --- | --- |
+| What you run | The `kernel` binary, and your own program (`cmd/features`) | One program (`cmd/server`) that builds the kernel with `kernel.New` |
+| Who writes `main` for the kernel | Nobody. You set the kernel with environment variables. | You |
+| Where the database password and the broker address are | In the kernel only. Your features cannot read them. | In your program |
+| New kernel version | Replace the `kernel` binary. Your code does not change. | Update the module and build again |
+| Typed calls (`sdk.Provide`, `sdk.Require`) | Between features in the same features process | Between all features |
+| Your own code in the kernel (a sign-in method that is not in the config, a storage adapter) | Not possible | Possible |
+
+The two ways use the same features. A feature imports only the `sdk`, so it runs in both ways without a change.
+
+How to start:
+
+| You want | Do this |
+| --- | --- |
+| A new project in five minutes | `kernelctl new project`. It makes the default layout. See the [Quick start](#quick-start). |
+| A new project with the kernel in your program | `kernelctl new project --embedded`. |
+| To add the kernel to a project that you have | Install the `kernel` binary, then write `cmd/features/main.go`. See [section 8](#8-run-features-in-a-separate-process). |
+| To try a single feature without a kernel | Test it with `sdktest`. See [section 10](#10-test-your-feature). |
+
+---
+
 ## Quick start
 
-This procedure takes approximately five minutes. It makes a project with one feature and runs it.
+This procedure takes approximately five minutes. It makes a project with one feature and runs it. The project uses the default layout: your features run in their own process, next to the ready-made kernel.
 
-1. Install the CLI:
+1. Install the two programs:
 
    ```sh
    go install github.com/gopcorn/kernel/cmd/kernelctl@latest
+   go install github.com/gopcorn/kernel/cmd/kernel@latest
    ```
 
-   > **NOTE:** Scopes, guards, the sign-in config and the policy file need `kernelctl` v0.1.1 or later. To find your version, run `kernelctl version`.
+   `kernelctl` makes and controls projects. `kernel` is the ready-made kernel. To find your version, run `kernelctl version`.
 
 2. Make a project. The project has a feature with the name `hello`:
 
@@ -40,17 +96,19 @@ This procedure takes approximately five minutes. It makes a project with one fea
    cd shop
    ```
 
-3. Add a second feature with the name `orders`. The command also adds the feature to `cmd/server/main.go`:
+3. Add a second feature with the name `orders`. The command also adds the feature to `cmd/features/main.go`:
 
    ```sh
    kernelctl new feature orders
    ```
 
-4. Start the server:
+4. Start the kernel and your features together:
 
    ```sh
-   KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server
+   kernelctl dev
    ```
+
+   The command builds `cmd/features`, starts `kernel` and starts your features process. It stops both when you press Ctrl-C. In development, the admin token is `change-me-please-0123`. The settings of the kernel come from `kernel.env`, if the file exists. See `kernel.env.example`.
 
 5. In a second terminal, call the two features:
 
@@ -76,7 +134,18 @@ This procedure takes approximately five minutes. It makes a project with one fea
 
 The dashboard is at `http://localhost:8080/admin/ui`. Paste the admin token to sign in.
 
-To get a local database, cache and broker, run `make dev-up` in a checkout of the kernel repository. The command shows the environment variables to export.
+To get a local database, cache and broker, run `make dev-up` in a checkout of the kernel repository. The command shows the environment variables to export. Put them in `kernel.env`.
+
+### Without kernelctl dev
+
+`kernelctl dev` is a convenience for development. It does what you do by hand in production:
+
+```sh
+kernel -socket /run/shop/kernel.sock &
+KERNEL_SOCKET=/run/shop/kernel.sock FEATURES_SOCKET=/run/shop/features.sock ./features
+```
+
+Start the kernel first, and restart the features process after the kernel. See [section 8](#8-run-features-in-a-separate-process).
 
 ### Install from a checkout
 
@@ -96,7 +165,7 @@ Use this procedure to work on the kernel itself, or to use changes that are not 
    go install ./cmd/kernelctl
    ```
 
-3. Make projects with `--kernel-path`:
+3. Make projects with `--kernel-path`. Add `--embedded` to put the kernel in your program:
 
    ```sh
    kernelctl new project github.com/acme/shop ~/src/shop --kernel-path "$PWD"
@@ -124,7 +193,7 @@ In this guide, you make one feature, `counter`. It counts hits for each name. It
 
 ### Step 1: Write the feature
 
-1. Make the feature and add it to `cmd/server/main.go`:
+1. Make the feature and add it to `cmd/features/main.go`:
 
    ```sh
    kernelctl new feature counter
@@ -191,10 +260,10 @@ Important points in this code:
 
 ### Step 2: Run it
 
-1. Start the server:
+1. Start the kernel and the features process:
 
    ```sh
-   KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server
+   kernelctl dev
    ```
 
 2. In a second terminal, call the operation two times:
@@ -214,7 +283,7 @@ Important points in this code:
 
    Result: the next call returns 503 `feature_disabled`.
 
-This server has no sign-in config, so all callers are anonymous. That is correct for a `Public` operation. Guide 2 adds sign-in.
+This kernel has no sign-in config, so all callers are anonymous. That is correct for a `Public` operation. Guide 2 adds sign-in.
 
 ### Step 3: Test it
 
@@ -253,11 +322,14 @@ You can test the feature without a database. The test uses a kernel in memory.
    }
    ```
 
-2. Run the tests:
+2. The test makes a real kernel, so the project needs the `kernel` module. Get it, then run the tests:
 
    ```sh
+   go get github.com/gopcorn/kernel/kernel@latest
    go test -race ./...
    ```
+
+   Only the test imports the `kernel` module. The features process does not.
 
 The data stays in memory until you give the kernel a storage. Guide 3 shows how.
 
@@ -279,7 +351,7 @@ POST /v1/orders/place  ->  kernel  ->  orders  --wallet.Debit-->  kernel  ->  wa
 
 ### Step 1: Make the two features
 
-1. Make the features and add them to `cmd/server/main.go`:
+1. Make the features and add them to `cmd/features/main.go`:
 
    ```sh
    kernelctl new feature wallet
@@ -632,10 +704,10 @@ The kernel keeps only a SHA-256 hash of each key. The keys stay with the callers
 
 ### Step 7: Run it and call it
 
-1. Start the server with the sign-in config:
+1. Start the kernel with the sign-in config. Stop `kernelctl dev` first if it runs:
 
    ```sh
-   KERNEL_ADMIN_TOKEN=change-me-please-0123 KERNEL_AUTH_CONFIG=auth.yaml go run ./cmd/server
+   KERNEL_AUTH_CONFIG=$PWD/auth.yaml kernelctl dev
    ```
 
    Result: the log shows `sign-in providers: [keys]`.
@@ -666,11 +738,11 @@ The kernel keeps only a SHA-256 hash of each key. The keys stay with the callers
    # 403 {"error":{"code":"forbidden","message":"you may not call this operation"}}
    ```
 
-3. Change the keys without a restart. Edit `api-keys.yaml`, then send `SIGHUP` to the server process. If the new file has an error, the server keeps the old keys and logs the error.
+3. Change the keys without a restart. Edit `api-keys.yaml`, then send `SIGHUP` to the kernel process. If the new file has an error, the server keeps the old keys and logs the error.
 
 > **NOTE:** API keys are good for this guide and for machine clients. For people who sign in through a login page, use a `jwt` provider with your identity provider. See [Sign-in](#sign-in).
 
-Typed calls work only when the two features are in the same process. To put features in different processes, use untyped calls. Guide 3 shows how.
+The two features run in one features process, so typed calls work between them. If you put a feature in another process, call it with `sdk.CallJSON` or `h.Call`. Guide 3 shows how.
 
 ---
 
@@ -894,7 +966,9 @@ func (Feature) Init(h sdk.Host) error {
 }
 ```
 
-### Step 2: Write one `main` for the features process
+### Step 2: The features process
+
+`kernelctl new feature` adds each feature to `cmd/features/main.go`. The file looks like this:
 
 ```go
 package main
@@ -906,9 +980,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/acme/shop/notifier"
-	"github.com/acme/shop/orders"
-	"github.com/acme/shop/wallet"
+	"github.com/acme/shop/features/notifier"
+	"github.com/acme/shop/features/orders"
+	"github.com/acme/shop/features/wallet"
 	"github.com/gopcorn/kernel/client"
 )
 
@@ -918,7 +992,11 @@ func main() {
 	err := client.Run(ctx, client.Config{
 		KernelSocket: os.Getenv("KERNEL_SOCKET"),
 		OwnSocket:    os.Getenv("FEATURES_SOCKET"),
-	}, wallet.Feature{}, orders.Feature{}, notifier.Feature{})
+	},
+		wallet.Feature{},
+		orders.Feature{},
+		notifier.Feature{},
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -931,31 +1009,31 @@ The ready-made kernel reads all of its settings from the environment. Postgres i
 
 1. Start the services. To start them on your computer, run `make dev-up` in a checkout of the kernel repository. The command shows the variables to export. Or use your own services.
 
-2. Copy `auth.yaml` and `api-keys.yaml` from Guide 2 into the directory where you start the kernel.
+2. Copy `auth.yaml` and `api-keys.yaml` from Guide 2 into the project directory.
 
-3. Set the environment:
-
-   ```sh
-   export DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres   # store, migrations, outbox
-   export REDIS_URL=redis://localhost:6379                              # cache
-   export KAFKA_BROKERS=localhost:9092                                  # events (or RABBITMQ_URL, NATS_URL)
-   export KERNEL_ADMIN_TOKEN=change-me-please-0123
-   export KERNEL_AUTH_CONFIG=$PWD/auth.yaml                             # sign-in from Guide 2
-   ```
-
-4. Start the kernel first. `-expect 3` is the number of features that connect:
+3. Put the settings in `kernel.env`:
 
    ```sh
-   ./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 3 -wait 30s &
+   DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres   # store, migrations, outbox
+   REDIS_URL=redis://localhost:6379                              # cache
+   KAFKA_BROKERS=localhost:9092                                  # events (or RABBITMQ_URL, NATS_URL)
+   KERNEL_AUTH_CONFIG=auth.yaml                                  # sign-in from Guide 2
    ```
 
-5. Start the features process:
+4. Start the kernel and the features process:
 
    ```sh
-   KERNEL_SOCKET=/run/kernel/kernel.sock FEATURES_SOCKET=/run/kernel/features.sock go run ./cmd/features
+   kernelctl dev
    ```
 
-   Result: `GET /readyz` answers 200 after the three features connect.
+   Result: `GET /readyz` answers 200 after the three features connect. The kernel waits for all features of the features process. It needs no count.
+
+In production, you start the two programs yourself. Start the kernel first:
+
+```sh
+./kernel -addr :8080 -socket /run/kernel/kernel.sock &
+KERNEL_SOCKET=/run/kernel/kernel.sock FEATURES_SOCKET=/run/kernel/features.sock ./features
+```
 
 > **CAUTION:** If the kernel restarts, restart the features process after it.
 
@@ -991,8 +1069,8 @@ An order with too little money returns `409 insufficient_funds` from the wallet.
 
 ### Limits of a features process
 
-- Features in a separate process call each other with `sdk.CallJSON` or `h.Call`. Typed calls (`sdk.Provide` and `sdk.Require`) work only in one process.
-- SQL (`tx.(sdk.SQL)` inside `InTx`) is not available there. A feature that needs its own SQL tables must run in the kernel process. Load it with `k.Use`, and give its migrations with `h.Schema`. See [section 6](#6-storage-cache-and-events).
+- Features in different processes call each other with `sdk.CallJSON` or `h.Call`. Typed calls (`sdk.Provide` and `sdk.Require`) work between features in the same features process.
+- SQL (`tx.(sdk.SQL)` inside `InTx`) runs on the kernel, on the connection of the transaction. One query returns 10,000 rows or fewer. Use `LIMIT` for more.
 - To call a third-party API, for example a payment provider, use your own HTTP client in the feature. Use the `ctx` of the handler for the timeout. Only the store, cache and bus go through the kernel.
 
 ### Watch and control it
@@ -1240,7 +1318,7 @@ h.Handle(sdk.Op{
 
 ### Register a feature
 
-You can load features in two ways:
+In the default layout, you list the features in `client.Run` in `cmd/features/main.go`. `kernelctl new feature` does it for you. In an embedded kernel, you can load features in two ways:
 
 - In the `main` of the kernel, call `k.Use(feature)` for each feature.
 - Or let each package register itself. Then the kernel loads all linked features at once.
@@ -1263,7 +1341,7 @@ import _ "github.com/you/hello"
 
 ## 4. Run the kernel
 
-You can write your own `main`. This example reads the sign-in config from `KERNEL_AUTH_CONFIG`:
+The default is the ready-made `kernel` binary and a separate features process. See [section 8](#8-run-features-in-a-separate-process) and [The ready-made binary](#the-ready-made-binary). This section is for the **embedded kernel**: you write your own `main`, and your features run in it. This example reads the sign-in config from `KERNEL_AUTH_CONFIG`:
 
 ```go
 package main
@@ -1386,7 +1464,7 @@ Notes:
 | --- | --- |
 | `-addr` | The listen address. The default is `:8080`. |
 | `-socket` | The Unix socket for a separate features process. See [section 8](#8-run-features-in-a-separate-process). |
-| `-expect`, `-wait` | How many features must connect on the socket, and how long to wait for them. |
+| `-expect`, `-wait` | How many features must connect on the socket, and how long to wait for them. The default for `-expect` is 0: the kernel waits for all features of the first features process. |
 | `-version` | Shows the version, then stops. |
 | `KERNEL_ADMIN_TOKEN` | The admin bearer token. |
 | `KERNEL_AUTH_CONFIG` | The sign-in config file. See [Sign-in](#sign-in). Use this variable or the three older variables that follow. Do not use both. |
@@ -1399,6 +1477,9 @@ Notes:
 | `REDIS_URL` / `VALKEY_URL` | The cache. The kernel accepts `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs. Valkey uses the same adapter. Set only one. |
 | `KERNEL_ADMIN_TOKENS_FILE` | A JSON file of admin tokens with scopes. See [Operations](#operations-limits-breakers-health-metrics-traces-and-audit). `KERNEL_ADMIN_TOKEN` still works and has all scopes. |
 | `KERNEL_AUDIT_LOG` | Adds admin actions (flag changes, policy reloads, refused attempts) to this file as JSON lines. |
+| `KERNEL_TIMEOUT` | The longest time a handler can run, for example `5s`. The default is 10 seconds. A handler that runs longer gets 504 `timeout`. |
+| `KERNEL_MAX_IN_FLIGHT` | Above this number of requests at the same time, the kernel answers 503 `overloaded` at once. The default is no limit. |
+| `KERNEL_MAX_BODY` | The largest request body in bytes. The default is 1 MiB. A larger body gets 413 `too_large`. |
 | `KERNEL_RATE_LIMIT` | A limit for each operation and caller. `50:100` means 50 requests each second, with bursts of 100. |
 | `KERNEL_RATE_LIMIT_OPS` | Limits for specified operations: `echo.say=5:10;wallet.pay=1:2`. |
 | `KERNEL_CIRCUIT_BREAKER` | Circuit breakers are on by default. `off` turns them off. `KERNEL_BREAKER_COOLDOWN` (default `30s`) sets how long a circuit stays open. |
@@ -1627,7 +1708,7 @@ func (f Feature) Init(h sdk.Host) error {
 
 - Name the files `NNNN_name.sql`, for example `0001_create_reviews.sql`.
 - The kernel applies each file one time, in name order, and only forward. It uses an advisory lock. A checksum finds files that changed after they were applied: never change an applied file. To change a table, add a new file.
-- `tx.(sdk.SQL)` gives `Exec`, `Query` and `QueryRow`. The `Store` itself does not implement `sdk.SQL`. MariaDB and SQLite also give SQL, with `?` for values. MongoDB gives no SQL and refuses migrations.
+- `tx.(sdk.SQL)` gives `Exec`, `Query` and `QueryRow`. The `Store` itself does not implement `sdk.SQL`. MariaDB and SQLite also give SQL, with `?` for values. MongoDB gives no SQL and refuses migrations. A query with no row gives an error for which `errors.Is(err, sdk.ErrNotFound)` is true, also when the feature runs in a features process.
 - The kernel uses **one transaction for each request**. It opens the transaction before the handler. It commits the transaction if the handler succeeds.
 - To use Postgres in your own `main`, add this code. The `main.go` of `cmd/kernel` shows the full version.
 
@@ -1725,6 +1806,8 @@ res, err := h.Call(ctx, "wallet", "balance", "", body)
 
 ### Typed call (recommended)
 
+A typed call is a Go call. It works between features in the same process: in the same features process, or in the embedded kernel. Features in different processes use the untyped call.
+
 A feature that gives a service does these steps:
 
 1. It defines a small interface in its own `api` module.
@@ -1753,7 +1836,7 @@ wallet := sdk.Require[api.Wallet](h)
 bal, err := wallet.Balance(ctx, "u1")
 ```
 
-- The kernel calls `Provide` on all features before it calls `Init` on any feature.
+- The kernel, and the features process, call `Provide` on all features before they call `Init` on any feature.
 - The value from `Require` checks the flag of the provider on each call. If the provider is switched off, the call returns a clear error. It does not run.
 - The kernel refuses dependency loops between features at startup.
 
@@ -1763,53 +1846,73 @@ bal, err := wallet.Balance(ctx, "u1")
 
 ## 8. Run features in a separate process
 
-You can run the kernel and your features as two binaries. They talk over a Unix domain socket (gRPC, mode 0600). The kernel checks the peer credentials.
+This is the default way to run the kernel. The kernel is the ready-made `kernel` binary. Your features are a second program. They talk over a Unix domain socket (gRPC, mode 0600). The kernel checks the peer credentials.
 
-The features process:
+`kernelctl new project` makes this layout for you. To add it to an existing project, do these steps.
 
-```go
-package main
+1. Install the kernel:
 
-import (
-	"context"
-	"os"
-	"os/signal"
-	"syscall"
+   ```sh
+   go install github.com/gopcorn/kernel/cmd/kernel@latest
+   ```
 
-	"github.com/gopcorn/kernel/client"
-	"github.com/you/hello"
-)
+2. Get the client module:
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	err := client.Run(ctx, client.Config{
-		KernelSocket: "/run/kernel/kernel.sock",
-		OwnSocket:    "/run/kernel/features.sock",
-	}, hello.Feature{})
-	if err != nil {
-		os.Exit(1)
-	}
-}
-```
+   ```sh
+   go get github.com/gopcorn/kernel/client@latest
+   ```
 
-The kernel process:
+3. Write the features process, for example `cmd/features/main.go`:
 
-```sh
-./kernel -addr :8080 -socket /run/kernel/kernel.sock -expect 1 -wait 30s
-```
+   ```go
+   package main
 
-The kernel waits until `-expect` features connect, then it starts. A feature in a separate process can use all that an in-process feature can use. These are the differences:
+   import (
+   	"context"
+   	"os"
+   	"os/signal"
+   	"syscall"
+
+   	"github.com/gopcorn/kernel/client"
+   	"github.com/you/hello"
+   )
+
+   func main() {
+   	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+   	defer stop()
+   	err := client.Run(ctx, client.Config{
+   		KernelSocket: "/run/kernel/kernel.sock",
+   		OwnSocket:    "/run/kernel/features.sock",
+   	}, hello.Feature{})
+   	if err != nil {
+   		os.Exit(1)
+   	}
+   }
+   ```
+
+4. Start the kernel, then the features process:
+
+   ```sh
+   kernel -addr :8080 -socket /run/kernel/kernel.sock
+   ```
+
+The kernel waits until all features of the features process have connected, then it starts. The first hello of a features process tells the kernel how many features to wait for. To use more than one features process, give the total with `-expect N`. `-wait` (default 30 seconds) is the longest wait.
+
+Instead of the flags, you can set `KERNEL_SOCKET` and `KERNEL_ADDR`.
+
+A feature in a separate process can use all that an in-process feature can use. These are the differences:
 
 - `Store`, `Keys`/`Key`, `Cache`, `Bus` and `Schema` go through the kernel. The kernel uses the scope of the feature: its own schema or database and its own key prefix. The data stays in the database of the kernel. The features process has no database credentials.
 - `Store.InTx` is one transaction on the kernel for the time of the call. Each `Get`, `Put` or `Delete` call is a separate transaction. None of them join the request transaction of the kernel.
-- SQL (`tx.(sdk.SQL)` inside `InTx`) is **not** available, because rows cannot go across the socket. A feature that needs its own SQL tables must run in the kernel process.
+- **SQL** works as in the kernel process: use `tx.(sdk.SQL)` inside `InTx`. The statements run on the kernel, on the connection of the transaction, so a failed `InTx` rolls them back with the key/value changes. `Query` sends all rows in one message, with 10,000 rows at most. Use `LIMIT` for a larger result, and read it in pages. A query with no row gives an error for which `errors.Is(err, sdk.ErrNotFound)` is true. Time values come back in UTC. A column of a type that the socket does not know, for example a Postgres `numeric`, comes back as text. Cast it in the query if you need a number.
+- **Typed calls** (`sdk.Provide` and `sdk.Require`) work between features in the same features process. Before each call, the features process asks the kernel whether the provider is on, and keeps a positive answer for one second. A switched-off provider answers `503 feature_disabled`. To call a feature in another process, use `sdk.CallJSON` or `h.Call`.
 - `Subscribe` handlers run in the features process. The kernel sends the events to them over the socket. If a handler returns an error, the bus tries again.
 - Declare `Keys`, `Schema` and `Subscribe` in `Init`. The feature sends them to the kernel when it connects, before the kernel starts.
 - Sign-in, scopes, built-in guards and the policy file run in the kernel. `Custom` guards run in the features process.
-- When the features process connects, the kernel tells it which checks it enforces. If an operation uses `Requires`, `Headers` or `Guards` and the kernel does not enforce them, the features process does not start. Upgrade the kernel.
+- When the features process connects, the kernel tells it which checks it enforces. If an operation uses `Requires`, `Headers` or `Guards` and the kernel does not enforce them, the features process does not start. Upgrade the kernel. The same applies to typed calls, which need a kernel that reports which features are on.
 - A call from one feature to another never carries the headers of the original HTTP request.
-- The features process sends the `Version()` of each feature to the kernel. `kernelctl features`, the catalog and the dashboard show it. This needs `client` v0.1.4 or later. With an older `client`, the kernel shows no version.
+- The features process sends the `Version()` of each feature to the kernel. `kernelctl features`, the catalog and the dashboard show it.
+- If the kernel restarts, restart the features process after it.
 
 To try it with the example feature:
 
@@ -1818,6 +1921,10 @@ To try it with the example feature:
 go run ./client/example -socket /tmp/k.sock -own /tmp/f.sock &
 curl -X POST localhost:8080/v1/echo/say -d 'hi'
 ```
+
+### Put the kernel in your program instead
+
+If you need code in the kernel that the settings cannot give, build the kernel in your own program. Make the project with `kernelctl new project --embedded`, or copy `cmd/kernel` and add `k.Use` for your features. See [section 4](#4-run-the-kernel). Features in one program can use typed calls with each other, and with any feature in the kernel process.
 
 ### Operations: limits, breakers, health, metrics, traces and audit
 

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/proto/sqlvalue"
 	"github.com/gopcorn/kernel/sdk"
 )
 
@@ -219,3 +220,96 @@ func readMigrations(fsys fs.FS) ([]*kernelv1.MigrationFile, error) {
 func keySpaceInfo(s sdk.KeySpace) *kernelv1.KeySpaceInfo {
 	return &kernelv1.KeySpaceInfo{Name: s.Name, TtlNanos: int64(s.TTL / time.Nanosecond), Persistent: s.Persistent}
 }
+
+// remoteTx is also an sdk.SQL: the statements run on the kernel, on the
+// transaction's own connection.
+var _ sdk.SQL = (*remoteTx)(nil)
+
+func sqlStatement(query string, args []any) (*kernelv1.SqlStatement, error) {
+	st := &kernelv1.SqlStatement{Query: query}
+	for _, a := range args {
+		v, err := sqlvalue.Encode(a)
+		if err != nil {
+			return nil, err
+		}
+		st.Args = append(st.Args, v)
+	}
+	return st, nil
+}
+
+func (t *remoteTx) Exec(_ context.Context, query string, args ...any) (int64, error) {
+	st, err := sqlStatement(query, args)
+	if err != nil {
+		return 0, err
+	}
+	r, err := t.step(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Exec{Exec: st}})
+	if err != nil {
+		return 0, err
+	}
+	return r.GetRowsAffected(), nil
+}
+
+func (t *remoteTx) Query(_ context.Context, query string, args ...any) (sdk.Rows, error) {
+	st, err := sqlStatement(query, args)
+	if err != nil {
+		return nil, err
+	}
+	r, err := t.step(&kernelv1.TxRequest{Step: &kernelv1.TxRequest_Query{Query: st}})
+	if err != nil {
+		return nil, err
+	}
+	return &remoteRows{cols: r.GetColumns(), rows: r.GetRows(), at: -1}, nil
+}
+
+func (t *remoteTx) QueryRow(ctx context.Context, query string, args ...any) sdk.Row {
+	rows, err := t.Query(ctx, query, args...)
+	if err != nil {
+		return errRow{err}
+	}
+	return &remoteRow{rows: rows.(*remoteRows)}
+}
+
+// remoteRows holds all rows of one query. The kernel read them already, so
+// Close has nothing to free.
+type remoteRows struct {
+	cols []string
+	rows []*kernelv1.SqlRow
+	at   int
+}
+
+func (r *remoteRows) Next() bool { r.at++; return r.at < len(r.rows) }
+func (r *remoteRows) Err() error { return nil }
+func (r *remoteRows) Close()     {}
+
+// Columns names the columns, like sql.Rows.Columns.
+func (r *remoteRows) Columns() ([]string, error) { return r.cols, nil }
+
+func (r *remoteRows) Scan(dest ...any) error {
+	if r.at < 0 || r.at >= len(r.rows) {
+		return errors.New("sql: Scan called without Next")
+	}
+	vals := r.rows[r.at].GetValues()
+	if len(dest) != len(vals) {
+		return fmt.Errorf("sql: expected %d destination arguments in Scan, not %d", len(vals), len(dest))
+	}
+	for i, d := range dest {
+		if err := sqlvalue.Assign(d, sqlvalue.Decode(vals[i])); err != nil {
+			return fmt.Errorf("sql: column %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// remoteRow is the Row of QueryRow: the first row, or sdk.ErrNotFound.
+type remoteRow struct{ rows *remoteRows }
+
+func (r *remoteRow) Scan(dest ...any) error {
+	if !r.rows.Next() {
+		return sdk.ErrNotFound
+	}
+	return r.rows.Scan(dest...)
+}
+
+type errRow struct{ err error }
+
+func (r errRow) Scan(...any) error { return r.err }

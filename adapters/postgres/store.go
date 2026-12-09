@@ -5,6 +5,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/gopcorn/kernel/sdk"
 	"github.com/jackc/pgx/v5"
@@ -102,9 +103,36 @@ func (t dbTx) Exec(ctx context.Context, query string, args ...any) (int64, error
 }
 
 func (t dbTx) Query(ctx context.Context, query string, args ...any) (sdk.Rows, error) {
-	return t.tx.Query(ctx, query, args...) // pgx.Rows has every method of sdk.Rows
+	rows, err := t.tx.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgRows{rows}, nil
+}
+
+// pgRows adds Columns, which sdk.ColumnRows needs, to pgx.Rows.
+type pgRows struct{ pgx.Rows }
+
+func (r pgRows) Columns() ([]string, error) {
+	fds := r.FieldDescriptions()
+	names := make([]string, len(fds))
+	for i, fd := range fds {
+		names[i] = fd.Name
+	}
+	return names, nil
 }
 
 func (t dbTx) QueryRow(ctx context.Context, query string, args ...any) sdk.Row {
-	return t.tx.QueryRow(ctx, query, args...)
+	return pgRow{t.tx.QueryRow(ctx, query, args...)}
+}
+
+// pgRow reports "no rows" as both pgx.ErrNoRows and sdk.ErrNotFound.
+type pgRow struct{ pgx.Row }
+
+func (r pgRow) Scan(dest ...any) error {
+	err := r.Row.Scan(dest...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: %w", sdk.ErrNotFound, err)
+	}
+	return err
 }

@@ -41,6 +41,12 @@ func (t *Tracer) Extract(ctx context.Context, h http.Header) context.Context {
 	return t.prop.Extract(ctx, propagation.HeaderCarrier(h))
 }
 
+// Inject writes the trace of ctx into h. The kernel uses it to pass a trace to
+// a features process.
+func (t *Tracer) Inject(ctx context.Context, h http.Header) {
+	t.prop.Inject(ctx, propagation.HeaderCarrier(h))
+}
+
 func (t *Tracer) Start(ctx context.Context, feature, op string) (context.Context, func(status int)) {
 	ctx, span := t.tracer.Start(ctx, feature+"."+op, trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(attribute.String("kernel.feature", feature), attribute.String("kernel.op", op)))

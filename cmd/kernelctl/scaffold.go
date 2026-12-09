@@ -22,6 +22,7 @@ type scaffoldOptions struct {
 	Dir        string
 	KernelPath string // a local checkout of the kernel repository, for development
 	NoGet      bool
+	Embedded   bool // the kernel runs inside cmd/server, as in earlier versions
 }
 
 var (
@@ -53,6 +54,7 @@ type projectData struct {
 	KernelPath string
 	Feature    string
 	Title      string
+	Embedded   bool
 }
 
 func goVersion() string { return strings.TrimPrefix(runtime.Version(), "go") }
@@ -104,29 +106,34 @@ func scaffoldProject(opt scaffoldOptions, out io.Writer) error {
 	if entries, err := os.ReadDir(opt.Dir); err == nil && len(entries) > 0 {
 		return fmt.Errorf("%s is not empty", opt.Dir)
 	}
-	data := projectData{Module: opt.Module, GoVersion: goVersion(), Feature: "hello", Title: "Hello"}
+	data := projectData{Module: opt.Module, GoVersion: goVersion(), Feature: "hello", Title: "Hello", Embedded: opt.Embedded}
 	if opt.KernelPath != "" {
 		abs, err := filepath.Abs(opt.KernelPath)
 		if err != nil {
 			return err
 		}
-		for _, m := range []string{"sdk", "kernel"} {
+		for _, m := range []string{"sdk", "kernel", "client", "proto"} {
 			if _, err := os.Stat(filepath.Join(abs, m, "go.mod")); err != nil {
 				return fmt.Errorf("%s does not look like a kernel checkout (no %s/go.mod)", abs, m)
 			}
 		}
 		data.KernelPath = filepath.ToSlash(abs)
 	}
-	if err := writeFiles(opt.Dir, projectFiles, data); err != nil {
+	files := projectFiles
+	if opt.Embedded {
+		files = embeddedProjectFiles
+	}
+	if err := writeFiles(opt.Dir, files, data); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "created %s\n", opt.Dir)
 
 	if opt.KernelPath == "" && !opt.NoGet {
-		for _, args := range [][]string{
-			{"get", "github.com/gopcorn/kernel/sdk@latest", "github.com/gopcorn/kernel/kernel@latest"},
-			{"mod", "tidy"},
-		} {
+		get := []string{"get", "github.com/gopcorn/kernel/sdk@latest", "github.com/gopcorn/kernel/client@latest"}
+		if opt.Embedded {
+			get = []string{"get", "github.com/gopcorn/kernel/sdk@latest", "github.com/gopcorn/kernel/kernel@latest"}
+		}
+		for _, args := range [][]string{get, {"mod", "tidy"}} {
 			cmd := exec.Command("go", args...)
 			cmd.Dir = opt.Dir
 			if outb, err := cmd.CombinedOutput(); err != nil {
@@ -135,10 +142,18 @@ func scaffoldProject(opt scaffoldOptions, out io.Writer) error {
 		}
 	}
 	fmt.Fprintf(out, "\nNext:\n  cd %s\n", opt.Dir)
-	if opt.NoGet && opt.KernelPath == "" {
-		fmt.Fprintln(out, "  go get github.com/gopcorn/kernel/sdk@latest github.com/gopcorn/kernel/kernel@latest && go mod tidy")
+	if opt.Embedded {
+		if opt.NoGet && opt.KernelPath == "" {
+			fmt.Fprintln(out, "  go get github.com/gopcorn/kernel/sdk@latest github.com/gopcorn/kernel/kernel@latest && go mod tidy")
+		}
+		fmt.Fprintln(out, "  KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server")
+	} else {
+		if opt.NoGet && opt.KernelPath == "" {
+			fmt.Fprintln(out, "  go get github.com/gopcorn/kernel/sdk@latest github.com/gopcorn/kernel/client@latest && go mod tidy")
+		}
+		fmt.Fprintln(out, "  go install github.com/gopcorn/kernel/cmd/kernel@latest   # the ready-made kernel, once")
+		fmt.Fprintln(out, "  kernelctl dev")
 	}
-	fmt.Fprintln(out, "  KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server")
 	fmt.Fprintln(out, "  curl -XPOST localhost:8080/v1/hello/say -d '{\"name\":\"world\"}'")
 	fmt.Fprintln(out, "  kernelctl new feature <name>     # add another feature")
 	return nil
@@ -168,17 +183,23 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	if module == "" {
 		return errors.New("go.mod has no module line")
 	}
-	mainPath := filepath.Join(root, "cmd", "server", "main.go")
+	// A project has its features in cmd/features (default) or in cmd/server (embedded).
+	rel, call := "cmd/features/main.go", "\t\t%s.Feature{},\n\t\t%s"
+	mainPath := filepath.Join(root, filepath.FromSlash(rel))
 	mainSrc, err := os.ReadFile(mainPath)
 	if err != nil {
-		return errors.New("cmd/server/main.go not found; create the project with `kernelctl new project`")
+		rel, call = "cmd/server/main.go", "\tmust(k.Use(%s.Feature{}))\n\t%s"
+		mainPath = filepath.Join(root, filepath.FromSlash(rel))
+		if mainSrc, err = os.ReadFile(mainPath); err != nil {
+			return errors.New("cmd/features/main.go not found; create the project with `kernelctl new project`")
+		}
 	}
 	if !bytes.Contains(mainSrc, []byte(importMarker)) || !bytes.Contains(mainSrc, []byte(featureMarker)) {
-		return errors.New("cmd/server/main.go has lost its kernelctl markers; add the feature to it by hand")
+		return fmt.Errorf("%s has lost its kernelctl markers; add the feature to it by hand", rel)
 	}
 	imp := fmt.Sprintf("\t\"%s/features/%s\"", module, name)
 	if bytes.Contains(mainSrc, []byte(imp)) {
-		return fmt.Errorf("feature %s is already wired into cmd/server/main.go", name)
+		return fmt.Errorf("feature %s is already wired into %s", name, rel)
 	}
 
 	data := projectData{Module: module, Feature: name, Title: strings.ToUpper(name[:1]) + name[1:]}
@@ -191,15 +212,19 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	}
 	src := string(mainSrc)
 	src = strings.Replace(src, "\t"+importMarker, imp+"\n\t"+importMarker, 1)
-	src = strings.Replace(src, "\t"+featureMarker, fmt.Sprintf("\tmust(k.Use(%s.Feature{}))\n\t%s", name, featureMarker), 1)
+	marker := "\t" + featureMarker
+	if strings.Contains(src, "\t\t"+featureMarker) {
+		marker = "\t\t" + featureMarker
+	}
+	src = strings.Replace(src, marker, fmt.Sprintf(call, name, featureMarker), 1)
 	formatted, err := format.Source([]byte(src)) // gofmt also sorts the imports
 	if err != nil {
-		return fmt.Errorf("format cmd/server/main.go: %w", err)
+		return fmt.Errorf("format %s: %w", rel, err)
 	}
 	if err := os.WriteFile(mainPath, formatted, 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "created features/%s and wired it into cmd/server/main.go\n", name)
+	fmt.Fprintf(out, "created features/%s and wired it into %s\n", name, rel)
 	fmt.Fprintf(out, "  go test ./features/%s\n", name)
 	return nil
 }

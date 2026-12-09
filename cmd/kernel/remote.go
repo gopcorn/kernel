@@ -118,6 +118,18 @@ func (s *socketServer) StoreTx(stream kernelv1.Kernel_StoreTxServer) error {
 				if err := tx.Delete(ctx, step.Delete); err != nil {
 					reply.Error = err.Error()
 				}
+			case *kernelv1.TxRequest_Exec:
+				n, err := sqlExec(ctx, tx, step.Exec)
+				if err != nil {
+					reply.Error = err.Error()
+				}
+				reply.RowsAffected = n
+			case *kernelv1.TxRequest_Query:
+				cols, rows, err := sqlQuery(ctx, tx, step.Query)
+				if err != nil {
+					reply.Error = err.Error()
+				}
+				reply.Columns, reply.Rows = cols, rows
 			case *kernelv1.TxRequest_Commit:
 				return nil
 			case *kernelv1.TxRequest_Rollback:
@@ -138,6 +150,12 @@ func (s *socketServer) StoreTx(stream kernelv1.Kernel_StoreTxServer) error {
 		return err
 	}
 	return nil
+}
+
+// FeatureEnabled answers a features process that wants to know whether a
+// feature is switched on.
+func (s *socketServer) FeatureEnabled(_ context.Context, in *kernelv1.FeatureRef) (*kernelv1.Enabled, error) {
+	return &kernelv1.Enabled{Enabled: s.k.Enabled(in.GetFeature())}, nil
 }
 
 func (s *socketServer) CacheGet(ctx context.Context, in *kernelv1.CacheKey) (*kernelv1.CacheValue, error) {

@@ -32,16 +32,17 @@ The kernel hosts independent **features**. Each feature is a Go package implemen
 ## Fastest path: use kernelctl
 
 ```sh
+go install github.com/gopcorn/kernel/cmd/kernel@latest       # the ready-made kernel (once)
 kernelctl new project github.com/<org>/<name>   # runnable project with a hello feature (needs network for go get)
-cd <name> && kernelctl new feature <feature>    # adds features/<feature>, test, and wires it into cmd/server/main.go
-go test -race ./... && KERNEL_ADMIN_TOKEN=<16+ chars> go run ./cmd/server
+cd <name> && kernelctl new feature <feature>    # adds features/<feature>, test, and wires it into cmd/features/main.go
+go test -race ./... && kernelctl dev            # starts the kernel and the features process; settings from kernel.env
 ```
 
-Prefer this over writing the files by hand. Then edit the feature. To control a running kernel: `kernelctl features [on|off <name> | percent <name> <0-100> | tenant <name> <tenant> on|off|clear]` with `KERNEL_URL` and `KERNEL_ADMIN_TOKEN` set. Use `--kernel-path <checkout>` only when developing the kernel itself. Do not remove the `// kernelctl:imports` and `// kernelctl:features` marker comments from `cmd/server/main.go`.
+This is the default layout: the features run in their own process (`cmd/features`, using `client.Run`) next to the ready-made `kernel` binary, which has the database password, the broker address and the sign-in settings. `kernelctl new project --embedded` makes the older layout, with the kernel inside `cmd/server`. Prefer the default unless the project needs code in the kernel that the settings cannot give. Prefer these commands over writing the files by hand. Then edit the feature. To control a running kernel: `kernelctl features [on|off <name> | percent <name> <0-100> | tenant <name> <tenant> on|off|clear]` with `KERNEL_URL` and `KERNEL_ADMIN_TOKEN` set. Use `--kernel-path <checkout>` only when developing the kernel itself. Do not remove the `// kernelctl:imports` and `// kernelctl:features` marker comments from `cmd/features/main.go` (or `cmd/server/main.go` in the embedded layout).
 
-## Workflow: create a new project (by hand)
+## Workflow: create a new project by hand (embedded kernel)
 
-Decide the layout first. Default (recommended): **one repository per concern, features separate from the binary.**
+Use this only for the embedded kernel; `kernelctl new project` makes the default layout for you. Decide the layout first. Default (recommended): **one repository per concern, features separate from the binary.**
 
 ```
 myproduct/
@@ -124,7 +125,7 @@ Handler conventions:
 - `r.Caller` has `Kind` (`Anonymous`, `EndUser`, `Operator`, `FromFeature`), `Subject` and `Tenant`. In a multi-tenant feature, prefix every storage key with `r.Caller.Tenant` so tenants never see each other's data. `r.Key` is the idempotency key. Implement `Version() string` on the feature to report a version (`sdk.Versioned`).
 - Pick access by who may call: `Public` anyone, `User` signed-in user or operator, `Admin` operator only, `Internal` only other features via `h.Call`.
 
-## Binary template
+## Binary template (embedded kernel)
 
 ```go
 // cmd/server/main.go
@@ -195,22 +196,22 @@ Order of checks: feature exists, op exists, feature on, caller allowed, body siz
 | Cache | declare in `Init`: `h.Keys(sdk.KeySpace{Name: "session", TTL: 15*time.Minute})` (or `Persistent: true`), use `h.Key("session").Get/Set/Delete`; backend `kernel.WithCache(redis.New(rdb))` (Redis or Valkey: `redis.Open("valkey://host:6379")`) |
 | Events | `h.Bus().Publish(ctx, sdk.Event{Topic, Payload})`, `h.Bus().Subscribe(topic, handler)` in `Init`; durable via `postgres.NewOutbox` + `kernel.WithBus`; across processes via a broker (`RABBITMQ_URL`, `KAFKA_BROKERS`, `NATS_URL` or `STREAMS_URL` on the stock binary; see Docs.md, "Message brokers") |
 | Call another feature | `h.Call(ctx, "feature", "op", key, body)` or `sdk.CallJSON[Req, Resp]` (`Internal` ops allowed) |
-| Typed dependency | provider: implement `Provide(h sdk.Host) error` and call `sdk.Provide[api.Iface](h, impl, guard)`; consumer: `sdk.Require[api.Iface](h)` in `Init`. The interface lives in the provider's own `api` module |
+| Typed dependency (same process only: the same features process, or the embedded kernel) | provider: implement `Provide(h sdk.Host) error` and call `sdk.Provide[api.Iface](h, impl, guard)`; consumer: `sdk.Require[api.Iface](h)` in `Init`. The interface lives in the provider's own `api` module |
 
 Wiring Postgres and Redis in `main` (see `cmd/kernel/main.go` in the kernel repo for the full version): `postgres.Open(ctx, url, maxConns)`, `postgres.New(pool)`, `store.SetupOutbox(ctx)`, `postgres.NewOutbox(store, logger)` then `go outbox.Run(ctx, time.Second)`, `kernel.WithStorage`, `kernel.WithBus`, `kernel.WithCache`.
 
-## Separate process (optional)
+## Separate process (the default)
 
-Features can run in their own binary and talk to the kernel over a Unix socket:
+Features run in their own binary and talk to the kernel over a Unix socket. `kernelctl new project` sets this up. By hand:
 
 ```go
 client.Run(ctx, client.Config{
-	KernelSocket: "/run/kernel/kernel.sock",
-	OwnSocket:    "/run/kernel/features.sock",
-}, hello.Feature{})
+	KernelSocket: os.Getenv("KERNEL_SOCKET"),
+	OwnSocket:    os.Getenv("FEATURES_SOCKET"),
+}, hello.Feature{}, orders.Feature{})
 ```
 
-Kernel side: `kernel -socket /run/kernel/kernel.sock -expect <n features>`. In that process `Store` (including `InTx`), `Keys`/`Key`, `Cache`, `Bus` and `Schema` work through the kernel. Limitations: SQL (`tx.(sdk.SQL)` inside `InTx`) is not available (use an in-process feature for own SQL tables), plain Store calls do not join the kernel's per-request transaction, and `Keys`, `Schema` and `Subscribe` must be declared in `Init`.
+Kernel side: `kernel -socket /run/kernel/kernel.sock` (also `KERNEL_SOCKET`). The kernel waits for all features of the features process; use `-expect <n>` only with more than one features process. In the features process `Store` (including `InTx`), SQL (`tx.(sdk.SQL)` inside `InTx`, 10,000 rows per query at most), `Keys`/`Key`, `Cache`, `Bus` and `Schema` work through the kernel, and typed calls work between features of the same features process (`sdk.CallJSON` or `h.Call` reach other processes). Plain Store calls do not join the kernel's per-request transaction, and `Keys`, `Schema` and `Subscribe` must be declared in `Init`. Restart the features process after the kernel.
 
 ## Testing
 
@@ -234,6 +235,8 @@ Kernel-level test: `k := kernel.New(...)`, `k.Use(f)`, `k.Start()`, then `k.Disp
 ## Gotchas
 
 - Depend on released versions in your own project: `sdk` v0.1.4+, `kernel` v0.1.3+, `client` v0.1.4+, `adapters` v0.1.2+ and `kernelctl` v0.1.2+. Install the ready-made kernel with `go install github.com/gopcorn/kernel/cmd/kernel@latest`. Scopes, guards, the sign-in config and the policy file need these versions; `adapters` v0.1.2 fixes the first Kafka publish to a new topic. The admin dashboard and `GET /admin/whoami` need `kernel` v0.1.3+. `client` v0.1.1 is uninstallable; skip it.
+- The ready-made kernel is set by environment variables (`kernelctl dev` reads `kernel.env`): `DATABASE_URL`, `REDIS_URL`, `KAFKA_BROKERS`, `KERNEL_AUTH_CONFIG`, `KERNEL_POLICY_FILE`, `KERNEL_RATE_LIMIT`, `KERNEL_TIMEOUT`, `KERNEL_MAX_IN_FLIGHT`, `OTEL_EXPORTER_OTLP_ENDPOINT`. Built-in guard secrets (`sdk.Secret`) are read by the kernel, not by the features process. Traces continue across the socket.
+- `kernel` and `cmd/kernel` changes that add socket features (SQL, typed-call gating, trace context) need the matching `proto`, `client` and `kernelctl` releases; check Docs.md "Minimum versions" before you pin.
 - `go work use` silently skips folders without a `go.mod`; every module needs at least one `.go` file or `go vet ./...` reports "matched no packages".
 - `Use` after `Start` is an error. Load every feature before starting.
 - A handler's timeout is a request: handlers must watch `ctx.Done()`, or the caller still gets 504 but the work keeps running.

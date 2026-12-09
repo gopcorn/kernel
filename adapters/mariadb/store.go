@@ -178,7 +178,7 @@ func (q querier) QueryRow(ctx context.Context, query string, args ...any) sdk.Ro
 	if err := q.use(ctx); err != nil {
 		return errRow{err}
 	}
-	return q.state.tx.QueryRowContext(ctx, query, args...)
+	return sqlRow{q.state.tx.QueryRowContext(ctx, query, args...)}
 }
 
 type errRow struct{ err error }
@@ -204,4 +204,15 @@ func (s *Storage) InTransaction(ctx context.Context, fn func(context.Context) sd
 		}
 	}
 	return res
+}
+
+// sqlRow reports "no rows" as both sql.ErrNoRows and sdk.ErrNotFound.
+type sqlRow struct{ *sql.Row }
+
+func (r sqlRow) Scan(dest ...any) error {
+	err := r.Row.Scan(dest...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: %w", sdk.ErrNotFound, err)
+	}
+	return err
 }

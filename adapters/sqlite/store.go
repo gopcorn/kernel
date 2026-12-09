@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -114,10 +115,21 @@ func (t txn) Query(ctx context.Context, query string, args ...any) (sdk.Rows, er
 }
 
 func (t txn) QueryRow(ctx context.Context, query string, args ...any) sdk.Row {
-	return t.tx.QueryRowContext(ctx, query, args...)
+	return sqlRow{t.tx.QueryRowContext(ctx, query, args...)}
 }
 
 // sqlRows adapts *sql.Rows, whose Close returns an error, to sdk.Rows.
 type sqlRows struct{ *sql.Rows }
 
 func (r sqlRows) Close() { _ = r.Rows.Close() }
+
+// sqlRow reports "no rows" as both sql.ErrNoRows and sdk.ErrNotFound.
+type sqlRow struct{ *sql.Row }
+
+func (r sqlRow) Scan(dest ...any) error {
+	err := r.Row.Scan(dest...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: %w", sdk.ErrNotFound, err)
+	}
+	return err
+}

@@ -21,16 +21,17 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Kernel_Hello_FullMethodName       = "/kernel.v1.Kernel/Hello"
-	Kernel_Call_FullMethodName        = "/kernel.v1.Kernel/Call"
-	Kernel_StoreGet_FullMethodName    = "/kernel.v1.Kernel/StoreGet"
-	Kernel_StorePut_FullMethodName    = "/kernel.v1.Kernel/StorePut"
-	Kernel_StoreDelete_FullMethodName = "/kernel.v1.Kernel/StoreDelete"
-	Kernel_StoreTx_FullMethodName     = "/kernel.v1.Kernel/StoreTx"
-	Kernel_CacheGet_FullMethodName    = "/kernel.v1.Kernel/CacheGet"
-	Kernel_CacheSet_FullMethodName    = "/kernel.v1.Kernel/CacheSet"
-	Kernel_CacheDelete_FullMethodName = "/kernel.v1.Kernel/CacheDelete"
-	Kernel_Publish_FullMethodName     = "/kernel.v1.Kernel/Publish"
+	Kernel_Hello_FullMethodName          = "/kernel.v1.Kernel/Hello"
+	Kernel_Call_FullMethodName           = "/kernel.v1.Kernel/Call"
+	Kernel_StoreGet_FullMethodName       = "/kernel.v1.Kernel/StoreGet"
+	Kernel_StorePut_FullMethodName       = "/kernel.v1.Kernel/StorePut"
+	Kernel_StoreDelete_FullMethodName    = "/kernel.v1.Kernel/StoreDelete"
+	Kernel_StoreTx_FullMethodName        = "/kernel.v1.Kernel/StoreTx"
+	Kernel_CacheGet_FullMethodName       = "/kernel.v1.Kernel/CacheGet"
+	Kernel_CacheSet_FullMethodName       = "/kernel.v1.Kernel/CacheSet"
+	Kernel_CacheDelete_FullMethodName    = "/kernel.v1.Kernel/CacheDelete"
+	Kernel_Publish_FullMethodName        = "/kernel.v1.Kernel/Publish"
+	Kernel_FeatureEnabled_FullMethodName = "/kernel.v1.Kernel/FeatureEnabled"
 )
 
 // KernelClient is the client API for Kernel service.
@@ -53,6 +54,9 @@ type KernelClient interface {
 	CacheSet(ctx context.Context, in *CacheSetRequest, opts ...grpc.CallOption) (*Empty, error)
 	CacheDelete(ctx context.Context, in *CacheKey, opts ...grpc.CallOption) (*Empty, error)
 	Publish(ctx context.Context, in *PublishRequest, opts ...grpc.CallOption) (*Empty, error)
+	// FeatureEnabled says whether a feature is switched on. A features process
+	// asks it before each typed call to a feature in the same process.
+	FeatureEnabled(ctx context.Context, in *FeatureRef, opts ...grpc.CallOption) (*Enabled, error)
 }
 
 type kernelClient struct {
@@ -166,6 +170,16 @@ func (c *kernelClient) Publish(ctx context.Context, in *PublishRequest, opts ...
 	return out, nil
 }
 
+func (c *kernelClient) FeatureEnabled(ctx context.Context, in *FeatureRef, opts ...grpc.CallOption) (*Enabled, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Enabled)
+	err := c.cc.Invoke(ctx, Kernel_FeatureEnabled_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // KernelServer is the server API for Kernel service.
 // All implementations must embed UnimplementedKernelServer
 // for forward compatibility.
@@ -186,6 +200,9 @@ type KernelServer interface {
 	CacheSet(context.Context, *CacheSetRequest) (*Empty, error)
 	CacheDelete(context.Context, *CacheKey) (*Empty, error)
 	Publish(context.Context, *PublishRequest) (*Empty, error)
+	// FeatureEnabled says whether a feature is switched on. A features process
+	// asks it before each typed call to a feature in the same process.
+	FeatureEnabled(context.Context, *FeatureRef) (*Enabled, error)
 	mustEmbedUnimplementedKernelServer()
 }
 
@@ -225,6 +242,9 @@ func (UnimplementedKernelServer) CacheDelete(context.Context, *CacheKey) (*Empty
 }
 func (UnimplementedKernelServer) Publish(context.Context, *PublishRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method Publish not implemented")
+}
+func (UnimplementedKernelServer) FeatureEnabled(context.Context, *FeatureRef) (*Enabled, error) {
+	return nil, status.Error(codes.Unimplemented, "method FeatureEnabled not implemented")
 }
 func (UnimplementedKernelServer) mustEmbedUnimplementedKernelServer() {}
 func (UnimplementedKernelServer) testEmbeddedByValue()                {}
@@ -416,6 +436,24 @@ func _Kernel_Publish_Handler(srv interface{}, ctx context.Context, dec func(inte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Kernel_FeatureEnabled_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FeatureRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).FeatureEnabled(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_FeatureEnabled_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).FeatureEnabled(ctx, req.(*FeatureRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Kernel_ServiceDesc is the grpc.ServiceDesc for Kernel service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -458,6 +496,10 @@ var Kernel_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Publish",
 			Handler:    _Kernel_Publish_Handler,
+		},
+		{
+			MethodName: "FeatureEnabled",
+			Handler:    _Kernel_FeatureEnabled_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

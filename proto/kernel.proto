@@ -23,6 +23,9 @@ service Kernel {
   rpc CacheSet(CacheSetRequest) returns (Empty);
   rpc CacheDelete(CacheKey) returns (Empty);
   rpc Publish(PublishRequest) returns (Empty);
+  // FeatureEnabled says whether a feature is switched on. A features process
+  // asks it before each typed call to a feature in the same process.
+  rpc FeatureEnabled(FeatureRef) returns (Enabled);
 }
 
 // Features is served by a features process. The kernel calls it.
@@ -63,6 +66,7 @@ message HelloRequest {
   repeated MigrationFile migrations = 5;
   repeated string subscriptions = 6; // topics the feature listens to
   string version = 7; // from sdk.Versioned, or "" when the feature has no version
+  int32 process_features = 8; // how many features this process says hello for, so the kernel knows when all have joined
 }
 
 message KeySpaceInfo {
@@ -99,8 +103,31 @@ message TxRequest {
     string delete = 4;
     bool commit = 5;
     bool rollback = 6;
+    SqlStatement exec = 7;  // sdk.SQL Exec, on the transaction's own connection
+    SqlStatement query = 8; // sdk.SQL Query; the reply holds all rows
   }
 }
+
+message SqlStatement {
+  string query = 1;
+  repeated SqlValue args = 2;
+}
+
+// SqlValue is one query argument or column value. Times travel as UTC Unix
+// nanoseconds.
+message SqlValue {
+  oneof kind {
+    bool null = 1;
+    int64 int = 2;
+    double float = 3;
+    string text = 4;
+    bytes data = 5;
+    bool boolean = 6;
+    int64 time_nanos = 7;
+  }
+}
+
+message SqlRow { repeated SqlValue values = 1; }
 
 message TxPut {
   string key = 1;
@@ -113,7 +140,14 @@ message TxReply {
   string error = 3;     // the step failed (the transaction is still open)
   bool done = 4;        // final message: the transaction ended
   string done_error = 5; // set with done when it did not commit
+  int64 rows_affected = 6;   // for an Exec
+  repeated string columns = 7; // for a Query
+  repeated SqlRow rows = 8;    // for a Query
 }
+
+message FeatureRef { string feature = 1; }
+
+message Enabled { bool enabled = 1; }
 
 message CacheKey {
   string feature = 1;
@@ -149,7 +183,7 @@ message EventRequest {
 // features process can refuse to run its ops unprotected on an older kernel.
 // An older kernel sends an empty reply: no capabilities.
 message HelloReply {
-  repeated string enforces = 1; // "requires", "headers", "guards"
+  repeated string enforces = 1; // "requires", "headers", "guards"; also "sql" and "enabled" for what the socket offers
 }
 
 message CallRequest {
@@ -158,6 +192,8 @@ message CallRequest {
   string op = 3;
   string key = 4;
   bytes body = 5;
+  string traceparent = 6; // the W3C trace context of the calling handler, so a call keeps its trace
+  string tracestate = 7;
 }
 
 message InvokeRequest {
@@ -172,6 +208,8 @@ message InvokeRequest {
   repeated string caller_scopes = 9; // sdk.Caller.Scopes, one name per entry
   map<string, string> headers = 10;  // only those the op and its guards listed
   string remote_addr = 11;           // the HTTP connection's address, for custom guards
+  string traceparent = 12;           // the W3C trace context of this call; calls made by the handler carry it back
+  string tracestate = 13;
 }
 
 message Reply {

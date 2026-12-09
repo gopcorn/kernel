@@ -39,6 +39,8 @@ func run(args []string, out io.Writer) error {
 			return c.policyShow(out)
 		}
 		return c.policyReload(out)
+	case "dev":
+		return runDev(args[1:], out)
 	case "ops":
 		if len(args) > 2 {
 			return errors.New("usage: kernelctl ops [feature]")
@@ -64,7 +66,7 @@ func runNew(args []string, out io.Writer) error {
 	switch args[0] {
 	case "project":
 		opt := scaffoldOptions{}
-		pos, err := parseFlags(args[1:], map[string]*string{"kernel-path": &opt.KernelPath}, map[string]*bool{"no-get": &opt.NoGet})
+		pos, err := parseFlags(args[1:], map[string]*string{"kernel-path": &opt.KernelPath}, map[string]*bool{"no-get": &opt.NoGet, "embedded": &opt.Embedded})
 		if err != nil {
 			return err
 		}
