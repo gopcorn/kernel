@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6](https://github.com/gopcorn/kernel/compare/sdk/v0.1.5...sdk/v0.1.6) (2026-12-09)
+
+
+### Features
+
+* block an address after failed admin sign-ins, socket secret and user allow-list, fuzz tests, vulnerability and provenance checks in CI ([c9f14aa](https://github.com/gopcorn/kernel/commit/c9f14aa72931ac977ec93bee28a6547e76da038e))
+* road to v1 (phases 1 to 5): security, compatibility, speed, admin UI, hardening ([9662a1c](https://github.com/gopcorn/kernel/commit/9662a1c374c7e23e4ba9753cbdd253bc17c0feeb))
+
 ## [0.1.5](https://github.com/gopcorn/kernel/compare/sdk/v0.1.4...sdk/v0.1.5) (2026-12-09)
 
 
