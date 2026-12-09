@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/proto/limits"
 	"github.com/gopcorn/kernel/proto/peercred"
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -37,7 +38,8 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		cfg.Log = slog.Default()
 	}
 	sess := &session{}
-	conn, err := grpc.NewClient("unix://"+cfg.KernelSocket, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}, sess.dialOptions()...)...)
+	conn, err := grpc.NewClient("unix://"+cfg.KernelSocket, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(limits.MaxMessageBytes), grpc.MaxCallSendMsgSize(limits.MaxMessageBytes))}, sess.dialOptions()...)...)
 	if err != nil {
 		return err
 	}
@@ -79,7 +81,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		lis.Close()
 		return err
 	}
-	gs := grpc.NewServer(grpc.Creds(peercred.New()))
+	gs := grpc.NewServer(grpc.Creds(peercred.New()), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
 	kernelv1.RegisterFeaturesServer(gs, &invoker{hosts: hosts})
 	go gs.Serve(lis)
 	defer gs.GracefulStop()

@@ -21,6 +21,7 @@ import (
 
 	"github.com/gopcorn/kernel/kernel"
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/proto/limits"
 	"github.com/gopcorn/kernel/proto/peercred"
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -51,7 +52,8 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 		return nil, err
 	}
 	// NewClient does not connect yet; the first Invoke does.
-	conn, err := grpc.NewClient("unix://"+in.GetFeaturesSocket(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient("unix://"+in.GetFeaturesSocket(), grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(limits.MaxMessageBytes), grpc.MaxCallSendMsgSize(limits.MaxMessageBytes)))
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
@@ -179,7 +181,7 @@ func listenSocket(path string, s *socketServer, log *slog.Logger) (*grpc.Server,
 		lis.Close()
 		return nil, err
 	}
-	gs := grpc.NewServer(grpc.Creds(peercred.New()))
+	gs := grpc.NewServer(grpc.Creds(peercred.New()), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
 	kernelv1.RegisterKernelServer(gs, s)
 	go func() {
 		if err := gs.Serve(lis); err != nil {

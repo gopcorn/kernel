@@ -308,7 +308,7 @@ These are the places where the kernel does not protect you yet. Each one has a w
 | The peer check is for Linux and for the same user | On other systems only the file mode protects the socket. On Linux, a process of the same user can connect and say hello for a feature name that is not taken | Use a private socket directory. Use other systems for development only |
 | The kernel does not limit failed admin sign-ins, and admin tokens do not expire | Somebody can try tokens without a limit | Limit them in the proxy. Rotate tokens on a schedule |
 | Rate limits and circuit breakers are for one kernel process | With more than one kernel, the limits add up | Plan limits for the number of kernels |
-| Only Postgres has a durable outbox | On the other storage, a stopped process can lose an event | Use Postgres when you cannot lose events |
+| Only Postgres has a durable outbox | With `KERNEL_EVENTS=at-most-once`, a stopped process can lose an event. Without that setting, the kernel refuses a broker on other storage | Use Postgres when you cannot lose events |
 
 ### Watch for attacks
 
@@ -1222,7 +1222,7 @@ An order with too little money returns `409 insufficient_funds` from the wallet.
 | --- | --- |
 | The wallet is switched off | `place` fails with `503 feature_disabled` from the wallet. Nothing is saved. |
 | The wallet fails again and again | Its circuit opens (`503 circuit_open`), so orders stops its wait for the wallet. The circuit closes after the cooldown. |
-| Kafka is down when an order arrives | The event waits in the Postgres outbox. It goes out when Kafka is available again. Without Postgres the event can be lost, and the kernel logs a warning. |
+| Kafka is down when an order arrives | The event waits in the Postgres outbox. It goes out when Kafka is available again. Without Postgres the kernel does not start with a broker, unless you set `KERNEL_EVENTS=at-most-once`. |
 | `notifier` gets the same event two times | Delivery is at least once. Its handler writes a key from the order ID, so a second run changes nothing. |
 | `notifier` fails on an event again and again | The kernel tries the event again, with a longer pause each time. Then it moves the event to `order.placed.dlq`. |
 | A client sends too many `place` calls | Set `KERNEL_RATE_LIMIT_OPS=orders.place=5:10`. Callers above that limit get `429 rate_limited`. |
@@ -1655,6 +1655,7 @@ Notes:
 | `STREAMS_URL` | Sends events through Redis or Valkey Streams (`redis://` or `valkey://`). Set only one broker. |
 | `RABBITMQ_URL` | Sends events through RabbitMQ, for example `amqp://user:pass@host:5672/`. Set only one broker. |
 | `KAFKA_BROKERS` | Sends events through Kafka or Redpanda: `host1:9092,host2:9092`. Set only one broker. |
+| `KERNEL_EVENTS` | `durable` (the default) or `at-most-once`. With a broker, the kernel needs an outbox, and only Postgres has one. Without Postgres, the kernel refuses to start unless this is `at-most-once`. |
 | `KERNEL_EVENT_GROUP` | The consumer group for broker events. The default is `kernel`. Kernels in one group share the work. A different group gets its own copy of each event. |
 | `DATABASE_URL` | Uses Postgres storage and the outbox. The feature flags are then in Postgres (`kernel.flags`), unless you set `KERNEL_FLAGS_FILE`. |
 
@@ -1931,7 +1932,7 @@ Publish (in a request)  ->  outbox row (same transaction as your data)
 - **At least once.** A relay can stop after the confirmation and before it marks the row. Then it publishes the row again. Make handlers idempotent.
 - **Retries and dead letters.** The kernel tries a failed handler again, up to 5 times. The pause starts at 200 ms and doubles, up to 10 s. After that, the event goes to `<topic>.dlq` and the kernel continues. Other handlers of the same event are not affected. Repair the cause, then use `broker.Replay` to move the dead letters back.
 - **A switched-off feature** does not run its handlers. Its events go to the dead-letter topic after the retries. Switch the feature on again, then replay them.
-- **Without Postgres** (MariaDB or no database), events go to the broker directly, with no outbox. If the process stops between a commit and its publish, the event is lost. The kernel logs a warning.
+- **Without Postgres** (MariaDB, SQLite, MongoDB or no database), there is no outbox. With a broker, the kernel **refuses to start** and names the storage, the broker and the setting. If lost events are acceptable, set `KERNEL_EVENTS=at-most-once`. Then events go to the broker directly, and an event is lost if the process stops between a commit and its publish. Without a broker, the bus is in memory and events do not survive a restart.
 - RabbitMQ uses one durable topic exchange (`kernel.events`) and one durable queue for each group and topic. Kafka uses one topic for each event topic, with one partition by default. It commits an offset only after the handler succeeds. When it makes a new topic, it waits until the topic has a leader before the first publish. Use `adapters` v0.1.2 or later: older versions can fail the first publish to a new topic on a slow broker.
 
 ### Select storage and brokers

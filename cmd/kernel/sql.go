@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 
+	"google.golang.org/protobuf/proto"
+
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
+	"github.com/gopcorn/kernel/proto/limits"
 	"github.com/gopcorn/kernel/proto/sqlvalue"
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -63,6 +66,7 @@ func sqlQuery(ctx context.Context, tx sdk.Tx, in *kernelv1.SqlStatement) ([]stri
 		return nil, nil, err
 	}
 	var out []*kernelv1.SqlRow
+	size := 0
 	for rows.Next() {
 		vals := make([]any, len(cols))
 		ptrs := make([]any, len(cols))
@@ -82,6 +86,9 @@ func sqlQuery(ctx context.Context, tx sdk.Tx, in *kernelv1.SqlStatement) ([]stri
 				return nil, nil, err
 			}
 			row.Values = append(row.Values, m)
+		}
+		if size += proto.Size(row); size > limits.MaxQueryBytes {
+			return nil, nil, fmt.Errorf("the result is larger than %d MiB (%d rows so far); use LIMIT and read it in pages", limits.MaxQueryBytes>>20, len(out)+1)
 		}
 		out = append(out, row)
 	}

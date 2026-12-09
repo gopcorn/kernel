@@ -184,6 +184,7 @@ const kernelEnvExample = `# Settings of the ready-made kernel. Copy this file to
 # KAFKA_BROKERS=localhost:9092
 # RABBITMQ_URL=amqp://user:pass@localhost:5672/
 # NATS_URL=nats://localhost:4222
+# KERNEL_EVENTS=at-most-once   # needed for a broker without Postgres: events can be lost
 
 # Sign-in (see auth.example.yaml) and operation rules:
 # KERNEL_AUTH_CONFIG=auth.yaml
