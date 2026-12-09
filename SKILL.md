@@ -235,6 +235,8 @@ Kernel-level test: `k := kernel.New(...)`, `k.Use(f)`, `k.Start()`, then `k.Disp
 ## Gotchas
 
 - Depend on released versions in your own project: `sdk` v0.1.4+, `kernel` v0.1.3+, `client` v0.1.4+, `adapters` v0.1.2+ and `kernelctl` v0.1.2+. Install the ready-made kernel with `go install github.com/gopcorn/kernel/cmd/kernel@latest`. Scopes, guards, the sign-in config and the policy file need these versions; `adapters` v0.1.2 fixes the first Kafka publish to a new topic. The admin dashboard and `GET /admin/whoami` need `kernel` v0.1.3+. `client` v0.1.1 is uninstallable; skip it.
+- The ready-made kernel is set by environment variables (`kernelctl dev` reads `kernel.env`): `DATABASE_URL`, `REDIS_URL`, `KAFKA_BROKERS`, `KERNEL_AUTH_CONFIG`, `KERNEL_POLICY_FILE`, `KERNEL_RATE_LIMIT`, `KERNEL_TIMEOUT`, `KERNEL_MAX_IN_FLIGHT`, `OTEL_EXPORTER_OTLP_ENDPOINT`. Built-in guard secrets (`sdk.Secret`) are read by the kernel, not by the features process. Traces continue across the socket.
+- `kernel` and `cmd/kernel` changes that add socket features (SQL, typed-call gating, trace context) need the matching `proto`, `client` and `kernelctl` releases; check Docs.md "Minimum versions" before you pin.
 - `go work use` silently skips folders without a `go.mod`; every module needs at least one `.go` file or `go vet ./...` reports "matched no packages".
 - `Use` after `Start` is an error. Load every feature before starting.
 - A handler's timeout is a request: handlers must watch `ctx.Done()`, or the caller still gets 504 but the work keeps running.
