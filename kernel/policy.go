@@ -88,7 +88,7 @@ func (k *Kernel) compilePolicy(data []byte) (*policyState, error) {
 	st.sum = hex.EncodeToString(sum[:])[:12]
 	for key, r := range f.Operations {
 		feature, opName, ok := strings.Cut(key, ".")
-		e := k.features[feature]
+		e := k.feature(feature)
 		if !ok || e == nil {
 			return nil, fmt.Errorf("%s: no such operation (write feature.op)", key)
 		}

@@ -26,6 +26,8 @@ type entry struct {
 	spaces     map[string]sdk.KeySpace // NEW: the cache key spaces the feature declared
 	migrations fs.FS                   // the feature's SQL files; nil if it has none
 	version    string                  // from sdk.Versioned, or ""
+	generation int                     // 1 when loaded; Replace adds one each time
+	meta       map[string]string       // from the optional Meta method of the feature, for example "process"
 	guarded    map[string]guardedOp    // ops that read headers or have guards
 }
 
@@ -40,6 +42,7 @@ type guardedOp struct {
 // Kernel holds the loaded features and the limits Dispatch applies.
 type Kernel struct {
 	features map[string]*entry
+	featMu   sync.RWMutex // features changes only in load and Replace; every read takes the read lock
 	timeout  time.Duration
 	maxBody  int
 	enabled  func(feature string) bool // New points this at the flag store; tests may replace it
@@ -60,6 +63,11 @@ type Kernel struct {
 	storage Storage   // NEW (was: store *memory.Store)
 	cache   sdk.Cache // NEW (was: cache *memory.Cache)
 	bus     sdk.Bus   // NEW (was: bus *memory.Bus)
+
+	subMu sync.Mutex
+	subs  map[string]*subscription // feature and topic -> its current handlers
+
+	replaceMu sync.Mutex // Replace runs one at a time
 
 	providers map[reflect.Type]provider  // NEW: typed services, by interface type
 	edges     map[string]map[string]bool // NEW: consumer feature -> features it requires
@@ -129,6 +137,7 @@ func WithMaxInFlight(n int) Option {
 func New(opts ...Option) *Kernel {
 	k := &Kernel{
 		features:  map[string]*entry{},
+		subs:      map[string]*subscription{},
 		metrics:   newMetrics(),                 // NEW
 		providers: map[reflect.Type]provider{},  // NEW
 		edges:     map[string]map[string]bool{}, // NEW
@@ -252,14 +261,17 @@ func (k *Kernel) load(fs ...sdk.Feature) (err error) {
 
 	for _, f := range fs {
 		name := f.Name()
-		if _, dup := k.features[name]; dup {
+		if k.feature(name) != nil {
 			return fmt.Errorf("feature %s: loaded twice", name)
 		}
 		e := &entry{ops: map[string]sdk.Op{}, spaces: map[string]sdk.KeySpace{}, guarded: map[string]guardedOp{}}
 		if v, ok := f.(sdk.Versioned); ok {
 			e.version = v.Version()
 		}
+		e.generation, e.meta = 1, metaOf(f)
+		k.featMu.Lock()
 		k.features[name] = e
+		k.featMu.Unlock()
 		h := newScopedHost(k, name, e)
 		hosts = append(hosts, h)
 

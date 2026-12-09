@@ -45,8 +45,9 @@ type featureCatalog struct {
 
 // GET /admin/catalog: every feature and operation, with the fields each accepts.
 func (k *Kernel) catalog(w http.ResponseWriter, r *http.Request) {
-	out := make([]featureCatalog, 0, len(k.features))
-	for name, e := range k.features {
+	all := k.entries()
+	out := make([]featureCatalog, 0, len(all))
+	for name, e := range all {
 		fc := featureCatalog{Name: name, Version: e.version, Enabled: k.enabled(name), Ops: []opInfo{}}
 		for _, op := range e.ops {
 			info := opInfo{

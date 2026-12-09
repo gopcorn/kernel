@@ -24,6 +24,9 @@ func (s *session) set(id string) {
 	}
 }
 
+// reset forgets the session: the kernel that issued it is gone.
+func (s *session) reset() { s.id.Store(nil) }
+
 func (s *session) with(ctx context.Context) context.Context {
 	if p := s.id.Load(); p != nil {
 		return metadata.AppendToOutgoingContext(ctx, sessionKey, *p)

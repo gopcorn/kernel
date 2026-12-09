@@ -23,6 +23,13 @@ func (s *socketServer) setHost(name string, h sdk.Host) {
 	s.hosts[name] = h
 }
 
+// currentHost returns the host that a feature has now, or nil.
+func (s *socketServer) currentHost(name string) sdk.Host {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.hosts[name]
+}
+
 // host finds the kernel's scoped host for a feature that has joined.
 func (s *socketServer) host(feature string) (sdk.Host, error) {
 	s.mu.RLock()

@@ -39,7 +39,7 @@ func WithProtectedHeaders(names ...string) Option {
 // pickHeaders copies from r only the headers the operation or its guards
 // read. visible is the part the handler may see (Op.Headers).
 func (k *Kernel) pickHeaders(r *http.Request, feature, op string) (visible sdk.Headers, in guardInput, ok bool) {
-	e := k.features[feature]
+	e := k.feature(feature)
 	if e == nil {
 		return nil, guardInput{}, false
 	}
@@ -81,11 +81,11 @@ func ForwardedRequest(ctx context.Context) (sdk.Headers, string) {
 // reason is logged at debug level only, so a caller learns nothing about
 // which check failed. A guard that panics is a 500, like a handler. Each
 // guard sees only the headers sdk.Op.GuardSees allows it.
-func (k *Kernel) runGuards(ctx context.Context, op sdk.Op, r sdk.Request) (res sdk.Response, refused bool) {
+func (k *Kernel) runGuards(ctx context.Context, e *entry, op sdk.Op, r sdk.Request) (res sdk.Response, refused bool) {
 	if r.Caller.Kind == sdk.FromFeature {
 		return sdk.Response{}, false
 	}
-	g := k.features[r.Feature].guarded[r.Op]
+	g := e.guarded[r.Op]
 	if len(g.guards) == 0 {
 		return sdk.Response{}, false
 	}

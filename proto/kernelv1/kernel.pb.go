@@ -219,6 +219,7 @@ type HelloRequest struct {
 	Subscriptions   []string               `protobuf:"bytes,6,rep,name=subscriptions,proto3" json:"subscriptions,omitempty"`                             // topics the feature listens to
 	Version         string                 `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`                                         // from sdk.Versioned, or "" when the feature has no version
 	ProcessFeatures int32                  `protobuf:"varint,8,opt,name=process_features,json=processFeatures,proto3" json:"process_features,omitempty"` // how many features this process says hello for, so the kernel knows when all have joined
+	Process         string                 `protobuf:"bytes,9,opt,name=process,proto3" json:"process,omitempty"`                                         // a name for the features process, for example "host:1234", shown by the admin API
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -307,6 +308,13 @@ func (x *HelloRequest) GetProcessFeatures() int32 {
 		return x.ProcessFeatures
 	}
 	return 0
+}
+
+func (x *HelloRequest) GetProcess() string {
+	if x != nil {
+		return x.Process
+	}
+	return ""
 }
 
 type KeySpaceInfo struct {
@@ -1954,7 +1962,7 @@ const file_kernel_proto_rawDesc = "" +
 	"\x06prefix\x18\x06 \x01(\tR\x06prefix\x12\x1a\n" +
 	"\bencoding\x18\a \x01(\tR\bencoding\x12\x14\n" +
 	"\x05cidrs\x18\b \x03(\tR\x05cidrs\x12\x18\n" +
-	"\aheaders\x18\t \x03(\tR\aheaders\"\xd3\x02\n" +
+	"\aheaders\x18\t \x03(\tR\aheaders\"\xed\x02\n" +
 	"\fHelloRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12'\n" +
 	"\x0ffeatures_socket\x18\x02 \x01(\tR\x0efeaturesSocket\x12#\n" +
@@ -1966,7 +1974,8 @@ const file_kernel_proto_rawDesc = "" +
 	"migrations\x12$\n" +
 	"\rsubscriptions\x18\x06 \x03(\tR\rsubscriptions\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12)\n" +
-	"\x10process_features\x18\b \x01(\x05R\x0fprocessFeatures\"_\n" +
+	"\x10process_features\x18\b \x01(\x05R\x0fprocessFeatures\x12\x18\n" +
+	"\aprocess\x18\t \x01(\tR\aprocess\"_\n" +
 	"\fKeySpaceInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tttl_nanos\x18\x02 \x01(\x03R\bttlNanos\x12\x1e\n" +

@@ -23,6 +23,9 @@ func fromStatus(err error) error {
 	if status.Code(err) == codes.NotFound {
 		return sdk.ErrNotFound
 	}
+	if status.Code(err) == codes.Unavailable {
+		return sdk.Err(503, "kernel_unavailable", "the kernel is not reachable; this process joins it again when it is back")
+	}
 	if s, ok := status.FromError(err); ok && s.Code() == codes.Unknown {
 		return errors.New(s.Message())
 	}
