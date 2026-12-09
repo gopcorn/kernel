@@ -34,6 +34,10 @@ type socketServer struct {
 
 	mu    sync.RWMutex
 	hosts map[string]sdk.Host // feature name -> the kernel's host for it, set in Init
+
+	smu      sync.Mutex
+	sessions map[string]map[string]bool // session -> the features it said hello for
+	owner    map[string]string          // feature -> its session
 }
 
 // Hello records a feature that wants to join. Start has not run yet, so main
@@ -41,6 +45,10 @@ type socketServer struct {
 func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*kernelv1.HelloReply, error) {
 	if s.started.Load() {
 		return nil, status.Error(codes.FailedPrecondition, "the kernel has already started; restart the features process after the kernel")
+	}
+	session, err := s.joinSession(ctx, in.GetFeature())
+	if err != nil {
+		return nil, err
 	}
 	// NewClient does not connect yet; the first Invoke does.
 	conn, err := grpc.NewClient("unix://"+in.GetFeaturesSocket(), grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -54,7 +62,7 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 	}:
 		// Tell the features process which checks this kernel enforces, so it
 		// can refuse to run its ops unprotected on a kernel that does not.
-		return &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled"}}, nil
+		return &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled"}, Session: session}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -63,6 +71,9 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 // Call runs an operation for a remote feature, through Dispatch, so a call from
 // another process gets exactly the checks a call from inside the kernel gets.
 func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*kernelv1.Reply, error) {
+	if err := s.authorize(ctx, in.GetFromFeature()); err != nil { // a process may call only as its own features
+		return nil, err
+	}
 	if in.GetTraceparent() != "" { // the call keeps the trace of the handler that made it
 		h := http.Header{}
 		h.Set("Traceparent", in.GetTraceparent())
