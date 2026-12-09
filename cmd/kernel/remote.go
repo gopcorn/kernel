@@ -100,6 +100,7 @@ func (s *socketServer) StoreTx(stream kernelv1.Kernel_StoreTxServer) error {
 	}
 	ctx := stream.Context()
 	txErr := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+		poisoned := false // a write failed: the client may not have seen it yet, so the commit must not go through
 		for {
 			msg, err := stream.Recv()
 			if err != nil { // io.EOF or a broken stream: never commit
@@ -119,11 +120,11 @@ func (s *socketServer) StoreTx(stream kernelv1.Kernel_StoreTxServer) error {
 				}
 			case *kernelv1.TxRequest_Put:
 				if err := tx.Put(ctx, step.Put.GetKey(), step.Put.GetValue()); err != nil {
-					reply.Error = err.Error()
+					reply.Error, poisoned = err.Error(), true
 				}
 			case *kernelv1.TxRequest_Delete:
 				if err := tx.Delete(ctx, step.Delete); err != nil {
-					reply.Error = err.Error()
+					reply.Error, poisoned = err.Error(), true
 				}
 			case *kernelv1.TxRequest_Exec:
 				n, err := sqlExec(ctx, tx, step.Exec)
@@ -138,6 +139,9 @@ func (s *socketServer) StoreTx(stream kernelv1.Kernel_StoreTxServer) error {
 				}
 				reply.Columns, reply.Rows = cols, rows
 			case *kernelv1.TxRequest_Commit:
+				if poisoned {
+					return errors.New("an earlier write in this transaction failed")
+				}
 				return nil
 			case *kernelv1.TxRequest_Rollback:
 				return errRolledBack

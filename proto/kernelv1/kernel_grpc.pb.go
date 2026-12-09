@@ -514,8 +514,9 @@ var Kernel_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Features_Invoke_FullMethodName = "/kernel.v1.Features/Invoke"
-	Features_Event_FullMethodName  = "/kernel.v1.Features/Event"
+	Features_Invoke_FullMethodName       = "/kernel.v1.Features/Invoke"
+	Features_InvokeStream_FullMethodName = "/kernel.v1.Features/InvokeStream"
+	Features_Event_FullMethodName        = "/kernel.v1.Features/Event"
 )
 
 // FeaturesClient is the client API for Features service.
@@ -525,6 +526,11 @@ const (
 // Features is served by a features process. The kernel calls it.
 type FeaturesClient interface {
 	Invoke(ctx context.Context, in *InvokeRequest, opts ...grpc.CallOption) (*Reply, error)
+	// InvokeStream carries many Invoke calls on one long-lived stream, so a call
+	// does not pay for a new stream. Every request has an id, and its reply has
+	// the same id. Replies can come in any order. A features process that does
+	// not have this method answers Unimplemented, and the kernel uses Invoke.
+	InvokeStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[InvokeStreamRequest, InvokeStreamReply], error)
 	// Event delivers one event to a topic the feature subscribed to. An error
 	// asks the kernel's bus to retry.
 	Event(ctx context.Context, in *EventRequest, opts ...grpc.CallOption) (*Empty, error)
@@ -548,6 +554,19 @@ func (c *featuresClient) Invoke(ctx context.Context, in *InvokeRequest, opts ...
 	return out, nil
 }
 
+func (c *featuresClient) InvokeStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[InvokeStreamRequest, InvokeStreamReply], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Features_ServiceDesc.Streams[0], Features_InvokeStream_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[InvokeStreamRequest, InvokeStreamReply]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Features_InvokeStreamClient = grpc.BidiStreamingClient[InvokeStreamRequest, InvokeStreamReply]
+
 func (c *featuresClient) Event(ctx context.Context, in *EventRequest, opts ...grpc.CallOption) (*Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(Empty)
@@ -565,6 +584,11 @@ func (c *featuresClient) Event(ctx context.Context, in *EventRequest, opts ...gr
 // Features is served by a features process. The kernel calls it.
 type FeaturesServer interface {
 	Invoke(context.Context, *InvokeRequest) (*Reply, error)
+	// InvokeStream carries many Invoke calls on one long-lived stream, so a call
+	// does not pay for a new stream. Every request has an id, and its reply has
+	// the same id. Replies can come in any order. A features process that does
+	// not have this method answers Unimplemented, and the kernel uses Invoke.
+	InvokeStream(grpc.BidiStreamingServer[InvokeStreamRequest, InvokeStreamReply]) error
 	// Event delivers one event to a topic the feature subscribed to. An error
 	// asks the kernel's bus to retry.
 	Event(context.Context, *EventRequest) (*Empty, error)
@@ -580,6 +604,9 @@ type UnimplementedFeaturesServer struct{}
 
 func (UnimplementedFeaturesServer) Invoke(context.Context, *InvokeRequest) (*Reply, error) {
 	return nil, status.Error(codes.Unimplemented, "method Invoke not implemented")
+}
+func (UnimplementedFeaturesServer) InvokeStream(grpc.BidiStreamingServer[InvokeStreamRequest, InvokeStreamReply]) error {
+	return status.Error(codes.Unimplemented, "method InvokeStream not implemented")
 }
 func (UnimplementedFeaturesServer) Event(context.Context, *EventRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method Event not implemented")
@@ -623,6 +650,13 @@ func _Features_Invoke_Handler(srv interface{}, ctx context.Context, dec func(int
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Features_InvokeStream_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(FeaturesServer).InvokeStream(&grpc.GenericServerStream[InvokeStreamRequest, InvokeStreamReply]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Features_InvokeStreamServer = grpc.BidiStreamingServer[InvokeStreamRequest, InvokeStreamReply]
+
 func _Features_Event_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(EventRequest)
 	if err := dec(in); err != nil {
@@ -657,6 +691,13 @@ var Features_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Features_Event_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "InvokeStream",
+			Handler:       _Features_InvokeStream_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
 	Metadata: "kernel.proto",
 }

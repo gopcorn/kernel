@@ -11,6 +11,8 @@ import (
 	"net"
 	"os"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -58,8 +60,9 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	// 1. Run each feature's Init against a remote host, so we learn its operations.
 	hosts := map[string]*host{}
 	typed := newTypedRegistry(kernel)
+	pipe := &atomic.Bool{}
 	for _, f := range features {
-		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed,
+		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed, pipe: pipe,
 			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}}
 		if v, ok := f.(sdk.Versioned); ok {
 			h.version = v.Version()
@@ -91,9 +94,17 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		return err
 	}
 	gs := grpc.NewServer(grpc.Creds(peercred.New()), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
-	kernelv1.RegisterFeaturesServer(gs, &invoker{hosts: hosts})
+	inv := &invoker{hosts: hosts}
+	kernelv1.RegisterFeaturesServer(gs, inv)
 	go gs.Serve(lis)
-	defer gs.GracefulStop()
+	defer func() {
+		// Let the calls that run finish, then stop. The kernel keeps long-lived
+		// streams open, so GracefulStop would wait for them for ever.
+		for deadline := time.Now().Add(5 * time.Second); inv.inflight.Load() > 0 && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+		}
+		gs.Stop()
+	}()
 
 	// 3. Say hello for each feature. WaitForReady waits until the kernel is up.
 	hello := func(wait time.Duration) error {
@@ -117,6 +128,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 				return fmt.Errorf("hello for %s: %w", h.name, err)
 			}
 			sess.set(reply.GetSession()) // the next hello and every later call carry it
+			pipe.Store(slices.Contains(reply.GetEnforces(), "txpipe"))
 			if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
 				return err
 			}
@@ -183,10 +195,13 @@ func initFeature(f sdk.Feature, h *host) (err error) {
 // invoker answers the kernel's Invoke calls.
 type invoker struct {
 	kernelv1.UnimplementedFeaturesServer
-	hosts map[string]*host
+	hosts    map[string]*host
+	inflight atomic.Int64 // calls that run now, so a stop can wait for them
 }
 
 func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kernelv1.Reply, error) {
+	s.inflight.Add(1)
+	defer s.inflight.Add(-1)
 	h, ok := s.hosts[in.GetFeature()]
 	if !ok {
 		return nil, status.Error(codes.NotFound, "no such feature in this process")
@@ -212,6 +227,58 @@ func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kern
 	ctx = withTrace(ctx, in.GetTraceparent(), in.GetTracestate())
 	res := guarded(ctx, op, r, forwarded, in.GetRemoteAddr())
 	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
+}
+
+// InvokeStream serves many Invoke calls on one stream. Each call runs on its own
+// goroutine. The kernel can cancel a call by its id.
+func (s *invoker) InvokeStream(stream kernelv1.Features_InvokeStreamServer) error {
+	var sendMu, cancelMu sync.Mutex
+	cancels := map[uint64]context.CancelFunc{}
+	defer func() {
+		cancelMu.Lock()
+		for _, c := range cancels {
+			c()
+		}
+		cancelMu.Unlock()
+	}()
+	for {
+		in, err := stream.Recv()
+		if err != nil {
+			return nil // the kernel closed the stream, or it broke: the calls are cancelled above
+		}
+		id := in.GetId()
+		if in.GetCancel() {
+			cancelMu.Lock()
+			if c := cancels[id]; c != nil {
+				c()
+			}
+			cancelMu.Unlock()
+			continue
+		}
+		ctx, cancel := context.WithCancel(stream.Context())
+		cancelMu.Lock()
+		cancels[id] = cancel
+		cancelMu.Unlock()
+		go func() {
+			defer func() {
+				cancelMu.Lock()
+				delete(cancels, id)
+				cancelMu.Unlock()
+				cancel()
+			}()
+			out := &kernelv1.InvokeStreamReply{Id: id}
+			reply, err := s.Invoke(ctx, in.GetCall())
+			if err != nil {
+				st, _ := status.FromError(err)
+				out.ErrorCode, out.Error = int32(st.Code()), st.Message()
+			} else {
+				out.Reply = reply
+			}
+			sendMu.Lock()
+			_ = stream.Send(out)
+			sendMu.Unlock()
+		}()
+	}
 }
 
 // Event delivers a bus event to the feature's handlers for that topic. Any
