@@ -239,11 +239,11 @@ Treat your features process as trusted code. A feature in it can read and write 
 
 3. **Give each person their own scoped admin token.** Use `KERNEL_ADMIN_TOKENS_FILE` with one token for each person or tool, and only the scopes that it needs. Make each token with `openssl rand -hex 32`. Do not use `KERNEL_ADMIN_TOKEN` (all scopes) in production. The development value `change-me-please-0123` that `kernelctl dev` uses is public. The kernel reads the tokens file at startup, so restart the kernel to add or remove a token.
 
-   The kernel does not limit failed admin sign-ins. Limit them in the proxy, as the example above does.
+   The kernel blocks an address after 5 failed admin sign-ins in 5 minutes, for 15 minutes. Every admin request from that address then gets 429, also one with a good token. Each failed sign-in also waits 250 ms. Change this with `KERNEL_ADMIN_LOCKOUT=failures:window:block` (for example `3:1m:30m`), or turn it off with `KERNEL_ADMIN_LOCKOUT=off`. Behind a proxy, all callers share the address of the proxy, so a block affects all of them. Use a separate admin address (step 2), and limit sign-ins in the proxy as well. A token can have an `expires` date in the tokens file.
 
 4. **Write the audit trail where you cannot change it.** Set `KERNEL_AUDIT_LOG` and ship the file to your log system. Each admin action and each refusal is a line with the name of the token, never the token. Alert on `admin.denied`.
 
-5. **Make the socket private.** The kernel makes its socket with mode 0600 and, on Linux, accepts only a process of the same user. When a features process says hello, the kernel gives it a session. A session can use only the features that its process said hello for. A process cannot read the store or the cache of another process, publish for it, or call as one of its features. A process with no session can do nothing. Run the kernel and the features process as the same service user, and put the sockets in a directory that only that user can enter (mode 0700), for example `/run/shop`. On systems other than Linux there is no peer check. Use those systems for development only.
+5. **Make the socket private.** The kernel makes its socket with mode 0600 and, on Linux, accepts only a process of the same user. When a features process says hello, the kernel gives it a session. A session can use only the features that its process said hello for. A process cannot read the store or the cache of another process, publish for it, or call as one of its features. A process with no session can do nothing. For more, set `KERNEL_SOCKET_TOKEN_FILE` on the kernel and on the features process (`SocketSecretFile` in `client.Config`): a process without the secret cannot say hello. On Linux, `KERNEL_SOCKET_UIDS` lists other user IDs that may connect. Run the kernel and the features process as the same service user, and put the sockets in a directory that only that user can enter (mode 0700), for example `/run/shop`. On systems other than Linux there is no peer check. Use those systems for development only.
 
 6. **Give the kernel the database rights that it needs, and no more.**
 
@@ -255,7 +255,7 @@ Treat your features process as trusted code. A feature in it can read and write 
    | MongoDB | Turn on authentication and TLS. The kernel uses key-value only. |
    | Redis, Kafka, RabbitMQ, NATS | Turn on authentication and TLS. Allow connections only from the kernel host. The features process never connects to them. |
 
-7. **Keep secrets out of the code and the features process.** Give the kernel its secrets from your secret manager as environment variables. Do not commit `kernel.env`. The features process does not need `DATABASE_URL`, `REDIS_URL`, broker addresses or guard secrets. Do not give them to it. Change a guard secret without downtime with `NAME_PREVIOUS`. See [Guards](#guards-webhooks-and-callbacks).
+7. **Keep secrets out of the code and the features process.** Give the kernel its secrets from your secret manager as environment variables. Do not commit `kernel.env`. The features process does not need `DATABASE_URL`, `REDIS_URL`, broker addresses or guard secrets. Do not give them to it. Settings that hold a secret (`DATABASE_URL`, `REDIS_URL`, `KERNEL_ADMIN_TOKEN` and others) can come from a file: set `NAME_FILE` in place of `NAME`. The secret of a guard can also come from `NAME_FILE`, and `SIGHUP` reads it again without a restart. Change a guard secret without downtime with `NAME_PREVIOUS`. See [Guards](#guards-webhooks-and-callbacks).
 
 8. **Choose strong sign-in.** Use a `jwt` provider with RS256 or ES256 and your identity provider in place of a shared HS256 secret. Make API keys with `openssl rand -hex 24` or longer. Use `trusted_header` only if no client can reach the kernel without the gateway. Use a policy file to make sensitive operations stricter without a release. See [Sign-in](#sign-in).
 
@@ -306,8 +306,7 @@ These are the places where the kernel does not protect you yet. Each one has a w
 | --- | --- | --- |
 | Without a separate admin address, the admin routes use the public port | Anybody who reaches the port can try admin tokens | Set `-admin-addr`, or block `/admin` and `/metrics` at the proxy (step 2) |
 | The peer check is for Linux and for the same user | On other systems only the file mode protects the socket. On Linux, a process of the same user can connect and say hello for a feature name that is not taken, or take the name of a process that cannot be reached | Use a private socket directory. Use other systems for development only |
-| The kernel does not limit failed admin sign-ins, and admin tokens do not expire | Somebody can try tokens without a limit | Limit them in the proxy. Rotate tokens on a schedule |
-| Rate limits and circuit breakers are for one kernel process | With more than one kernel, the limits add up | Plan limits for the number of kernels |
+| Rate limits and circuit breakers are for one kernel process by default | With more than one kernel, the limits add up | Set `KERNEL_RATE_LIMIT_SCOPE=shared` (needs Redis or Valkey) for rate limits. Breakers stay for one process |
 | Only Postgres has a durable outbox | With `KERNEL_EVENTS=at-most-once`, a stopped process can lose an event. Without that setting, the kernel refuses a broker on other storage | Use Postgres when you cannot lose events |
 
 ### Watch for attacks
@@ -1641,6 +1640,11 @@ Notes:
 | `REDIS_URL` / `VALKEY_URL` | The cache. The kernel accepts `redis://`, `rediss://`, `valkey://` and `valkeys://` URLs. Valkey uses the same adapter. Set only one. |
 | `KERNEL_ADMIN_TOKENS_FILE` | A JSON file of admin tokens with scopes. See [Operations](#operations-limits-breakers-health-metrics-traces-and-audit). `KERNEL_ADMIN_TOKEN` still works and has all scopes. |
 | `KERNEL_AUDIT_LOG` | Adds admin actions (flag changes, policy reloads, refused attempts) to this file as JSON lines. |
+| `KERNEL_ADMIN_LOCKOUT` | `off`, or `failures:window:block`. The default is `5:5m:15m`: 5 failed admin sign-ins in 5 minutes block the address for 15 minutes. |
+| `KERNEL_SOCKET_TOKEN_FILE` | A file with a secret (16 characters or more). A features process must send it in its hello (`SocketSecretFile` in `client.Config`). |
+| `KERNEL_SOCKET_UIDS` | Linux only: user IDs with commas between them that may connect to the socket, besides the user of the kernel. |
+| `KERNEL_RATE_LIMIT_SCOPE` | `process` (the default) or `shared`. With `shared`, the rate limit counters are in Redis or Valkey, so that several kernels share one limit. If Redis fails, each kernel uses its own counters. |
+| `NAME_FILE` | For `DATABASE_URL`, `MARIADB_DSN`, `MONGODB_URI`, `REDIS_URL`, `VALKEY_URL`, `RABBITMQ_URL`, `NATS_URL`, `STREAMS_URL`, `KERNEL_ADMIN_TOKEN`, `KERNEL_JWT_SECRET` and `KERNEL_USER_TOKEN`: a file that holds the value. Set `NAME` or `NAME_FILE`, not both. |
 | `KERNEL_TIMEOUT` | The longest time a handler can run, for example `5s`. The default is 10 seconds. A handler that runs longer gets 504 `timeout`. |
 | `KERNEL_MAX_IN_FLIGHT` | Above this number of requests at the same time, the kernel answers 503 `overloaded` at once. The default is no limit. |
 | `KERNEL_MAX_BODY` | The largest request body in bytes. The default is 1 MiB. A larger body gets 413 `too_large`. |
