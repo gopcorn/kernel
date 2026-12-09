@@ -65,7 +65,7 @@ jobs:
         with:
           subject-path: dist/kernel-linux-*
       - name: Sign
-        # A keyless signature for each binary. Verify with cosign verify-blob (see Docs.md).
+        # A keyless signature for each binary. Verify with cosign verify-blob (see https://gopcorn.github.io/security/).
         run: |
           go install github.com/sigstore/cosign/v2/cmd/cosign@v2.4.1
           for f in dist/kernel-linux-*; do

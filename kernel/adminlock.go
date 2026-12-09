@@ -17,7 +17,7 @@ import (
 //
 // Behind a proxy all callers share the address of the proxy, so a block then
 // affects every caller of the admin API. Block the admin routes in the proxy,
-// or give the admin API its own address (see Docs.md).
+// or give the admin API its own address (see https://gopcorn.github.io/security/).
 //
 // The zero value is the default: 5 failures in 5 minutes, a block of 15
 // minutes, and a delay of 250 ms. Failures below 0 turns the limit off.

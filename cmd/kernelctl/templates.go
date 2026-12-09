@@ -120,7 +120,7 @@ KERNEL_AUTH_CONFIG in kernel.env:
 - SQL runs on the kernel, on the transaction's own connection. A query sends
   at most 10,000 rows.
 
-Read the kernel's Docs.md for sign-in, storage, events and the settings.
+Read the documentation at https://gopcorn.github.io for sign-in, storage, events and the settings.
 `
 
 const embeddedReadmeTmpl = `# <<.Module>>
@@ -164,7 +164,7 @@ the server at it:
     kernelctl auth check auth.yaml
     KERNEL_AUTH_CONFIG=auth.yaml go run ./cmd/server
 
-Read the kernel's Docs.md for sign-in, storage, events and the stock binary.
+Read the documentation at https://gopcorn.github.io for sign-in, storage, events and the stock binary.
 `
 
 const kernelEnvExample = `# Settings of the ready-made kernel. Copy this file to kernel.env.
