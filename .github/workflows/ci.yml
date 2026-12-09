@@ -67,6 +67,34 @@ jobs:
           chmod +x "$RUNNER_TEMP/kernel-linux-amd64"
           OLD_KERNEL="$RUNNER_TEMP/kernel-linux-amd64" scripts/compat.sh | tee -a "$GITHUB_STEP_SUMMARY"
 
+  bench:
+    # The speed budget (bench/budget.txt). The pull request and its base run the
+    # same benchmarks on the same machine. More than 10 % slower, or above the
+    # budget, fails.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/go.mod
+          cache: false
+      - name: Create a workspace
+        run: |
+          go work init
+          go work use -r .
+          for m in sdk kernel proto adapters conformance client; do
+            go work edit -replace github.com/gopcorn/kernel/$m@v0.0.0=./$m
+          done
+      - name: Benchmarks
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            scripts/bench.sh "origin/${{ github.base_ref }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            scripts/bench.sh | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   released:
     runs-on: ubuntu-latest
     env:
