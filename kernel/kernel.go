@@ -10,7 +10,6 @@ import (
 	"io/fs" // NEW
 	"log/slog"
 	"net/http"
-	"os"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -33,10 +32,10 @@ type entry struct {
 
 // guardedOp is what the kernel prepared for an op's headers and guards.
 type guardedOp struct {
-	read    []string        // every header the op or its guards read, canonical
-	forward []string        // the headers a features process may receive
-	guards  []sdk.GuardFunc // ready to run: secrets already read
-	sees    [][]string      // for each guard, the headers it may see
+	read    []string     // every header the op or its guards read, canonical
+	forward []string     // the headers a features process may receive
+	guards  []*liveGuard // ready to run: secrets already read; ReloadSecrets can replace each one
+	sees    [][]string   // for each guard, the headers it may see
 }
 
 // Kernel holds the loaded features and the limits Dispatch applies.
@@ -69,12 +68,14 @@ type Kernel struct {
 
 	replaceMu sync.Mutex // Replace runs one at a time
 
-	recent   auditRing            // the last audit events, for the admin page
-	adminUse adminUse             // last use and revocation of admin tokens, failed sign-ins
-	events   EventSource          // set by WithEventSource
-	storInfo StorageInfoFunc      // set by WithStorageInfo
-	keys     KeySource            // set by WithKeySource
-	secFacts func() SecurityFacts // set by WithSecurityFacts
+	recent      auditRing            // the last audit events, for the admin page
+	adminUse    adminUse             // last use and revocation of admin tokens, failed sign-ins
+	rateBackend RateBackend          // shared counters for the rate limits; nil means local counters
+	lock        adminLock            // blocks an address after repeated failed admin sign-ins
+	events      EventSource          // set by WithEventSource
+	storInfo    StorageInfoFunc      // set by WithStorageInfo
+	keys        KeySource            // set by WithKeySource
+	secFacts    func() SecurityFacts // set by WithSecurityFacts
 
 	providers map[reflect.Type]provider  // NEW: typed services, by interface type
 	edges     map[string]map[string]bool // NEW: consumer feature -> features it requires
@@ -156,7 +157,7 @@ func New(opts ...Option) *Kernel {
 		bus:       memory.NewBus(),
 
 		now:         time.Now,
-		getenv:      os.LookupEnv,
+		getenv:      LookupSecret,
 		protected:   map[string]bool{"Authorization": true, "Cookie": true, "Proxy-Authorization": true},
 		tracer:      noopTracer{},
 		tenantFlags: map[string]map[string]bool{},

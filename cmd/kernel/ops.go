@@ -175,6 +175,12 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string) (opts 
 		opts = append(opts, kernel.WithMaxBody(n))
 	}
 
+	lock, err := parseAdminLockout(os.Getenv("KERNEL_ADMIN_LOCKOUT"))
+	if err != nil {
+		return nil, shutdown, err
+	}
+	opts = append(opts, kernel.WithAdminLockout(lock))
+
 	// Admin credentials: the single token keeps working; a file adds scoped ones.
 	if path := os.Getenv("KERNEL_ADMIN_TOKENS_FILE"); path != "" {
 		tokens, err := loadAdminTokens(path)
@@ -245,4 +251,26 @@ func parseExpiry(v string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("%q is not a date (2027-03-01) or a time (2027-03-01T12:00:00Z)", v)
 	}
 	return d.Add(24*time.Hour - time.Second), nil
+}
+
+// parseAdminLockout reads KERNEL_ADMIN_LOCKOUT: "off", or "failures:window:block",
+// for example "5:5m:15m". Empty is the default (5 failures in 5 minutes, a block of 15 minutes).
+func parseAdminLockout(v string) (kernel.AdminLockout, error) {
+	switch v {
+	case "":
+		return kernel.AdminLockout{}, nil
+	case "off":
+		return kernel.AdminLockout{Failures: -1}, nil
+	}
+	parts := strings.Split(v, ":")
+	if len(parts) != 3 {
+		return kernel.AdminLockout{}, fmt.Errorf("KERNEL_ADMIN_LOCKOUT %q must be off or failures:window:block, for example 5:5m:15m", v)
+	}
+	n, err := strconv.Atoi(parts[0])
+	w, err2 := time.ParseDuration(parts[1])
+	b, err3 := time.ParseDuration(parts[2])
+	if err != nil || n < 1 || err2 != nil || w <= 0 || err3 != nil || b <= 0 {
+		return kernel.AdminLockout{}, fmt.Errorf("KERNEL_ADMIN_LOCKOUT %q must be off or failures:window:block, for example 5:5m:15m", v)
+	}
+	return kernel.AdminLockout{Failures: n, Window: w, Block: b}, nil
 }

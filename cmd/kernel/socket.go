@@ -32,6 +32,7 @@ type socketServer struct {
 	k       *kernel.Kernel
 	hellos  chan remoteFeature
 	started atomic.Bool // true once Start has run; later hellos are refused
+	secret  []byte      // the socket secret; empty means none (KERNEL_SOCKET_TOKEN_FILE)
 
 	mu    sync.RWMutex
 	hosts map[string]sdk.Host // feature name -> the kernel's host for it, set in Init
@@ -45,6 +46,9 @@ type socketServer struct {
 // Hello records a feature that wants to join. Start has not run yet, so main
 // adds it with k.Use after enough hellos have arrived.
 func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*kernelv1.HelloReply, error) {
+	if err := s.checkSecret(ctx); err != nil {
+		return nil, err
+	}
 	started := s.started.Load()
 	session, err := s.joinSession(ctx, in.GetFeature(), in.GetFeaturesSocket(), started)
 	if err != nil {
@@ -200,7 +204,7 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 }
 
 // listenSocket starts the kernel's gRPC server on a Unix socket.
-func listenSocket(path string, s *socketServer, log *slog.Logger) (*grpc.Server, error) {
+func listenSocket(path string, s *socketServer, log *slog.Logger, allowUIDs ...uint32) (*grpc.Server, error) {
 	_ = os.Remove(path) // a leftover file from a run that crashed
 	lis, err := net.Listen("unix", path)
 	if err != nil {
@@ -210,7 +214,7 @@ func listenSocket(path string, s *socketServer, log *slog.Logger) (*grpc.Server,
 		lis.Close()
 		return nil, err
 	}
-	gs := grpc.NewServer(grpc.Creds(peercred.New()), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
+	gs := grpc.NewServer(grpc.Creds(peercred.NewAllowing(allowUIDs...)), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
 	kernelv1.RegisterKernelServer(gs, s)
 	go func() {
 		if err := gs.Serve(lis); err != nil {

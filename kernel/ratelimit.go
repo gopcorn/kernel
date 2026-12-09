@@ -3,6 +3,7 @@
 package kernel
 
 import (
+	"context"
 	"math"
 	"sync"
 	"time"
@@ -41,6 +42,21 @@ type bucket struct {
 	tokens float64
 	last   time.Time
 }
+
+// RateBackend keeps the counters of the rate limits outside the kernel, so that
+// several kernels share them. Take removes one token from the bucket named key.
+// The bucket refills perSecond tokens each second, up to burst. It reports
+// whether it could take one. With ok false, wait says how long until a token is
+// free. An error means the backend cannot be reached: the kernel then uses its
+// own counters for that call.
+type RateBackend interface {
+	Take(ctx context.Context, key string, perSecond float64, burst int) (ok bool, wait time.Duration, err error)
+}
+
+// WithRateBackend shares the rate limit counters through a backend, for
+// example Redis. Use it with WithRateLimits and more than one kernel behind one
+// load balancer.
+func WithRateBackend(b RateBackend) Option { return func(k *Kernel) { k.rateBackend = b } }
 
 type limiter struct {
 	k      *Kernel
@@ -83,6 +99,16 @@ func (l *limiter) allow(op, who string) (bool, time.Duration) {
 func (l *limiter) take(op, who string, rule Rule) (bool, time.Duration) {
 	if rule.PerSecond <= 0 {
 		return true, 0
+	}
+	if b := l.k.rateBackend; b != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		ok, wait, err := b.Take(ctx, op+"\x00"+who, rule.PerSecond, max(rule.Burst, 1))
+		cancel()
+		if err == nil {
+			return ok, wait
+		}
+		// The backend is down: this kernel limits with its own counters until it is back.
+		l.k.log.Warn("rate limit backend failed; using local counters", "err", err)
 	}
 	burst := float64(rule.Burst)
 	if burst < 1 {
