@@ -91,7 +91,8 @@ github.com/gopcorn/kernel/sdk. Only cmd/features imports the client.
     kernel -socket /tmp/shop.sock &
     KERNEL_SOCKET=/tmp/shop.sock FEATURES_SOCKET=/tmp/shop-features.sock go run ./cmd/features
 
-Start the kernel first, and restart the features process after the kernel.
+You can start the two programs in any order. If the kernel restarts, the features process joins it again by itself.
+You can deploy a new version of the features process while the kernel runs.
 
 ## Control it while it runs
 

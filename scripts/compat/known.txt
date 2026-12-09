@@ -1,0 +1,9 @@
+# Combinations that are known not to work. One line each:
+#   new-kernel+<client module tag>     the kernel of this commit with an older client
+#   <kernel binary name>+new-client    an older kernel with the client of this commit
+# A combination that is listed is expected to fail. It is an error if it passes,
+# so that the list does not keep an entry that is no longer true.
+#
+# Sessions (client v0.1.6 and later): a kernel with sessions refuses a client
+# that sends none, with a message that says to upgrade the client.
+new-kernel+client/v0.1.5

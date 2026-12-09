@@ -146,7 +146,7 @@ kernel -socket /run/shop/kernel.sock &
 KERNEL_SOCKET=/run/shop/kernel.sock FEATURES_SOCKET=/run/shop/features.sock ./features
 ```
 
-Start the kernel first, and restart the features process after the kernel. See [section 8](#8-run-features-in-a-separate-process).
+You can start the two programs in any order. If the kernel restarts, the features process joins it again by itself. See [section 8](#8-run-features-in-a-separate-process).
 
 ### Install from a checkout
 
@@ -305,7 +305,7 @@ These are the places where the kernel does not protect you yet. Each one has a w
 | Limit | Effect | What to do today |
 | --- | --- | --- |
 | Without a separate admin address, the admin routes use the public port | Anybody who reaches the port can try admin tokens | Set `-admin-addr`, or block `/admin` and `/metrics` at the proxy (step 2) |
-| The peer check is for Linux and for the same user | On other systems only the file mode protects the socket. On Linux, a process of the same user can connect and say hello for a feature name that is not taken | Use a private socket directory. Use other systems for development only |
+| The peer check is for Linux and for the same user | On other systems only the file mode protects the socket. On Linux, a process of the same user can connect and say hello for a feature name that is not taken, or take the name of a process that cannot be reached | Use a private socket directory. Use other systems for development only |
 | The kernel does not limit failed admin sign-ins, and admin tokens do not expire | Somebody can try tokens without a limit | Limit them in the proxy. Rotate tokens on a schedule |
 | Rate limits and circuit breakers are for one kernel process | With more than one kernel, the limits add up | Plan limits for the number of kernels |
 | Only Postgres has a durable outbox | With `KERNEL_EVENTS=at-most-once`, a stopped process can lose an event. Without that setting, the kernel refuses a broker on other storage | Use Postgres when you cannot lose events |
@@ -1195,7 +1195,7 @@ In production, you start the two programs yourself. Start the kernel first:
 KERNEL_SOCKET=/run/kernel/kernel.sock FEATURES_SOCKET=/run/kernel/features.sock ./features
 ```
 
-> **CAUTION:** If the kernel restarts, restart the features process after it.
+> **NOTE:** If the kernel restarts, the features process joins it again by itself, in a few seconds. You do not restart it.
 
 ### Step 4: Use it
 
@@ -2077,7 +2077,10 @@ A feature in a separate process can use all that an in-process feature can use. 
 - When the features process connects, the kernel tells it which checks it enforces. If an operation uses `Requires`, `Headers` or `Guards` and the kernel does not enforce them, the features process does not start. Upgrade the kernel. The same applies to typed calls, which need a kernel that reports which features are on.
 - A call from one feature to another never carries the headers of the original HTTP request.
 - The features process sends the `Version()` of each feature to the kernel. `kernelctl features`, the catalog and the dashboard show it.
-- If the kernel restarts, restart the features process after it.
+- **Deploy while the kernel runs.** Start the new version of the features process after you stop the old one. It says hello to the kernel, and the kernel swaps its features in one step for each feature. A call that already runs finishes on the old version. The switch, the rollout and the circuit of each feature stay as they were. The operations, the key spaces, the event topics and the migrations can all change. `kernelctl features` shows the process and the generation of each feature.
+- A new process can take a feature name from a running process only if it listens on the same socket (the same place, deployed again), or if the old process cannot be reached. A process that runs on another socket cannot take the feature of a process that runs.
+- If the kernel restarts, the features process says hello again by itself. It waits for the kernel and tries again until the kernel accepts it. Until then, calls from the features process to the kernel fail at once with `503 kernel_unavailable`.
+- A feature that provides typed services (`sdk.Provide`) cannot be replaced while the kernel runs. Restart the kernel and the features process for such a deploy.
 
 To try it with the example feature:
 

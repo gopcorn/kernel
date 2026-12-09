@@ -211,7 +211,7 @@ client.Run(ctx, client.Config{
 }, hello.Feature{}, orders.Feature{})
 ```
 
-Kernel side: `kernel -socket /run/kernel/kernel.sock` (also `KERNEL_SOCKET`). The kernel waits for all features of the features process; use `-expect <n>` only with more than one features process. In the features process `Store` (including `InTx`), SQL (`tx.(sdk.SQL)` inside `InTx`, 10,000 rows per query at most), `Keys`/`Key`, `Cache`, `Bus` and `Schema` work through the kernel, and typed calls work between features of the same features process (`sdk.CallJSON` or `h.Call` reach other processes). Plain Store calls do not join the kernel's per-request transaction, and `Keys`, `Schema` and `Subscribe` must be declared in `Init`. Restart the features process after the kernel.
+Kernel side: `kernel -socket /run/kernel/kernel.sock` (also `KERNEL_SOCKET`). The kernel waits for all features of the features process; use `-expect <n>` only with more than one features process. In the features process `Store` (including `InTx`), SQL (`tx.(sdk.SQL)` inside `InTx`, 10,000 rows per query at most), `Keys`/`Key`, `Cache`, `Bus` and `Schema` work through the kernel, and typed calls work between features of the same features process (`sdk.CallJSON` or `h.Call` reach other processes). Plain Store calls do not join the kernel's per-request transaction, and `Keys`, `Schema` and `Subscribe` must be declared in `Init`. The features process joins the kernel again by itself after a kernel restart, and a new version of it can join a running kernel (features that provide typed services need a kernel restart).
 
 ## Testing
 

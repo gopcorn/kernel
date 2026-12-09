@@ -1,0 +1,44 @@
+// A features process for the compatibility check. It has one feature, "probe",
+// with an operation that stores and reads a value through the kernel.
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/gopcorn/kernel/client"
+	"github.com/gopcorn/kernel/sdk"
+)
+
+type probe struct{}
+
+func (probe) Name() string { return "probe" }
+func (probe) Init(h sdk.Host) error {
+	h.Handle(sdk.Op{Name: "roundtrip", Access: sdk.Public, Handle: func(ctx context.Context, r sdk.Request) sdk.Response {
+		var got []byte
+		err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
+			if err := tx.Put(ctx, "k", []byte("ok")); err != nil {
+				return err
+			}
+			var err error
+			got, err = tx.Get(ctx, "k")
+			return err
+		})
+		if err != nil {
+			return sdk.Fail(500, "internal", err.Error())
+		}
+		return sdk.Response{Status: 200, Body: got}
+	}})
+	return nil
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := client.Run(ctx, client.Config{KernelSocket: os.Getenv("KERNEL_SOCKET"), OwnSocket: os.Getenv("FEATURES_SOCKET")}, probe{}); err != nil {
+		log.Fatal(err)
+	}
+}
