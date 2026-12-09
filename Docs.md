@@ -4,6 +4,7 @@ The kernel is a Go host for independent **features**, for example deposits, a wa
 
 - [Ways to use the kernel](#ways-to-use-the-kernel)
 - [Quick start](#quick-start)
+- [Secure the kernel](#secure-the-kernel)
 - [Guide 1: one feature](#guide-1-one-feature)
 - [Guide 2: two features that call each other](#guide-2-two-features-that-call-each-other)
 - [Guide 3: a project with interconnected features and services](#guide-3-a-project-with-interconnected-features-and-services)
@@ -170,6 +171,144 @@ Use this procedure to work on the kernel itself, or to use changes that are not 
    ```sh
    kernelctl new project github.com/acme/shop ~/src/shop --kernel-path "$PWD"
    ```
+
+---
+
+## Secure the kernel
+
+The kernel is the most trusted part of your system. It holds the database credentials, the cache and broker addresses, the secrets of the guards and the admin tokens. It can call every feature. A person who controls the kernel controls all your data. Protect it as you protect a database server.
+
+This page tells you what to do today. Where the kernel does not protect you yet, the page says so.
+
+### Who trusts whom
+
+| Part | It holds | It can |
+| --- | --- | --- |
+| The kernel | Database credentials, the cache and broker addresses, guard and sign-in secrets, admin tokens | Read and write the data of all features, call all features, change switches and the policy |
+| Your features process | Nothing from the list above | Ask the kernel to store, cache, publish and run SQL for its features. Call other features through the kernel |
+| A caller (a user, a partner, a provider) | Its own credential | Call the operations that its access level, scopes and guards allow |
+| An administrator | An admin token with scopes | Do what the scopes of the token allow in the admin API and the dashboard |
+
+Treat your features process as trusted code. A feature in it can read and write the data of all features in the same process. The features process has no database password, but through the kernel it can run SQL for its features.
+
+### Do these first
+
+1. **Put TLS in front of the kernel.** The kernel serves plain HTTP. Anybody on the network path can read credentials and tokens. Use a reverse proxy or a load balancer with TLS 1.2 or later. Do not expose the kernel port directly.
+
+2. **Keep the admin routes off the public network.** The admin API (`/admin/...`), the dashboard and `/metrics` are on the same port as the operations. Block them at the proxy, and give your operators another way in, for example a VPN or a second internal host name.
+
+   ```nginx
+   limit_req_zone $binary_remote_addr zone=admin:1m rate=5r/s;     # in the http block
+
+   server {
+       listen 443 ssl;
+       server_name api.example.com;
+       ssl_certificate     /etc/ssl/api.crt;
+       ssl_certificate_key /etc/ssl/api.key;
+
+       location /admin   { return 404; }
+       location /metrics { return 404; }
+       location /        { proxy_pass http://127.0.0.1:8080; proxy_set_header Host $host; }
+   }
+
+   server {                                  # for operators only
+       listen 10.0.0.5:9443 ssl;
+       server_name kernel-admin.internal;
+       ssl_certificate     /etc/ssl/internal.crt;
+       ssl_certificate_key /etc/ssl/internal.key;
+       location / { limit_req zone=admin burst=10; proxy_pass http://127.0.0.1:8080; }
+   }
+   ```
+
+   > **NOTE:** Behind a proxy, the address of the connection is the address of the proxy. The `AllowIPs` guard and the `trusted_header` provider use the address of the connection. Put the IP allow-list in the proxy, or give the kernel a private address that only the proxy can reach. See [Guards](#guards-webhooks-and-callbacks).
+
+3. **Give each person their own scoped admin token.** Use `KERNEL_ADMIN_TOKENS_FILE` with one token for each person or tool, and only the scopes that it needs. Make each token with `openssl rand -hex 32`. Do not use `KERNEL_ADMIN_TOKEN` (all scopes) in production. The development value `change-me-please-0123` that `kernelctl dev` uses is public. The kernel reads the tokens file at startup, so restart the kernel to add or remove a token.
+
+   The kernel does not limit failed admin sign-ins. Limit them in the proxy, as the example above does.
+
+4. **Write the audit trail where you cannot change it.** Set `KERNEL_AUDIT_LOG` and ship the file to your log system. Each admin action and each refusal is a line with the name of the token, never the token. Alert on `admin.denied`.
+
+5. **Make the socket private.** The kernel makes its socket with mode 0600 and, on Linux, accepts only a process of the same user. Run the kernel and the features process as the same service user, and put the sockets in a directory that only that user can enter (mode 0700), for example `/run/shop`. On systems other than Linux there is no peer check. Use those systems for development only.
+
+6. **Give the kernel the database rights that it needs, and no more.**
+
+   | Storage | What to do |
+   | --- | --- |
+   | Postgres | Use a dedicated database and a dedicated role for the kernel. The role must be able to create roles and schemas in that database. It must not be a superuser. The kernel makes a schema and a login-less role for each feature, and runs the SQL of a feature as that role. Allow connections only from the kernel host, and use `sslmode=verify-full`. |
+   | MariaDB or MySQL | Use a dedicated account that can reach only the databases of your features. The SQL of a feature runs with the kernel account, so features on the same MariaDB can read each other. Do not put features that must not see each other's data on one MariaDB. |
+   | SQLite | Keep `SQLITE_DIR` in a directory that only the service user can read. |
+   | MongoDB | Turn on authentication and TLS. The kernel uses key-value only. |
+   | Redis, Kafka, RabbitMQ, NATS | Turn on authentication and TLS. Allow connections only from the kernel host. The features process never connects to them. |
+
+7. **Keep secrets out of the code and the features process.** Give the kernel its secrets from your secret manager as environment variables. Do not commit `kernel.env`. The features process does not need `DATABASE_URL`, `REDIS_URL`, broker addresses or guard secrets. Do not give them to it. Change a guard secret without downtime with `NAME_PREVIOUS`. See [Guards](#guards-webhooks-and-callbacks).
+
+8. **Choose strong sign-in.** Use a `jwt` provider with RS256 or ES256 and your identity provider in place of a shared HS256 secret. Make API keys with `openssl rand -hex 24` or longer. Use `trusted_header` only if no client can reach the kernel without the gateway. Use a policy file to make sensitive operations stricter without a release. See [Sign-in](#sign-in).
+
+9. **Set limits.** `KERNEL_RATE_LIMIT`, `KERNEL_RATE_LIMIT_OPS`, `KERNEL_MAX_BODY`, `KERNEL_TIMEOUT` and `KERNEL_MAX_IN_FLIGHT` protect the kernel and your features. The HTTP server also has timeouts for slow clients. Rate limits are for one kernel process. With more than one kernel, each has its own counters.
+
+10. **Close the network around the kernel.** Only the proxy needs to reach the kernel port. Only the kernel needs to reach the database, the cache and the broker. A firewall or a network policy must say so. The kernel needs no other connection to the internet, except for the JWKS address of your identity provider.
+
+### Run the programs with few rights
+
+For systemd, start from this unit for the kernel. Use the same `User` for the features process.
+
+```ini
+[Service]
+User=shop
+Group=shop
+EnvironmentFile=/etc/shop/kernel.env        # mode 0600, owner shop
+ExecStart=/usr/local/bin/kernel -addr 127.0.0.1:8080 -socket /run/shop/kernel.sock
+RuntimeDirectory=shop
+RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+```
+
+In a container, run as a user that is not root, use a read-only file system, drop all capabilities and set `no-new-privileges`. Put the two programs in containers that share a volume for the socket directory, and give both the same user ID.
+
+### What the kernel does for you
+
+- It checks every call in the same order: the feature, the operation, the switch, the access level, the scopes, the body size, the guards.
+- It reads sign-in config strictly. An unknown field, a missing secret or a short secret stops the kernel at startup.
+- The first sign-in provider that recognises a credential gives the only answer. A forged token cannot fall through to a weaker check.
+- A guard can only refuse. A policy can only make rules stricter. A feature cannot read the credentials of a caller.
+- It compares tokens and keys in constant time, and keeps only hashes of API keys.
+- On Postgres, each feature has its own schema and role.
+- It refuses to run a feature on an old kernel that does not enforce the checks of its operations.
+- The dashboard keeps the admin token for the browser tab only, and sends a strict content security policy. Open the dashboard only over TLS, on a private network.
+
+### Known limits
+
+These are the places where the kernel does not protect you yet. Each one has a way to reduce the risk today.
+
+| Limit | Effect | What to do today |
+| --- | --- | --- |
+| The kernel has no TLS | Credentials cross the network in clear text | Use a proxy with TLS (step 1) |
+| The admin routes use the public port | Anybody who reaches the port can try admin tokens | Block `/admin` and `/metrics` at the proxy (step 2) |
+| A socket call names its feature, and the kernel does not check that the caller owns it | A process that can connect to the socket can read and write the data of any feature | Make the socket private (step 5). Run only features of one trust level in the processes that can reach it |
+| The peer check is for Linux and for the same user | On other systems only the file mode protects the socket. On Linux, a process of the same user can connect | Use a private socket directory. Use other systems for development only |
+| On MariaDB, SQL runs with the kernel account | One feature can read the tables of another | Use Postgres, or one kernel for each group of features that trust each other |
+| The kernel does not limit failed admin sign-ins, and admin tokens do not expire | Somebody can try tokens without a limit | Limit them in the proxy. Rotate tokens on a schedule |
+| Rate limits and circuit breakers are for one kernel process | With more than one kernel, the limits add up | Plan limits for the number of kernels |
+| Only Postgres has a durable outbox | On the other storage, a stopped process can lose an event | Use Postgres when you cannot lose events |
+
+### Watch for attacks
+
+- `kernel_auth_requests_total{result="rejected"}` goes up when somebody sends bad credentials.
+- The audit log has `admin.denied` for each refused admin request.
+- A rise in 401 `guard_failed` on a webhook can mean that somebody tests your endpoint.
+- `kernelctl ops` shows each operation with its access level, scopes, guards and policy. Read it before each release.
+- `kernelctl auth check auth.yaml` checks a sign-in config as the kernel does at startup. Run it in your pipeline.
+
+### Report a vulnerability
+
+Do not open a public issue for a security problem. Use the **Security** tab of the repository on GitHub to report it to the maintainers in private.
 
 ---
 
@@ -778,6 +917,15 @@ The features process has no database passwords and no broker addresses. It asks 
 
 ### Step 1: Write the features
 
+1. Make the notifier, and remove the tests that the earlier steps made. The new wallet replaces the wallet of Guide 2, so its old test does not apply:
+
+   ```sh
+   kernelctl new feature notifier
+   rm features/notifier/notifier_test.go features/wallet/wallet_test.go
+   ```
+
+2. Replace the contents of the three feature files with the code below. The imports use the path `github.com/acme/shop/features/...`.
+
 The wallet:
 
 ```go
@@ -867,7 +1015,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/acme/shop/wallet"
+	"github.com/acme/shop/features/wallet"
 	"github.com/gopcorn/kernel/sdk"
 )
 
@@ -945,7 +1093,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/acme/shop/orders"
+	"github.com/acme/shop/features/orders"
 	"github.com/gopcorn/kernel/sdk"
 )
 
@@ -1011,13 +1159,13 @@ The ready-made kernel reads all of its settings from the environment. Postgres i
 
 2. Copy `auth.yaml` and `api-keys.yaml` from Guide 2 into the project directory.
 
-3. Put the settings in `kernel.env`:
+3. Put the settings in `kernel.env`. These values are for the services of `make dev-up PROFILES=kafka`. For your own services, use your own values:
 
    ```sh
-   DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres   # store, migrations, outbox
-   REDIS_URL=redis://localhost:6379                              # cache
-   KAFKA_BROKERS=localhost:9092                                  # events (or RABBITMQ_URL, NATS_URL)
-   KERNEL_AUTH_CONFIG=auth.yaml                                  # sign-in from Guide 2
+   DATABASE_URL=postgres://postgres:dev@127.0.0.1:5432/postgres?sslmode=disable   # store, migrations, outbox
+   VALKEY_URL=valkey://127.0.0.1:6379                                              # cache (or REDIS_URL)
+   KAFKA_BROKERS=127.0.0.1:9092                                                    # events (or RABBITMQ_URL, NATS_URL)
+   KERNEL_AUTH_CONFIG=auth.yaml                                                    # sign-in from Guide 2
    ```
 
 4. Start the kernel and the features process:
