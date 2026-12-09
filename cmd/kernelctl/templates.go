@@ -4,10 +4,24 @@ package main
 
 // Templates use << >> as delimiters, so Go's own braces need no escaping.
 
+// projectFiles is the default project: the features run in their own process
+// (cmd/features) next to the ready-made kernel. embeddedProjectFiles is the
+// older layout, where the kernel is part of your program (cmd/server).
 var projectFiles = map[string]string{
 	"go.mod":                       goModTmpl,
-	".gitignore":                   "go.work\ngo.work.sum\nflags.json\nflags.json.settings.json\n*.db\n*.db-shm\n*.db-wal\n",
+	".gitignore":                   "go.work\ngo.work.sum\nkernel.env\nflags.json\nflags.json.settings.json\n*.db\n*.db-shm\n*.db-wal\n/features-bin\n",
 	"README.md":                    readmeTmpl,
+	"cmd/features/main.go":         featuresMainTmpl,
+	"features/hello/hello.go":      featureGo,
+	"features/hello/hello_test.go": featureTestGo,
+	"auth.example.yaml":            authExampleYAML,
+	"kernel.env.example":           kernelEnvExample,
+}
+
+var embeddedProjectFiles = map[string]string{
+	"go.mod":                       goModTmpl,
+	".gitignore":                   "go.work\ngo.work.sum\nflags.json\nflags.json.settings.json\n*.db\n*.db-shm\n*.db-wal\n",
+	"README.md":                    embeddedReadmeTmpl,
 	"cmd/server/main.go":           mainTmpl,
 	"features/hello/hello.go":      featureGo,
 	"features/hello/hello_test.go": featureTestGo,
@@ -19,16 +33,96 @@ const goModTmpl = `module <<.Module>>
 go <<.GoVersion>>
 <<if .KernelPath>>
 require (
-	github.com/gopcorn/kernel/kernel v0.0.0
 	github.com/gopcorn/kernel/sdk v0.0.0
+<<- if .Embedded>>
+	github.com/gopcorn/kernel/kernel v0.0.0
+<<- else>>
+	github.com/gopcorn/kernel/client v0.0.0
+<<- end>>
 )
 
 replace github.com/gopcorn/kernel/sdk => <<.KernelPath>>/sdk
-
+<<if .Embedded>>
 replace github.com/gopcorn/kernel/kernel => <<.KernelPath>>/kernel
-<<end>>`
+<<else>>
+replace github.com/gopcorn/kernel/client => <<.KernelPath>>/client
+
+replace github.com/gopcorn/kernel/proto => <<.KernelPath>>/proto
+<<end>><<end>>`
 
 const readmeTmpl = `# <<.Module>>
+
+A project on the [gopcorn kernel](https://github.com/gopcorn/kernel).
+
+Your features run in their own process (cmd/features). They talk to the
+ready-made kernel over a Unix socket. The kernel keeps the database password,
+the broker address and the sign-in settings. Your code does not.
+
+## Run it
+
+Install the ready-made kernel once:
+
+    go install github.com/gopcorn/kernel/cmd/kernel@latest
+
+Start the kernel and your features together:
+
+    kernelctl dev
+
+    curl -XPOST localhost:8080/v1/hello/say -d '{"name":"world"}'
+    curl localhost:8080/readyz
+
+The admin page is at http://localhost:8080/admin/ui. In development the admin
+token is change-me-please-0123.
+
+Settings of the kernel (database, cache, events, sign-in, limits) are
+environment variables. Copy kernel.env.example to kernel.env and set what you
+need. kernelctl dev reads it.
+
+## Add a feature
+
+    kernelctl new feature orders
+    go test ./...
+
+Each feature is a package under features/ that imports only
+github.com/gopcorn/kernel/sdk. Only cmd/features imports the client.
+
+## Run it without kernelctl
+
+    kernel -socket /tmp/shop.sock &
+    KERNEL_SOCKET=/tmp/shop.sock FEATURES_SOCKET=/tmp/shop-features.sock go run ./cmd/features
+
+Start the kernel first, and restart the features process after the kernel.
+
+## Control it while it runs
+
+    export KERNEL_ADMIN_TOKEN=change-me-please-0123
+    kernelctl features
+    kernelctl features off hello
+    kernelctl features percent hello 10
+    kernelctl features tenant hello acme off
+
+Set KERNEL_FLAGS_FILE=flags.json so switches survive a restart.
+
+## Sign-in
+
+Without KERNEL_AUTH_CONFIG everyone is anonymous and only Public operations
+work. Copy auth.example.yaml, keep the providers you use, check it, and set
+KERNEL_AUTH_CONFIG in kernel.env:
+
+    cp auth.example.yaml auth.yaml
+    kernelctl auth check auth.yaml
+
+## What a features process cannot do
+
+- Typed calls (sdk.Provide, sdk.Require) work only between features in the
+  same process. Use h.Call or sdk.CallJSON between processes.
+- SQL runs on the kernel, on the transaction's own connection. A query sends
+  at most 10,000 rows.
+
+Read the kernel's Docs.md for sign-in, storage, events and the settings.
+`
+
+const embeddedReadmeTmpl = `# <<.Module>>
 
 A project on the [gopcorn kernel](https://github.com/gopcorn/kernel).
 
@@ -72,6 +166,35 @@ the server at it:
 Read the kernel's Docs.md for sign-in, storage, events and the stock binary.
 `
 
+const kernelEnvExample = `# Settings of the ready-made kernel. Copy this file to kernel.env.
+# "kernelctl dev" reads kernel.env. Values already in the environment win.
+# Never commit kernel.env.
+
+# KERNEL_ADMIN_TOKEN=change-me-please-0123
+
+# One storage (leave all out for in-memory storage):
+# DATABASE_URL=postgres://user:pass@localhost:5432/app?sslmode=disable
+# MARIADB_DSN=user:pass@tcp(127.0.0.1:3306)/
+# SQLITE_DIR=./data
+
+# A cache:
+# REDIS_URL=redis://localhost:6379
+
+# One broker for events:
+# KAFKA_BROKERS=localhost:9092
+# RABBITMQ_URL=amqp://user:pass@localhost:5672/
+# NATS_URL=nats://localhost:4222
+
+# Sign-in (see auth.example.yaml) and operation rules:
+# KERNEL_AUTH_CONFIG=auth.yaml
+# KERNEL_POLICY_FILE=policy.yaml
+
+# Limits:
+# KERNEL_RATE_LIMIT=50:100          # each caller, each operation: 50 a second, bursts of 100
+# KERNEL_TIMEOUT=5s                 # the longest a handler runs
+# KERNEL_MAX_IN_FLIGHT=500          # more requests at one time get 503
+`
+
 const authExampleYAML = `# Sign-in providers, tried in order. Each request goes to the first provider
 # that recognises its credential, and that provider's answer is final.
 # Keep the ones you use, then: kernelctl auth check auth.yaml
@@ -100,6 +223,45 @@ providers:
   #   trusted_header:
   #     header: X-Authenticated-User
   #     from_cidrs: [10.0.0.0/8]
+`
+
+const featuresMainTmpl = `// cmd/features/main.go
+
+// Command features runs this project's features in their own process and
+// connects them to the ready-made kernel over a Unix socket.
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/gopcorn/kernel/client"
+
+	"<<.Module>>/features/hello"
+	// kernelctl:imports
+)
+
+func main() {
+	cfg := client.Config{
+		KernelSocket: os.Getenv("KERNEL_SOCKET"),   // where the kernel listens
+		OwnSocket:    os.Getenv("FEATURES_SOCKET"), // where the kernel reaches this process
+	}
+	if cfg.KernelSocket == "" || cfg.OwnSocket == "" {
+		log.Fatal("set KERNEL_SOCKET and FEATURES_SOCKET (kernelctl dev sets them for you)")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	err := client.Run(ctx, cfg,
+		hello.Feature{},
+		// kernelctl:features
+	)
+	if err != nil {
+		log.Fatal(err)
+	}
+}
 `
 
 const mainTmpl = `// cmd/server/main.go

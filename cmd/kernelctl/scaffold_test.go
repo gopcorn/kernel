@@ -33,11 +33,15 @@ func goIn(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
-func newProject(t *testing.T) string {
+// newProject makes the default project (features in their own process).
+func newProject(t *testing.T) string { return newProjectWith(t) }
+
+func newProjectWith(t *testing.T, flags ...string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "shop")
 	var out bytes.Buffer
-	if err := run([]string{"new", "project", "example.com/acme/shop", dir, "--kernel-path", repoRoot(t)}, &out); err != nil {
+	args := append([]string{"new", "project", "example.com/acme/shop", dir, "--kernel-path", repoRoot(t)}, flags...)
+	if err := run(args, &out); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -46,7 +50,7 @@ func newProject(t *testing.T) string {
 // The generated project must build, pass its own tests and vet clean.
 func TestNewProjectBuildsAndPassesItsTests(t *testing.T) {
 	dir := newProject(t)
-	for _, f := range []string{"go.mod", "README.md", ".gitignore", "cmd/server/main.go", "features/hello/hello.go", "features/hello/hello_test.go", "auth.example.yaml"} {
+	for _, f := range []string{"go.mod", "README.md", ".gitignore", "cmd/features/main.go", "features/hello/hello.go", "features/hello/hello_test.go", "auth.example.yaml", "kernel.env.example"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Fatalf("missing %s", f)
 		}
@@ -57,6 +61,31 @@ func TestNewProjectBuildsAndPassesItsTests(t *testing.T) {
 	// The example sign-in config must be valid as generated.
 	if err := run([]string{"auth", "check", "--no-env", filepath.Join(dir, "auth.example.yaml")}, io.Discard); err != nil {
 		t.Fatalf("auth.example.yaml: %v", err)
+	}
+}
+
+// The embedded layout keeps working: kernel in cmd/server.
+func TestNewEmbeddedProjectBuildsAndTakesFeatures(t *testing.T) {
+	dir := newProjectWith(t, "--embedded")
+	if _, err := os.Stat(filepath.Join(dir, "cmd/server/main.go")); err != nil {
+		t.Fatal("missing cmd/server/main.go")
+	}
+	cwd, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(cwd)
+	if err := run([]string{"new", "feature", "orders"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	main, _ := os.ReadFile(filepath.Join(dir, "cmd/server/main.go"))
+	if !strings.Contains(string(main), "must(k.Use(orders.Feature{}))") {
+		t.Fatalf("not wired:\n%s", main)
+	}
+	goIn(t, dir, "vet", "./...")
+	goIn(t, dir, "test", "-race", "./...")
+	if out := goIn(t, dir, "fmt", "./..."); strings.TrimSpace(out) != "" {
+		t.Fatalf("gofmt changed generated files:\n%s", out)
 	}
 }
 
@@ -73,8 +102,8 @@ func TestNewFeatureIsWiredIntoMainAndBuilds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	main, _ := os.ReadFile(filepath.Join(dir, "cmd/server/main.go"))
-	for _, want := range []string{`"example.com/acme/shop/features/orders"`, `must(k.Use(orders.Feature{}))`, `must(k.Use(billing.Feature{}))`, "// kernelctl:features"} {
+	main, _ := os.ReadFile(filepath.Join(dir, "cmd/features/main.go"))
+	for _, want := range []string{`"example.com/acme/shop/features/orders"`, "orders.Feature{},", "billing.Feature{},", "// kernelctl:features"} {
 		if !strings.Contains(string(main), want) {
 			t.Fatalf("main.go lacks %q:\n%s", want, main)
 		}
@@ -132,5 +161,27 @@ func TestNewFeatureOutsideAProjectFails(t *testing.T) {
 	defer os.Chdir(cwd)
 	if err := run([]string{"new", "feature", "orders"}, &bytes.Buffer{}); err == nil {
 		t.Fatal("no go.mod: must fail")
+	}
+}
+
+func TestDevEnvReadsTheFileAndKeepsTheEnvironment(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "kernel.env")
+	os.WriteFile(file, []byte("# c\nREDIS_URL=redis://x\nexport KAFKA_BROKERS=\"a:9092\"\nDATABASE_URL=from-file\n"), 0o644)
+	env, err := devEnv([]string{"DATABASE_URL=from-env"}, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(env, "\n")
+	for _, want := range []string{"DATABASE_URL=from-env", "REDIS_URL=redis://x", "KAFKA_BROKERS=a:9092", "KERNEL_ADMIN_TOKEN=change-me-please-0123"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "from-file") {
+		t.Error("the file must not override the environment")
+	}
+	os.WriteFile(file, []byte("bad line\n"), 0o644)
+	if _, err := devEnv(nil, file); err == nil {
+		t.Error("a line without = must be refused")
 	}
 }

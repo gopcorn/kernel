@@ -27,11 +27,20 @@ func moduleVersion() string {
 const usage = `kernelctl: work with the gopcorn kernel
 
 Scaffolding
-  kernelctl new project <module-path> [dir]   create a runnable project
+  kernelctl new project <module-path> [dir]   create a runnable project: your features run in their
+                                              own process, next to the ready-made kernel
+        --embedded            put the kernel in your program (cmd/server) instead; needed for
+                              nothing in the default layout, but you control main.go
         --kernel-path <dir>   use a local checkout of the kernel repository
                               (instead of downloading released versions)
         --no-get              do not run "go get" / "go mod tidy"
   kernelctl new feature <name>                add features/<name> to the project in the current directory
+
+Run
+  kernelctl dev [--kernel <path>] [--addr :8080]
+                                              start the ready-made kernel and the features process of the
+                                              project in the current directory; Ctrl-C stops both.
+                                              Settings come from kernel.env (see kernel.env.example)
 
 Sign-in config
   kernelctl auth check [--no-env] <file>      check a KERNEL_AUTH_CONFIG file as the kernel would at startup
