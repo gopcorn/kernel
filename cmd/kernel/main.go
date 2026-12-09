@@ -210,7 +210,16 @@ func run(args []string) error {
 		stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 		s := &socketServer{k: k, hellos: make(chan remoteFeature, max(*expect, 64))}
-		gs, err := listenSocket(*socket, s, log)
+		if path := os.Getenv("KERNEL_SOCKET_TOKEN_FILE"); path != "" {
+			if s.secret, err = loadSocketSecret(path); err != nil {
+				return err
+			}
+		}
+		uids, err := parseUIDs(os.Getenv("KERNEL_SOCKET_UIDS"))
+		if err != nil {
+			return err
+		}
+		gs, err := listenSocket(*socket, s, log, uids...)
 		if err != nil {
 			return fmt.Errorf("socket: %w", err)
 		}

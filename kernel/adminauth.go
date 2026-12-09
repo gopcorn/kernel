@@ -113,9 +113,13 @@ func (k *Kernel) whoami(w http.ResponseWriter, r *http.Request) {
 	id := requestIDFor(r)
 	w.Header().Set("X-Request-ID", id)
 	r = r.WithContext(withRequestID(r.Context(), id))
+	if k.refuseBlocked(w, r) {
+		return
+	}
 	who, ok := k.identify(r)
 	if !ok {
 		k.audit(r.Context(), r, AuditEvent{Action: "admin.denied", Outcome: "unauthenticated", Detail: map[string]string{"path": r.URL.Path}})
+		k.afterFailedSignIn(r)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 		return
 	}
@@ -131,9 +135,13 @@ func (k *Kernel) adminOnly(scope string, next http.HandlerFunc) http.HandlerFunc
 		id := requestIDFor(r)
 		w.Header().Set("X-Request-ID", id)
 		r = r.WithContext(withRequestID(r.Context(), id))
+		if k.refuseBlocked(w, r) {
+			return
+		}
 		who, ok := k.identify(r)
 		if !ok {
 			k.audit(r.Context(), r, AuditEvent{Action: "admin.denied", Outcome: "unauthenticated", Detail: map[string]string{"path": r.URL.Path, "need": scope}})
+			k.afterFailedSignIn(r)
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}

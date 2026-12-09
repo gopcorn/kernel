@@ -71,6 +71,7 @@ type Kernel struct {
 
 	recent   auditRing            // the last audit events, for the admin page
 	adminUse adminUse             // last use and revocation of admin tokens, failed sign-ins
+	lock     adminLock            // blocks an address after repeated failed admin sign-ins
 	events   EventSource          // set by WithEventSource
 	storInfo StorageInfoFunc      // set by WithStorageInfo
 	keys     KeySource            // set by WithKeySource

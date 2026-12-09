@@ -7,6 +7,8 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  id-token: write      # keyless signing of the binaries
+  attestations: write  # build provenance
 
 jobs:
   release-please:
@@ -35,7 +37,7 @@ jobs:
           ref: ${{ needs.release-please.outputs.kernel_tag }}
       - uses: actions/setup-go@v5
         with:
-          go-version-file: kernel/go.mod
+          go-version: stable # build the binaries with the newest patch release of Go, which has the fixes of the standard library
       - name: Test before publishing
         run: |
           go work init && go work use -r .
@@ -52,5 +54,22 @@ jobs:
               -o dist/kernel-linux-$arch ./cmd/kernel
           done
           (cd dist && sha256sum * > checksums.txt)
+      - name: Software bill of materials
+        # One SBOM in the SPDX format for the dependencies of the kernel binary.
+        run: |
+          go install github.com/anchore/syft/cmd/syft@v1.18.1
+          syft dir:cmd/kernel -o spdx-json=dist/kernel.spdx.json
+      - name: Provenance
+        # A signed statement of which commit and workflow built each file.
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/kernel-linux-*
+      - name: Sign
+        # A keyless signature for each binary. Verify with cosign verify-blob (see Docs.md).
+        run: |
+          go install github.com/sigstore/cosign/v2/cmd/cosign@v2.4.1
+          for f in dist/kernel-linux-*; do
+            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
       - name: Attach to the release
         run: gh release upload "$TAG" dist/* --clobber

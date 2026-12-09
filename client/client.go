@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,7 +34,10 @@ type Config struct {
 	KernelSocket string // the kernel's socket: where to say hello and make calls
 	OwnSocket    string // this process's socket: where the kernel sends Invoke
 	Name         string // a name for this process in the admin API; the default is host:pid
-	Log          *slog.Logger
+	// SocketSecretFile is a file with the secret that the kernel asks for
+	// (KERNEL_SOCKET_TOKEN_FILE on the kernel). Empty means no secret.
+	SocketSecretFile string
+	Log              *slog.Logger
 }
 
 // Run starts the features, serves Invoke, says hello for each feature, and
@@ -43,6 +47,13 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		cfg.Log = slog.Default()
 	}
 	sess := &session{}
+	if cfg.SocketSecretFile != "" {
+		b, err := os.ReadFile(cfg.SocketSecretFile)
+		if err != nil {
+			return fmt.Errorf("socket secret: %w", err)
+		}
+		sess.secret = strings.TrimSpace(string(b))
+	}
 	if cfg.Name == "" {
 		host, _ := os.Hostname()
 		cfg.Name = fmt.Sprintf("%s:%d", host, os.Getpid())

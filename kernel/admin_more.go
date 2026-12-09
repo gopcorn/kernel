@@ -470,6 +470,8 @@ func (k *Kernel) showSecurity(w http.ResponseWriter, r *http.Request) {
 		"admin_tokens_with_expiry": expiring,
 		"default_admin_token":      k.adminToken == defaultDevToken,
 		"failed_admin_signins_1h":  k.failedAdminSince(k.now().Add(-time.Hour)),
+		"blocked_addresses":        sortedAddrs(k.blockedList()),
+		"lockout_on":               k.lockCfg().Failures >= 0,
 	}
 	if k.secFacts != nil {
 		out["facts"] = k.secFacts()

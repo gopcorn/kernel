@@ -250,6 +250,8 @@ func main() {
 	cfg := client.Config{
 		KernelSocket: os.Getenv("KERNEL_SOCKET"),   // where the kernel listens
 		OwnSocket:    os.Getenv("FEATURES_SOCKET"), // where the kernel reaches this process
+		// A secret that the kernel asks for (KERNEL_SOCKET_TOKEN_FILE on the kernel). Empty means none.
+		SocketSecretFile: os.Getenv("KERNEL_SOCKET_TOKEN_FILE"),
 	}
 	if cfg.KernelSocket == "" || cfg.OwnSocket == "" {
 		log.Fatal("set KERNEL_SOCKET and FEATURES_SOCKET (kernelctl dev sets them for you)")

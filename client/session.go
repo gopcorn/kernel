@@ -14,9 +14,15 @@ import (
 // gave in its first hello reply.
 const sessionKey = "x-kernel-session"
 
+// secretKey carries the socket secret.
+const secretKey = "x-kernel-socket-secret"
+
 // session holds the session of this process. It is empty until the first hello
 // is answered.
-type session struct{ id atomic.Pointer[string] }
+type session struct {
+	id     atomic.Pointer[string]
+	secret string // the socket secret, sent with every call; the kernel checks it in hello
+}
 
 func (s *session) set(id string) {
 	if id != "" {
@@ -28,6 +34,9 @@ func (s *session) set(id string) {
 func (s *session) reset() { s.id.Store(nil) }
 
 func (s *session) with(ctx context.Context) context.Context {
+	if s.secret != "" {
+		ctx = metadata.AppendToOutgoingContext(ctx, secretKey, s.secret)
+	}
 	if p := s.id.Load(); p != nil {
 		return metadata.AppendToOutgoingContext(ctx, sessionKey, *p)
 	}
