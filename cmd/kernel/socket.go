@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -48,12 +49,12 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 	}
 	select {
 	case s.hellos <- remoteFeature{
-		name: in.GetFeature(), version: helloVersion(in), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
+		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), ops: in.GetOps(), features: kernelv1.NewFeaturesClient(conn),
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
 	}:
 		// Tell the features process which checks this kernel enforces, so it
 		// can refuse to run its ops unprotected on a kernel that does not.
-		return &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards"}}, nil
+		return &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled"}}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -62,6 +63,14 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 // Call runs an operation for a remote feature, through Dispatch, so a call from
 // another process gets exactly the checks a call from inside the kernel gets.
 func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*kernelv1.Reply, error) {
+	if in.GetTraceparent() != "" { // the call keeps the trace of the handler that made it
+		h := http.Header{}
+		h.Set("Traceparent", in.GetTraceparent())
+		if in.GetTracestate() != "" {
+			h.Set("Tracestate", in.GetTracestate())
+		}
+		ctx = s.k.ExtractTrace(ctx, h)
+	}
 	res := s.k.Dispatch(ctx, sdk.Request{
 		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
 		Caller: sdk.Caller{Kind: sdk.FromFeature, Feature: in.GetFromFeature()},
@@ -72,10 +81,11 @@ func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*ker
 // remoteFeature is a feature that lives in another process. To the kernel it is
 // an ordinary sdk.Feature whose operations forward to that process.
 type remoteFeature struct {
-	name     string
-	version  string // from sdk.Versioned in the features process, or ""
-	ops      []*kernelv1.OpInfo
-	features kernelv1.FeaturesClient
+	name      string
+	version   string // from sdk.Versioned in the features process, or ""
+	inProcess int    // how many features the sending process has (0 from an older client)
+	ops       []*kernelv1.OpInfo
+	features  kernelv1.FeaturesClient
 
 	spaces     []*kernelv1.KeySpaceInfo
 	migrations []*kernelv1.MigrationFile
@@ -130,11 +140,14 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 		if r.Caller.Kind == sdk.FromFeature { // a call from a feature carries no HTTP request
 			headers, remote = nil, ""
 		}
+		trace := http.Header{}
+		f.owner.k.InjectTrace(ctx, trace)
 		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
 			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,
 			CallerKind: int32(r.Caller.Kind), CallerSubject: r.Caller.Subject, CallerFeature: r.Caller.Feature, CallerTenant: r.Caller.Tenant,
 			CallerScopes: r.Caller.Scopes.List(),
 			Headers:      headers, RemoteAddr: remote, // for guards that run in the features process
+			Traceparent: trace.Get("Traceparent"), Tracestate: trace.Get("Tracestate"),
 		})
 		if err != nil {
 			// The other process is down, or the connection broke. Say so plainly.
@@ -167,15 +180,24 @@ func listenSocket(path string, s *socketServer, log *slog.Logger) (*grpc.Server,
 
 // awaitFeatures waits until n features have said hello, adds each to the
 // kernel, and then refuses further hellos.
+//
+// With n == 0 the kernel waits for one features process: the first hello says
+// how many features that process has, and the kernel waits for all of them.
 func awaitFeatures(ctx context.Context, k *kernel.Kernel, s *socketServer, n int, wait time.Duration) error {
 	timeout := time.After(wait)
-	for i := 0; i < n; i++ {
+	for i := 0; n == 0 || i < n; i++ {
 		select {
 		case rf := <-s.hellos:
+			if n == 0 {
+				n = max(rf.inProcess, 1) // an older client does not say: expect one
+			}
 			if err := k.Use(rf); err != nil {
 				return err
 			}
 		case <-timeout:
+			if n == 0 {
+				return fmt.Errorf("no features process said hello within %s", wait)
+			}
 			return fmt.Errorf("only %d of %d features said hello within %s", i, n, wait)
 		case <-ctx.Done():
 			return ctx.Err()

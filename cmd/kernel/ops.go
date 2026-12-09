@@ -143,6 +143,29 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string) (opts 
 		}
 	}()
 
+	// Limits that protect the kernel. Without these variables the kernel keeps its own defaults.
+	if v := os.Getenv("KERNEL_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return nil, shutdown, fmt.Errorf("KERNEL_TIMEOUT %q must be a duration such as 5s", v)
+		}
+		opts = append(opts, kernel.WithTimeout(d))
+	}
+	if v := os.Getenv("KERNEL_MAX_IN_FLIGHT"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return nil, shutdown, fmt.Errorf("KERNEL_MAX_IN_FLIGHT %q must be a whole number of 1 or more", v)
+		}
+		opts = append(opts, kernel.WithMaxInFlight(n))
+	}
+	if v := os.Getenv("KERNEL_MAX_BODY"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return nil, shutdown, fmt.Errorf("KERNEL_MAX_BODY %q must be a number of bytes", v)
+		}
+		opts = append(opts, kernel.WithMaxBody(n))
+	}
+
 	// Admin credentials: the single token keeps working; a file adds scoped ones.
 	if path := os.Getenv("KERNEL_ADMIN_TOKENS_FILE"); path != "" {
 		tokens, err := loadAdminTokens(path)

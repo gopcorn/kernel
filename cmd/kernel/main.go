@@ -34,10 +34,10 @@ func main() {
 
 func run(args []string) error {
 	fs := flag.NewFlagSet("kernel", flag.ContinueOnError)
-	addr := fs.String("addr", ":8080", "address to listen on")
+	addr := fs.String("addr", envOr("KERNEL_ADDR", ":8080"), "address to listen on (default: $KERNEL_ADDR or :8080)")
 	showVersion := fs.Bool("version", false, "print the version and exit")
-	socket := fs.String("socket", "", "Unix socket for a features process (empty = in-process features only)")
-	expect := fs.Int("expect", 1, "how many features must say hello on the socket before the kernel starts")
+	socket := fs.String("socket", os.Getenv("KERNEL_SOCKET"), "Unix socket for a features process (default: $KERNEL_SOCKET; empty = no features process)")
+	expect := fs.Int("expect", 0, "how many features must say hello on the socket before the kernel starts (0 = all features of the first features process)")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for those features")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -161,7 +161,7 @@ func run(args []string) error {
 	if *socket != "" {
 		stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
-		s := &socketServer{k: k, hellos: make(chan remoteFeature, *expect)}
+		s := &socketServer{k: k, hellos: make(chan remoteFeature, max(*expect, 64))}
 		gs, err := listenSocket(*socket, s, log)
 		if err != nil {
 			return fmt.Errorf("socket: %w", err)
