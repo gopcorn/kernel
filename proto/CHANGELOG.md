@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/gopcorn/kernel/compare/proto/v0.1.2...proto/v0.1.3) (2026-12-09)
+
+
+### Features
+
+* **proto:** carry SQL, feature state and trace context over the socket ([7cdf52c](https://github.com/gopcorn/kernel/commit/7cdf52c2500718474201407f40095156d2979127))
+
 ## [0.1.2](https://github.com/gopcorn/kernel/compare/proto/v0.1.1...proto/v0.1.2) (2026-12-08)
 
 
