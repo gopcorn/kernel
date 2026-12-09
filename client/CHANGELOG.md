@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.6](https://github.com/gopcorn/kernel/compare/client/v0.1.5...client/v0.1.6) (2026-12-09)
+
+
+### Features
+
+* block an address after failed admin sign-ins, socket secret and user allow-list, fuzz tests, vulnerability and provenance checks in CI ([c9f14aa](https://github.com/gopcorn/kernel/commit/c9f14aa72931ac977ec93bee28a6547e76da038e))
+* **client:** say hello again when the kernel returns, and name the process ([7fcdd92](https://github.com/gopcorn/kernel/commit/7fcdd92d24b56b08dd6b0b85e3562cf8a0dd16ea))
+* **client:** send the session of the process on every call ([7b48a22](https://github.com/gopcorn/kernel/commit/7b48a225a1f4f4318c4c163c1e496f1a871dde5c))
+* refuse a broker without an outbox unless KERNEL_EVENTS=at-most-once; set socket message limits ([f1ca4ad](https://github.com/gopcorn/kernel/commit/f1ca4ad5ba92b3f1a923f8656bf8b83705438c54))
+* road to v1 (phases 1 to 5): security, compatibility, speed, admin UI, hardening ([9662a1c](https://github.com/gopcorn/kernel/commit/9662a1c374c7e23e4ba9753cbdd253bc17c0feeb))
+
+
+### Performance Improvements
+
+* long-lived streams for calls to a features process, writes in InTx without waiting ([94ec7a5](https://github.com/gopcorn/kernel/commit/94ec7a559080660bd63472b508a5e28fc544ce65))
+
 ## [0.1.5](https://github.com/gopcorn/kernel/compare/client/v0.1.4...client/v0.1.5) (2026-12-09)
 
 
