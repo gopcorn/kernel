@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"slices"
 	"time"
 
 	"google.golang.org/grpc"
@@ -44,16 +45,27 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 
 	// 1. Run each feature's Init against a remote host, so we learn its operations.
 	hosts := map[string]*host{}
+	typed := newTypedRegistry(kernel)
 	for _, f := range features {
-		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{},
+		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed,
 			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}}
 		if v, ok := f.(sdk.Versioned); ok {
 			h.version = v.Version()
 		}
-		if err := initFeature(f, h); err != nil {
+		hosts[f.Name()] = h
+	}
+	// Provide runs for every feature before any Init, as in the kernel.
+	if err := provideAll(features, hosts); err != nil {
+		return err
+	}
+	for _, f := range features {
+		if err := initFeature(f, hosts[f.Name()]); err != nil {
 			return err
 		}
-		hosts[f.Name()] = h
+	}
+	typed.sealed = true
+	if err := typed.checkCycles(); err != nil {
+		return err
 	}
 
 	// 2. Serve Invoke on our own socket before anyone can send one.
@@ -77,7 +89,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	for _, h := range hosts {
 		req := &kernelv1.HelloRequest{
 			Feature: h.name, FeaturesSocket: cfg.OwnSocket,
-			KeySpaces: h.spaces, Migrations: h.migrations,
+			KeySpaces: h.spaces, Migrations: h.migrations, ProcessFeatures: int32(len(hosts)),
 		}
 		setHelloVersion(req, h.version)
 		for topic := range h.subs {
@@ -93,6 +105,9 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		}
 		if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
 			return err
+		}
+		if typed.used() && !slices.Contains(reply.GetEnforces(), "enabled") {
+			return fmt.Errorf("feature %s: typed calls need a kernel that reports which features are on; upgrade the kernel", h.name)
 		}
 		cfg.Log.Info("feature joined the kernel", "feature", h.name, "ops", len(h.ops))
 	}
@@ -141,6 +156,7 @@ func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kern
 			r.Headers[name] = v
 		}
 	}
+	ctx = withTrace(ctx, in.GetTraceparent(), in.GetTracestate())
 	res := guarded(ctx, op, r, forwarded, in.GetRemoteAddr())
 	return &kernelv1.Reply{Status: int32(res.Status), Body: res.Body}, nil
 }

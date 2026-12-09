@@ -18,6 +18,7 @@ type host struct {
 	kernel  kernelv1.KernelClient
 	log     *slog.Logger
 	ops     map[string]sdk.Op
+	typed   *typedRegistry // shared by the features of this process
 
 	// Collected during Init and sent to the kernel in Hello.
 	spaces     []*kernelv1.KeySpaceInfo
@@ -46,6 +47,7 @@ func (h *host) Handle(op sdk.Op) {
 func (h *host) Call(ctx context.Context, feature, op, key string, body []byte) (sdk.Response, error) {
 	reply, err := h.kernel.Call(ctx, &kernelv1.CallRequest{
 		FromFeature: h.name, Feature: feature, Op: op, Key: key, Body: body,
+		Traceparent: traceOf(ctx).parent, Tracestate: traceOf(ctx).state,
 	})
 	if err != nil {
 		return sdk.Response{}, err
