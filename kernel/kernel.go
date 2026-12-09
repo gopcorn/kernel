@@ -52,7 +52,9 @@ type Kernel struct {
 	adminTokens []AdminToken    // scoped admin credentials (see WithAdminTokens)
 	auditSink   AuditSink       // nil means "write to the log"
 	authn       Authenticate    // NEW: decides who is calling; the default says "anonymous"
-	mux         *http.ServeMux
+	mux         *http.ServeMux  // everything: Handler
+	publicMux   *http.ServeMux  // operations, /healthz, /readyz: PublicHandler
+	adminMux    *http.ServeMux  // /admin/*, the dashboard, /metrics, /healthz: AdminHandler
 
 	// Until phases 8 and 9, every feature shares these in-memory adapters.
 	storage Storage   // NEW (was: store *memory.Store)
@@ -147,6 +149,8 @@ func New(opts ...Option) *Kernel {
 		flagState:   map[string]bool{},
 		authn:       func(*http.Request) sdk.Caller { return sdk.Caller{} }, // NEW
 		mux:         http.NewServeMux(),
+		publicMux:   http.NewServeMux(),
+		adminMux:    http.NewServeMux(),
 	}
 	k.enabled = k.flagEnabled
 	for _, opt := range opts {
@@ -160,23 +164,46 @@ func New(opts ...Option) *Kernel {
 // Handler is the kernel's HTTP surface. Phase 5 puts the admin API on it.
 func (k *Kernel) Handler() http.Handler { return k.mux }
 
+// PublicHandler serves the operations (/v1/...), /healthz and /readyz, and
+// nothing else. Use it with AdminHandler on another listener, so that the admin
+// API, the dashboard and /metrics are not on the public port.
+func (k *Kernel) PublicHandler() http.Handler { return k.publicMux }
+
+// AdminHandler serves the admin API (/admin/...), the dashboard, /metrics and
+// /healthz, and nothing else.
+func (k *Kernel) AdminHandler() http.Handler { return k.adminMux }
+
+// route registers a URL on the combined handler and on one of the two
+// split handlers.
+func (k *Kernel) route(split *http.ServeMux, pattern string, h http.HandlerFunc) {
+	k.mux.HandleFunc(pattern, h)
+	split.HandleFunc(pattern, h)
+}
+
 // routes registers every URL the kernel answers.
 func (k *Kernel) routes() {
-	k.mux.HandleFunc("GET /admin/features", k.adminOnly("read", k.listFeatures))
-	k.mux.HandleFunc("PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
-	k.mux.HandleFunc("PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
-	k.mux.HandleFunc("GET /admin/catalog", k.adminOnly("read", k.catalog))
-	k.mux.HandleFunc("GET /admin/policy", k.adminOnly("read", k.showPolicy))
-	k.mux.HandleFunc("GET /admin/whoami", k.whoami)
-	k.mux.HandleFunc("POST /admin/policy/reload", k.adminOnly("policy:write", k.reloadPolicy))
-	k.mux.HandleFunc("GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
-	k.mux.HandleFunc("GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
-	k.mux.HandleFunc("GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
+	adm, pub := k.adminMux, k.publicMux
+	k.route(adm, "GET /admin/features", k.adminOnly("read", k.listFeatures))
+	k.route(adm, "PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
+	k.route(adm, "PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
+	k.route(adm, "GET /admin/catalog", k.adminOnly("read", k.catalog))
+	k.route(adm, "GET /admin/policy", k.adminOnly("read", k.showPolicy))
+	k.route(adm, "GET /admin/whoami", k.whoami)
+	k.route(adm, "POST /admin/policy/reload", k.adminOnly("policy:write", k.reloadPolicy))
+	k.route(adm, "GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
+	k.route(adm, "GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
+	k.route(adm, "GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
+	k.route(adm, "GET /metrics", k.adminOnly("metrics", k.prometheus))
+	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
+	k.route(pub, "POST /v1/{feature}/{op}", k.serveOp)
+	// Health checks are on both: a load balancer uses the public port, and an
+	// operator who reaches only the admin port still sees them.
 	k.mux.HandleFunc("GET /healthz", k.healthz)
 	k.mux.HandleFunc("GET /readyz", k.readyz)
-	k.mux.HandleFunc("GET /metrics", k.adminOnly("metrics", k.prometheus))
-	k.mux.HandleFunc("POST /v1/{feature}/{op}", k.serveOp)                        // NEW
-	k.mux.HandleFunc("GET /admin/metrics", k.adminOnly("metrics", k.showMetrics)) // NEW
+	pub.HandleFunc("GET /healthz", k.healthz)
+	pub.HandleFunc("GET /readyz", k.readyz)
+	adm.HandleFunc("GET /healthz", k.healthz)
+	adm.HandleFunc("GET /readyz", k.readyz)
 }
 
 // Use loads one feature. Tests call it directly; Start loads every registered
