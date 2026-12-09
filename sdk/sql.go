@@ -18,7 +18,9 @@ type Rows interface {
 // SQL is the small part of a database a feature needs to use its own tables.
 // Each Tx that a SQL-backed Store gives inside InTx implements SQL. The Store
 // itself does not, because the rows of a query must not outlive their
-// transaction:
+// transaction. When no row matches, Row.Scan returns an error for which
+// errors.Is(err, sdk.ErrNotFound) is true, with every adapter and also in a
+// features process:
 //
 //	err := h.Store().InTx(ctx, func(tx sdk.Tx) error {
 //		db, ok := tx.(sdk.SQL)
@@ -32,4 +34,12 @@ type SQL interface {
 	Exec(ctx context.Context, query string, args ...any) (rowsAffected int64, err error)
 	Query(ctx context.Context, query string, args ...any) (Rows, error)
 	QueryRow(ctx context.Context, query string, args ...any) Row
+}
+
+// ColumnRows is implemented by Rows that can name their columns. The kernel
+// needs it to send the rows of a query to a features process, so a SQL storage
+// whose rows do not implement it cannot serve SQL over the socket. The rows of
+// the postgres, mariadb and sqlite adapters implement it.
+type ColumnRows interface {
+	Columns() ([]string, error)
 }
