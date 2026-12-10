@@ -29,7 +29,9 @@ import (
 	"github.com/gopcorn/kernel/sdk"
 )
 
-// Provider is one way of signing in.
+// Provider is one way of signing in. The kernel reads sign-in settings into the
+// built-in providers (JWT, API key, bearer token and trusted header); you can
+// also write your own and pass it to the kernel through Chain.
 type Provider interface {
 	// Name identifies the provider in logs and metrics.
 	Name() string

@@ -14,6 +14,10 @@ type Feature interface {
 
 // Host is everything a feature is allowed to use.
 // If it is not on this list, that feature cannot touch it.
+//
+// A feature calls Host and never implements it. The kernel and sdktest.Host
+// implement it, and a later minor version may add methods, so a type of your
+// own that implements Host can stop compiling.
 type Host interface {
 	// Handle declares an operation. Call it once per operation, from Init.
 	Handle(op Op)
