@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/gopcorn/kernel/compare/kernel/v1.0.0...kernel/v1.1.0) (2026-12-10)
+
+
+### Features
+
+* **kernel:** traffic graph on the dashboard overview ([c716ca1](https://github.com/gopcorn/kernel/commit/c716ca113c291a3bfde9ff9903e4d0dfe9bedaef))
+* traffic graph on the dashboard, sdk Gated functions ([b1e9421](https://github.com/gopcorn/kernel/commit/b1e942153e08072a76a773cc881477f2fa4f18cd))
+
 ## [1.0.0](https://github.com/gopcorn/kernel/compare/kernel/v0.1.5...kernel/v1.0.0) (2026-12-10)
 
 
