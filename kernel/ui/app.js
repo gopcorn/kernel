@@ -23,6 +23,7 @@
     ready: null,           // GET /readyz
     prom: null, promAt: 0, // the last parsed /metrics
     prev: null, prevAt: 0, // the one before, for rates
+    history: [],           // {t, rate, err, p95} for each read, since this page opened
     metricsAllowed: true,
     updatedAt: 0,
     view: "overview",
@@ -185,6 +186,105 @@
     return w;
   }
 
+  // recordHistory adds one point to the traffic graph from the last window.
+  // The points live in this page only: a reload starts a new graph.
+  var HISTORY_MAX = 720; // one hour at one read every 5 s, more than enough for 10 s reads
+  function recordHistory(now) {
+    var w = windowStats(null);
+    if (!w || w.rate === null) return;
+    var last = state.history[state.history.length - 1];
+    if (last && now - last.t < MIN_WINDOW_MS) return;
+    state.history.push({ t: now, rate: w.rate, err: w.secs > 0 ? w.c5 / w.secs : 0, p95: w.p95 });
+    if (state.history.length > HISTORY_MAX) state.history.shift();
+  }
+
+  // ---------- traffic graph ----------
+
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs) {
+    var n = document.createElementNS(SVGNS, tag);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, String(attrs[k])); });
+    return n;
+  }
+  function niceMax(v) {
+    if (!(v > 0)) return 1;
+    var p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+  }
+  function fmtClock(t) { return new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+  function fmtSpan(ms) {
+    var s = Math.round(ms / 1000);
+    return s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
+  }
+
+  function renderTraffic() {
+    var card = $("ov-traffic"), box = $("ov-chart"), read = $("ov-chart-read");
+    var h = state.history;
+    card.hidden = !state.metricsAllowed;
+    if (!state.metricsAllowed) return;
+    clear(box);
+    if (h.length < 2) {
+      read.textContent = "Measuring. The graph starts after a few reads, one every " + Math.round(REFRESH_MS / 1000) + " s. It keeps the last hour, and only while this page is open.";
+      return;
+    }
+    var W = Math.max(320, Math.round(box.clientWidth || 720)), H = 200, L = 40, R = 12, T = 10, B = 24; // one unit is one pixel, so the text keeps its size
+    var t0 = h[0].t, t1 = h[h.length - 1].t, span = Math.max(t1 - t0, 1);
+    var peak = 0;
+    h.forEach(function (p) { peak = Math.max(peak, p.rate, p.err); });
+    var top = niceMax(peak);
+    var x = function (t) { return L + (t - t0) / span * (W - L - R); };
+    var y = function (v) { return T + (1 - v / top) * (H - T - B); };
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
+      "aria-label": "Requests per second over the last " + fmtSpan(span) + ", now " + fmtRate(h[h.length - 1].rate) });
+    [0, 0.5, 1].forEach(function (f) {
+      var gy = y(top * f);
+      svg.appendChild(svgEl("line", { class: "grid", x1: L, x2: W - R, y1: gy, y2: gy }));
+      var lab = svgEl("text", { class: "axis", x: L - 6, y: gy + 4, "text-anchor": "end" });
+      lab.textContent = fmtRate(top * f);
+      svg.appendChild(lab);
+    });
+    [[t0, "start"], [t0 + span / 2, "middle"], [t1, "end"]].forEach(function (a) {
+      var lab = svgEl("text", { class: "axis", x: x(a[0]), y: H - 6, "text-anchor": a[1] });
+      lab.textContent = fmtClock(a[0]);
+      svg.appendChild(lab);
+    });
+    var pts = function (key) { return h.map(function (p) { return x(p.t).toFixed(1) + "," + y(p[key]).toFixed(1); }).join(" "); };
+    svg.appendChild(svgEl("polygon", { class: "area-req", points: x(t0).toFixed(1) + "," + y(0) + " " + pts("rate") + " " + x(t1).toFixed(1) + "," + y(0) }));
+    svg.appendChild(svgEl("polyline", { class: "line-req", points: pts("rate") }));
+    svg.appendChild(svgEl("polyline", { class: "line-err", points: pts("err") }));
+    var cursor = svgEl("line", { class: "cursor", y1: T, y2: H - B, visibility: "hidden" });
+    var dReq = svgEl("circle", { class: "dot-req", r: 4, visibility: "hidden" });
+    var dErr = svgEl("circle", { class: "dot-err", r: 4, visibility: "hidden" });
+    [cursor, dReq, dErr].forEach(function (n) { svg.appendChild(n); });
+    var values = function (p) {
+      return fmtRate(p.rate) + " requests/s, " + fmtRate(p.err) + " errors/s" + (p.p95 !== null ? ", p95 " + fmtLatency(p.p95) : "");
+    };
+    var summary = function (p) { return fmtClock(p.t) + ": " + values(p); };
+    var last = h[h.length - 1];
+    read.textContent = "Last " + fmtSpan(span) + ". Now: " + values(last) + ". Point at the graph to read one moment.";
+    var point = function (ev) {
+      var r = svg.getBoundingClientRect();
+      var px = (ev.clientX - r.left) / r.width * W;
+      var best = h[0];
+      h.forEach(function (p) { if (Math.abs(x(p.t) - px) < Math.abs(x(best.t) - px)) best = p; });
+      cursor.setAttribute("x1", x(best.t)); cursor.setAttribute("x2", x(best.t));
+      dReq.setAttribute("cx", x(best.t)); dReq.setAttribute("cy", y(best.rate));
+      dErr.setAttribute("cx", x(best.t)); dErr.setAttribute("cy", y(best.err));
+      [cursor, dReq, dErr].forEach(function (n) { n.setAttribute("visibility", "visible"); });
+      read.textContent = summary(best);
+    };
+    svg.addEventListener("pointermove", point);
+    svg.addEventListener("pointerdown", point);
+    svg.addEventListener("pointerleave", function () {
+      [cursor, dReq, dErr].forEach(function (n) { n.setAttribute("visibility", "hidden"); });
+      read.textContent = "Last " + fmtSpan(span) + ". Now: " + values(last) + ". Point at the graph to read one moment.";
+    });
+    box.appendChild(svg);
+  }
+
+  var resizeTimer = 0;
+  window.addEventListener("resize", function () { clearTimeout(resizeTimer); resizeTimer = setTimeout(function () { if (!$("app").hidden && state.view === "overview") renderTraffic(); }, 150); });
+
   // quantile returns the upper bound of the latency bucket that holds the
   // q-th share of calls (buckets are cumulative), or null with no calls.
   function quantile(le, q) {
@@ -318,6 +418,7 @@
         if (state.prom && now - state.promAt >= MIN_WINDOW_MS) { state.prev = state.prom; state.prevAt = state.promAt; }
         state.prom = parseProm(res[4]);
         state.promAt = now;
+        recordHistory(now);
       }
       state.updatedAt = Date.now();
       if (!state.selected || !state.features.some(function (f) { return f.name === state.selected; })) {
@@ -397,6 +498,7 @@
       ];
     }
     fill($("ov-kpis"), kpis);
+    renderTraffic();
 
     var items = attention();
     $("ov-att-count").textContent = items.length ? plural(items.length, "item") : "";

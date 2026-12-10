@@ -66,6 +66,14 @@
       </div>
     </div>
     <section id="ov-kpis" class="kpis" aria-label="Key numbers"></section>
+    <section id="ov-traffic" class="card pad" aria-label="Traffic over time" hidden>
+      <div class="card-head-flat">
+        <h2>Traffic over time</h2>
+        <span class="legend small muted"><span class="key key-req"></span>Requests per second <span class="key key-err"></span>Server errors per second</span>
+      </div>
+      <div id="ov-chart" class="chart"></div>
+      <p id="ov-chart-read" class="small muted chart-read" aria-live="off"></p>
+    </section>
     <div class="split">
       <div class="split-main">
         <section class="card">

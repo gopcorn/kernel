@@ -147,6 +147,21 @@ section.card.split-main, aside.card.split-side, section.card.split-side { gap: 0
 .kpi-value { font-size: 30px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .kpi-sub { font-size: 13px; color: var(--muted); }
 .kpi-sub.bad { color: var(--bad); }
+.chart { width: 100%; min-width: 0; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font: 11px var(--sans); }
+.chart .line-req { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.chart .area-req { fill: var(--accent-soft); stroke: none; }
+.chart .line-err { fill: none; stroke: var(--bad); stroke-width: 2; stroke-linejoin: round; }
+.chart .cursor { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .dot-req { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.chart .dot-err { fill: var(--bad); stroke: var(--surface); stroke-width: 2; }
+.chart-read { min-height: 1.4em; margin: 0; font-variant-numeric: tabular-nums; }
+.legend { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.legend .key { width: 14px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 8px; }
+.legend .key:first-child { margin-left: 0; }
+.key-req { background: var(--accent); } .key-err { background: var(--bad); }
 .resp-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--line-soft); }
 .resp-bar .ok { background: var(--ok-dot); } .resp-bar .warn { background: var(--warn-bar); } .resp-bar .bad { background: var(--bad); }
 .resp-dl { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
