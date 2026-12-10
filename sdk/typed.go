@@ -35,7 +35,8 @@ func asTyped(h Host) typedHost {
 // Provide offers impl to other features under the interface type T. guard is
 // the provider's own wrapper: it must call gate() before every call and run
 // the real implementation only if that returned nil. Call Provide from your
-// feature's Provide method.
+// feature's Provide method. Gated0 to Gated3 and GatedErr0 to GatedErr3 make
+// each method of the wrapper one line.
 func Provide[T any](h Host, impl T, guard func(get func() T, gate Gate) T) {
 	asTyped(h).ProvideTyped(reflect.TypeFor[T](), impl, func(get func() any, gate Gate) any {
 		return guard(func() T { return get().(T) }, gate)

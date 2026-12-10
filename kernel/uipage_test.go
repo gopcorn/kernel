@@ -41,7 +41,8 @@ func TestAdminUIHasNoInjectionSinks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s := string(b)
+		// The SVG namespace names a kind of element. It is an identifier, not an address that the page loads.
+		s := strings.ReplaceAll(string(b), "http://www.w3.org/2000/svg", "")
 		for _, bad := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "http://", "https://", "<script>", " onclick=", "style="} {
 			if strings.Contains(s, bad) {
 				t.Errorf("%s contains %q", file, bad)
