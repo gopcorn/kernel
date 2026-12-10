@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.4...cmd/kernelctl/v1.0.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* kernel.Rule is now kernel.RateRule and RuleInfo is RateRuleInfo. WithAdminToken is removed: use WithAdminTokens(AdminToken{Name: "admin", Token: t, Scopes: []string{"*"}}). Kernel.TracingOn, InjectTrace, ExtractTrace and kernel.ForwardedRequest moved to Kernel.Bridge().
+
+### Features
+
+* API review for 1.0: RateRule, WithAdminTokens only, Kernel.Bridge for socket helpers ([4aa6026](https://github.com/gopcorn/kernel/commit/4aa602686ea86581837473f368b7234a1148d753))
+
 ## [0.1.4](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v0.1.3...cmd/kernelctl/v0.1.4) (2026-12-09)
 
 
