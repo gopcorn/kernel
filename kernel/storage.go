@@ -14,7 +14,7 @@ import (
 
 // Storage is where feature data lives. The kernel talks only to this
 // interface; the Postgres adapter (adapters/postgres) is one implementation
-// and the in-memory store from phase 2 is another.
+// and the in-memory store is another.
 type Storage interface {
 	// StoreFor returns the store one feature uses. A SQL storage returns a
 	// store limited to that feature's own schema.
@@ -49,10 +49,10 @@ func (*memoryStorage) Prepare(context.Context, string, fs.FS) error { return nil
 func WithStorage(s Storage) Option { return func(k *Kernel) { k.storage = s } }
 
 // WithBus replaces the default in-memory bus. A bus that also has a Durable()
-// method stores events and redelivers them (see phase 10).
+// method stores events and redelivers them.
 func WithBus(b sdk.Bus) Option { return func(k *Kernel) { k.bus = b } }
 
-// WithCache replaces the default in-memory cache (see phase 9).
+// WithCache replaces the default in-memory cache.
 func WithCache(c sdk.Cache) Option { return func(k *Kernel) { k.cache = c } }
 
 // Schema records the feature's migrations. The kernel applies them in Start.

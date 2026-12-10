@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 	"runtime/debug"
-	"time" // NEW
+	"time"
 
 	"github.com/gopcorn/kernel/sdk"
 )

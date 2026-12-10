@@ -30,6 +30,7 @@ type RateLimitInfo struct {
 	Ops       map[string]RuleInfo `json:"ops,omitempty"`
 }
 
+// RuleInfo is one rate limit rule as GET /admin/limits shows it.
 type RuleInfo struct {
 	PerSecond float64 `json:"per_second"`
 	Burst     int     `json:"burst"`

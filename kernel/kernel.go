@@ -7,7 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"io/fs" // NEW
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -22,7 +22,7 @@ import (
 // entry is what the kernel keeps about one feature.
 type entry struct {
 	ops        map[string]sdk.Op       // filled during startup, never changed afterwards
-	spaces     map[string]sdk.KeySpace // NEW: the cache key spaces the feature declared
+	spaces     map[string]sdk.KeySpace // the cache key spaces the feature declared
 	migrations fs.FS                   // the feature's SQL files; nil if it has none
 	version    string                  // from sdk.Versioned, or ""
 	generation int                     // 1 when loaded; Replace adds one each time
@@ -53,15 +53,15 @@ type Kernel struct {
 	adminToken  string          // the bearer token for /admin; empty means the admin API refuses everyone
 	adminTokens []AdminToken    // scoped admin credentials (see WithAdminTokens)
 	auditSink   AuditSink       // nil means "write to the log"
-	authn       Authenticate    // NEW: decides who is calling; the default says "anonymous"
+	authn       Authenticate    // decides who is calling; the default says "anonymous"
 	mux         *http.ServeMux  // everything: Handler
 	publicMux   *http.ServeMux  // operations, /healthz, /readyz: PublicHandler
 	adminMux    *http.ServeMux  // /admin/*, the dashboard, /metrics, /healthz: AdminHandler
 
 	// Until phases 8 and 9, every feature shares these in-memory adapters.
-	storage Storage   // NEW (was: store *memory.Store)
-	cache   sdk.Cache // NEW (was: cache *memory.Cache)
-	bus     sdk.Bus   // NEW (was: bus *memory.Bus)
+	storage Storage
+	cache   sdk.Cache
+	bus     sdk.Bus
 
 	subMu sync.Mutex
 	subs  map[string]*subscription // feature and topic -> its current handlers
@@ -77,10 +77,10 @@ type Kernel struct {
 	keys        KeySource            // set by WithKeySource
 	secFacts    func() SecurityFacts // set by WithSecurityFacts
 
-	providers map[reflect.Type]provider  // NEW: typed services, by interface type
-	edges     map[string]map[string]bool // NEW: consumer feature -> features it requires
+	providers map[reflect.Type]provider  // typed services, by interface type
+	edges     map[string]map[string]bool // consumer feature -> features it requires
 
-	metrics       *metrics        // NEW: call counts, see metrics.go
+	metrics       *metrics        // call counts, see metrics.go
 	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
 	inFlight      atomic.Int64    // requests running now
 	maxInFlight   atomic.Int64    // 0 means no limit; see WithMaxInFlight
@@ -147,9 +147,9 @@ func New(opts ...Option) *Kernel {
 	k := &Kernel{
 		features:  map[string]*entry{},
 		subs:      map[string]*subscription{},
-		metrics:   newMetrics(),                 // NEW
-		providers: map[reflect.Type]provider{},  // NEW
-		edges:     map[string]map[string]bool{}, // NEW
+		metrics:   newMetrics(),
+		providers: map[reflect.Type]provider{},
+		edges:     map[string]map[string]bool{},
 		maxBody:   1 << 20,
 		log:       slog.Default(),
 		storage:   &memoryStorage{},
@@ -164,7 +164,7 @@ func New(opts ...Option) *Kernel {
 		rollout:     map[string]int{},
 		flags:       NewMemoryFlags(),
 		flagState:   map[string]bool{},
-		authn:       func(*http.Request) sdk.Caller { return sdk.Caller{} }, // NEW
+		authn:       func(*http.Request) sdk.Caller { return sdk.Caller{} },
 		mux:         http.NewServeMux(),
 		publicMux:   http.NewServeMux(),
 		adminMux:    http.NewServeMux(),
@@ -174,7 +174,7 @@ func New(opts ...Option) *Kernel {
 	for _, opt := range opts {
 		opt(k)
 	}
-	k.log = slog.New(requestIDHandler{k.log.Handler()}) // NEW: every log line carries the request ID
+	k.log = slog.New(requestIDHandler{k.log.Handler()}) // every log line carries the request ID
 	k.routes()
 	return k
 }
@@ -259,7 +259,7 @@ func (k *Kernel) Start() error {
 			return err
 		}
 	}
-	if err := k.prepareStorage(context.Background()); err != nil { // NEW
+	if err := k.prepareStorage(context.Background()); err != nil {
 		return err
 	}
 	k.sealed = true

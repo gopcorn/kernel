@@ -267,6 +267,7 @@ type EventStats struct {
 	Durable     bool         `json:"durable"`
 }
 
+// TopicStats is the event counts of one topic in GET /admin/events.
 type TopicStats struct {
 	Topic       string   `json:"topic"`
 	Waiting     int      `json:"waiting"`
@@ -344,6 +345,7 @@ type StorageStatus struct {
 	Note       string          `json:"note,omitempty"`
 }
 
+// BackendStatus is the state of one backend (storage, cache or events) in GET /admin/storage.
 type BackendStatus struct {
 	Kind    string `json:"kind"` // "postgres", "mariadb", "sqlite", "redis", "kafka" ...
 	Address string `json:"address,omitempty"`
@@ -354,6 +356,7 @@ type BackendStatus struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
+// MigrationInfo is one applied or waiting migration of a feature in GET /admin/storage.
 type MigrationInfo struct {
 	Feature   string    `json:"feature"`
 	File      string    `json:"file"`
