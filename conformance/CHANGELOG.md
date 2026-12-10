@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0](https://github.com/gopcorn/kernel/compare/conformance/v0.1.2...conformance/v1.0.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* **conformance:** the API is stable from 1.0.0 ([0d33c19](https://github.com/gopcorn/kernel/commit/0d33c1915ae2d8676baa197ba240de1fda814ace))
+* mark the API as stable from 1.0.0 ([5df5278](https://github.com/gopcorn/kernel/commit/5df527865ddf55731e2c44cf8dd932db3d776bc8))
+
 ## [0.1.2](https://github.com/gopcorn/kernel/compare/conformance/v0.1.1...conformance/v0.1.2) (2026-12-08)
 
 
