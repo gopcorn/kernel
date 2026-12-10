@@ -150,12 +150,13 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		}
 		return nil
 	}
-	if err := hello(30 * time.Second); err != nil {
-		return err
-	}
 
 	// 4. If the kernel goes away and comes back, it knows nothing about us:
 	// say hello again, with no session, until it accepts.
+	// The watcher starts before the first hello, so it sees every change of the
+	// connection, also one that happens at once after the hello.
+	wctx, wcancel := context.WithCancel(ctx)
+	defer wcancel()
 	go func() {
 		state := conn.GetState()
 		lost := false // the connection left Ready since the last hello
@@ -163,7 +164,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 			if state == connectivity.Idle {
 				conn.Connect()
 			}
-			if !conn.WaitForStateChange(ctx, state) {
+			if !conn.WaitForStateChange(wctx, state) {
 				return
 			}
 			next := conn.GetState()
@@ -176,11 +177,12 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 				lost = true
 			}
 			if lost && next == connectivity.Ready {
-				for ctx.Err() == nil {
+				for wctx.Err() == nil {
 					if err := hello(10 * time.Second); err != nil {
 						cfg.Log.Warn("could not join the kernel again", "err", err)
+						sess.reset() // the session may belong to a kernel that is gone: start again without it
 						select {
-						case <-ctx.Done():
+						case <-wctx.Done():
 						case <-time.After(500 * time.Millisecond):
 						}
 						continue
@@ -197,6 +199,10 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 			state = next
 		}
 	}()
+
+	if err := hello(30 * time.Second); err != nil {
+		return err
+	}
 
 	<-ctx.Done()
 	return nil
