@@ -158,6 +158,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	// say hello again, with no session, until it accepts.
 	go func() {
 		state := conn.GetState()
+		lost := false // the connection left Ready since the last hello
 		for {
 			if state == connectivity.Idle {
 				conn.Connect()
@@ -166,11 +167,15 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 				return
 			}
 			next := conn.GetState()
-			if state == connectivity.Ready && next != connectivity.Ready {
+			if state == connectivity.Ready {
+				// The connection left Ready. A fast kernel restart can bring it back to
+				// Ready before this goroutine runs, so next can be Ready again. The new
+				// kernel knows nothing about us in any case.
 				cfg.Log.Warn("the kernel went away; waiting for it")
 				sess.reset()
+				lost = true
 			}
-			if next == connectivity.Ready && state != connectivity.Ready {
+			if lost && next == connectivity.Ready {
 				for ctx.Err() == nil {
 					if err := hello(10 * time.Second); err != nil {
 						cfg.Log.Warn("could not join the kernel again", "err", err)
@@ -180,9 +185,14 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 						}
 						continue
 					}
+					lost = false
 					break
 				}
 				next = conn.GetState()
+				if next != connectivity.Ready { // went away again during the hello
+					sess.reset()
+					lost = true
+				}
 			}
 			state = next
 		}
