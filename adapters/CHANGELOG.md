@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0](https://github.com/gopcorn/kernel/compare/adapters/v0.1.4...adapters/v1.0.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* **adapters:** the API is stable from 1.0.0 ([5cc36d2](https://github.com/gopcorn/kernel/commit/5cc36d2602dbcec613ae3e0b5eac03e3da97ee53))
+* mark the API as stable from 1.0.0 ([5df5278](https://github.com/gopcorn/kernel/commit/5df527865ddf55731e2c44cf8dd932db3d776bc8))
+
 ## [0.1.4](https://github.com/gopcorn/kernel/compare/adapters/v0.1.3...adapters/v0.1.4) (2026-12-09)
 
 

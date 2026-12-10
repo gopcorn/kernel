@@ -1,6 +1,6 @@
 // Package limits holds the size limits of the socket between the kernel and a
 // features process. Both sides use them, so a message that one side may send is
-// one that the other side may receive.
+// one that the other side may receive. The values are stable from version 1.0.0.
 package limits
 
 const (

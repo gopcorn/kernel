@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.0](https://github.com/gopcorn/kernel/compare/proto/v0.1.4...proto/v1.0.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* mark the API as stable from 1.0.0 ([5df5278](https://github.com/gopcorn/kernel/commit/5df527865ddf55731e2c44cf8dd932db3d776bc8))
+* **proto:** the API is stable from 1.0.0 ([b5dc87b](https://github.com/gopcorn/kernel/commit/b5dc87bc40e4e54a28159785a76a84bb7f7a1389))
+
 ## [0.1.4](https://github.com/gopcorn/kernel/compare/proto/v0.1.3...proto/v0.1.4) (2026-12-09)
 
 
