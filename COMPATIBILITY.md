@@ -1,6 +1,6 @@
 # Compatibility and deprecation policy
 
-This policy starts with version 1.0.0. Before that, a minor release can change the API.
+This policy applies from version 1.0.0. Before that, a minor release could change the API (see the upgrade guide at https://gopcorn.github.io/upgrade/).
 
 ## Versions
 
