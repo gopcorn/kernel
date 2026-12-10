@@ -29,10 +29,9 @@ import (
 	"github.com/gopcorn/kernel/sdk"
 )
 
-// Provider is one way of signing in. The kernel reads sign-in settings into the
-// built-in providers (JWT, API key, bearer token and trusted header); you can
-// also write your own and pass it to the kernel through Chain.
-type Provider interface {
+// provider is one way of signing in: JWT, API key, bearer token or trusted
+// header. A Chain holds them; they are made from the Config.
+type provider interface {
 	// Name identifies the provider in logs and metrics.
 	Name() string
 	// Claims reports whether the request carries this provider's kind of
@@ -62,7 +61,7 @@ type starter interface{ start(ctx context.Context) }
 // Chain is a list of providers built from a Config. Its Authenticate method
 // is a kernel.Authenticate. It is safe for concurrent use.
 type Chain struct {
-	providers []Provider
+	providers []provider
 	strippers []stripper
 	stats     []providerStats
 	none      atomic.Uint64 // requests no provider claimed
@@ -118,7 +117,7 @@ func New(cfg Config, opts ...Option) (*Chain, error) {
 	}
 	c := &Chain{log: o.log, stats: make([]providerStats, len(cfg.Providers))}
 	for _, pc := range cfg.Providers {
-		var p Provider
+		var p provider
 		var err error
 		switch {
 		case pc.JWT != nil:
