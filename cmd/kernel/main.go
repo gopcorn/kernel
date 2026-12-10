@@ -74,7 +74,7 @@ func run(args []string) error {
 	}
 	opts := []kernel.Option{
 		kernel.WithLogger(log),
-		kernel.WithAdminToken(adminToken),
+		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: adminToken, Scopes: []string{"*"}}),
 		kernel.WithAuthenticate(chain.Authenticate),
 		kernel.WithMetrics(chain),
 		kernel.WithProtectedHeaders(chain.CredentialHeaders()...), // no op may read an API key or gateway identity

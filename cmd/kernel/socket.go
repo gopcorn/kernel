@@ -102,7 +102,7 @@ func (s *socketServer) Call(ctx context.Context, in *kernelv1.CallRequest) (*ker
 		if in.GetTracestate() != "" {
 			h.Set("Tracestate", in.GetTracestate())
 		}
-		ctx = s.k.ExtractTrace(ctx, h)
+		ctx = s.k.Bridge().ExtractTrace(ctx, h)
 	}
 	res := s.k.Dispatch(ctx, sdk.Request{
 		Feature: in.GetFeature(), Op: in.GetOp(), Key: in.GetKey(), Body: in.GetBody(),
@@ -179,14 +179,14 @@ func (f remoteFeature) Init(h sdk.Host) error {
 
 func (f remoteFeature) forward(op string) sdk.Handler {
 	return func(ctx context.Context, r sdk.Request) sdk.Response {
-		headers, remote := kernel.ForwardedRequest(ctx)
+		headers, remote := f.owner.k.Bridge().ForwardedRequest(ctx)
 		if r.Caller.Kind == sdk.FromFeature { // a call from a feature carries no HTTP request
 			headers, remote = nil, ""
 		}
 		var trace http.Header
-		if f.owner.k.TracingOn() {
+		if f.owner.k.Bridge().TracingOn() {
 			trace = http.Header{}
-			f.owner.k.InjectTrace(ctx, trace)
+			f.owner.k.Bridge().InjectTrace(ctx, trace)
 		}
 		reply, err := f.features.Invoke(ctx, &kernelv1.InvokeRequest{
 			Feature: f.name, Op: op, Key: r.Key, Body: r.Body,

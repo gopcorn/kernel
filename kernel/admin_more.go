@@ -458,8 +458,11 @@ const defaultDevToken = "change-me-please-0123"
 // GET /admin/security
 func (k *Kernel) showSecurity(w http.ResponseWriter, r *http.Request) {
 	all := k.allAdminTokens()
-	allScopes, expiring := 0, 0
+	allScopes, expiring, hasDefault := 0, 0, false
 	for _, t := range all {
+		if t.Token == defaultDevToken {
+			hasDefault = true
+		}
 		if slices.Contains(t.Scopes, "*") && !k.tokenRevoked(t.Name) {
 			allScopes++
 		}
@@ -471,7 +474,7 @@ func (k *Kernel) showSecurity(w http.ResponseWriter, r *http.Request) {
 		"admin_tokens":             len(all),
 		"admin_tokens_all_scopes":  allScopes,
 		"admin_tokens_with_expiry": expiring,
-		"default_admin_token":      k.adminToken == defaultDevToken,
+		"default_admin_token":      hasDefault,
 		"failed_admin_signins_1h":  k.failedAdminSince(k.now().Add(-time.Hour)),
 		"blocked_addresses":        sortedAddrs(k.blockedList()),
 		"lockout_on":               k.lockCfg().Failures >= 0,

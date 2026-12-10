@@ -296,7 +296,7 @@ func main() {
 		log.Fatal("set KERNEL_ADMIN_TOKEN to a secret of at least 16 characters")
 	}
 	opts := []kernel.Option{
-		kernel.WithAdminToken(token),
+		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: token, Scopes: []string{"*"}}),
 		kernel.WithTimeout(5 * time.Second),
 		kernel.WithMaxInFlight(500),
 		kernel.WithCircuitBreaker(kernel.CircuitBreaker{}),

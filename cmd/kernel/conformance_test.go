@@ -17,7 +17,7 @@ func TestConformance(t *testing.T) {
 		k := kernel.New(
 			kernel.WithTimeout(conformance.Timeout),
 			kernel.WithMaxBody(conformance.MaxBody),
-			kernel.WithAdminToken(conformance.AdminToken),
+			kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: conformance.AdminToken, Scopes: []string{"*"}}),
 			kernel.WithAuthenticate(conformance.Authenticate),
 		)
 		for _, f := range features {
@@ -38,7 +38,7 @@ func TestPolicyConformance(t *testing.T) {
 		k := kernel.New(
 			kernel.WithTimeout(conformance.Timeout),
 			kernel.WithMaxBody(conformance.MaxBody),
-			kernel.WithAdminToken(conformance.AdminToken),
+			kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: conformance.AdminToken, Scopes: []string{"*"}}),
 			kernel.WithAuthenticate(conformance.Authenticate),
 			kernel.WithPolicyFile(policyPath),
 		)

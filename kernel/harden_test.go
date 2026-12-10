@@ -16,7 +16,7 @@ import (
 )
 
 func TestMetricsCountCallsAndIgnoreMadeUpNames(t *testing.T) {
-	k := New(WithLogger(quiet), WithAdminToken("t"))
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "t", Scopes: []string{"*"}}))
 	k.add("f", sdk.Op{Name: "a", Access: sdk.Public, Handle: ok})
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {

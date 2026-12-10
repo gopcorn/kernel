@@ -27,7 +27,7 @@ func (splitFeature) Init(h sdk.Host) error {
 // The public handler has no admin routes, the admin handler has no operations,
 // and Handler still serves everything.
 func TestPublicAndAdminHandlersAreSeparate(t *testing.T) {
-	k := New(WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), WithAdminToken("a-long-admin-token-123"))
+	k := New(WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), WithAdminTokens(AdminToken{Name: "admin", Token: "a-long-admin-token-123", Scopes: []string{"*"}}))
 	if err := k.Use(splitFeature{}); err != nil {
 		t.Fatal(err)
 	}

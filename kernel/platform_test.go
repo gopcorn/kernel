@@ -24,7 +24,7 @@ func (f versionedFeature) Version() string { return f.v }
 
 func tenantKernel(t *testing.T, opts ...Option) (*Kernel, *httptest.Server) {
 	t.Helper()
-	k := New(append([]Option{WithLogger(quiet), WithAdminToken("adm"),
+	k := New(append([]Option{WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "adm", Scopes: []string{"*"}}),
 		WithAuthenticate(func(r *http.Request) sdk.Caller {
 			if u := r.Header.Get("X-User"); u != "" {
 				return sdk.Caller{Kind: sdk.EndUser, Subject: u, Tenant: r.Header.Get("X-Tenant")}
@@ -251,8 +251,8 @@ func TestTenantQuota(t *testing.T) {
 			return sdk.Caller{Kind: sdk.EndUser, Subject: r.Header.Get("X-User"), Tenant: r.Header.Get("X-Tenant")}
 		}),
 		WithRateLimits(RateLimits{
-			PerTenant: Rule{PerSecond: 1, Burst: 4},
-			Tenants:   map[string]Rule{"vip": {PerSecond: 100, Burst: 100}},
+			PerTenant: RateRule{PerSecond: 1, Burst: 4},
+			Tenants:   map[string]RateRule{"vip": {PerSecond: 100, Burst: 100}},
 		}))
 	k.now = clk.now
 	k.add("reports", sdk.Op{Name: "run", Access: sdk.Public, Handle: ok})

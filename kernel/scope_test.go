@@ -100,7 +100,7 @@ func TestFeatureCannotChangeRequiresAfterHandle(t *testing.T) {
 }
 
 func TestCatalogListsRequires(t *testing.T) {
-	k := New(WithLogger(quiet), WithAdminToken("tok"))
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "tok", Scopes: []string{"*"}}))
 	if err := k.Use(fakeFeature{"pay", func(h sdk.Host) error {
 		h.Handle(sdk.Op{Name: "refund", Access: sdk.User, Requires: []string{"payments:refund", "audit:write"}, Handle: ok})
 		h.Handle(sdk.Op{Name: "balance", Access: sdk.User, Handle: ok})
@@ -146,7 +146,7 @@ type fakeSource string
 func (f fakeSource) WritePrometheus(w io.Writer) { io.WriteString(w, string(f)) }
 
 func TestMetricsSourcesAppearOnMetrics(t *testing.T) {
-	k := New(WithLogger(quiet), WithAdminToken("tok"), WithMetrics(fakeSource("extra_metric 7\n")))
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "tok", Scopes: []string{"*"}}), WithMetrics(fakeSource("extra_metric 7\n")))
 	r := httptest.NewRequest("GET", "/metrics", nil)
 	r.Header.Set("Authorization", "Bearer tok")
 	w := httptest.NewRecorder()

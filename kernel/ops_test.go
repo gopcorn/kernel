@@ -44,8 +44,8 @@ func postOp(h http.Handler, path, remote, auth string) *httptest.ResponseRecorde
 func TestRateLimitPerCallerAndOperation(t *testing.T) {
 	clk := newClock()
 	k := New(WithLogger(quiet), WithRateLimits(RateLimits{
-		Default: Rule{PerSecond: 1, Burst: 3},
-		Ops:     map[string]Rule{"echo.slow": {PerSecond: 0.5, Burst: 1}},
+		Default: RateRule{PerSecond: 1, Burst: 3},
+		Ops:     map[string]RateRule{"echo.slow": {PerSecond: 0.5, Burst: 1}},
 	}))
 	k.now = clk.now
 	k.add("echo",
@@ -84,7 +84,7 @@ func TestRateLimitPerCallerAndOperation(t *testing.T) {
 
 func TestRateLimitKeysSignedInCallersBySubject(t *testing.T) {
 	k := New(WithLogger(quiet),
-		WithRateLimits(RateLimits{Default: Rule{PerSecond: 1, Burst: 1}}),
+		WithRateLimits(RateLimits{Default: RateRule{PerSecond: 1, Burst: 1}}),
 		WithAuthenticate(func(r *http.Request) sdk.Caller {
 			if u := r.Header.Get("X-User"); u != "" {
 				return sdk.Caller{Kind: sdk.EndUser, Subject: u}
@@ -113,7 +113,7 @@ func TestRateLimitKeysSignedInCallersBySubject(t *testing.T) {
 
 func TestRateLimitedRequestsAreCountedAndNeverRun(t *testing.T) {
 	ran := 0
-	k := New(WithLogger(quiet), WithRateLimits(RateLimits{Default: Rule{PerSecond: 1, Burst: 1}}))
+	k := New(WithLogger(quiet), WithRateLimits(RateLimits{Default: RateRule{PerSecond: 1, Burst: 1}}))
 	k.now = newClock().now
 	k.add("echo", sdk.Op{Name: "say", Access: sdk.Public, Handle: func(context.Context, sdk.Request) sdk.Response {
 		ran++
@@ -317,7 +317,7 @@ func TestAdminScopes(t *testing.T) {
 }
 
 func TestSingleAdminTokenStillHasFullAccess(t *testing.T) {
-	k := New(WithLogger(quiet), WithAdminToken("s3cret"))
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "s3cret", Scopes: []string{"*"}}))
 	k.add("echo", sdk.Op{Name: "say", Access: sdk.Public, Handle: ok})
 	srv := httptest.NewServer(k.Handler())
 	defer srv.Close()
@@ -381,7 +381,7 @@ func TestHealthReadinessAndDrain(t *testing.T) {
 }
 
 func TestPrometheusOutput(t *testing.T) {
-	k := New(WithLogger(quiet), WithAdminToken("t"), WithCircuitBreaker(CircuitBreaker{}))
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "t", Scopes: []string{"*"}}), WithCircuitBreaker(CircuitBreaker{}))
 	k.add("echo", sdk.Op{Name: "say", Access: sdk.Public, Handle: ok})
 	for i := 0; i < 3; i++ {
 		k.Dispatch(context.Background(), sdk.Request{Feature: "echo", Op: "say"})

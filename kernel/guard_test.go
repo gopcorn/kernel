@@ -19,7 +19,7 @@ const hookKey = "hook-key-0123456789abcdef"
 // hookKernel loads a feature "hook" whose ops echo what reaches them.
 func hookKernel(t *testing.T, env map[string]string, ops ...sdk.Op) *Kernel {
 	t.Helper()
-	k := New(WithLogger(quiet), WithAdminToken("tok"), WithMaxBody(64),
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "tok", Scopes: []string{"*"}}), WithMaxBody(64),
 		WithAuthenticate(func(r *http.Request) sdk.Caller {
 			if r.Header.Get("X-Test-User") != "" {
 				return sdk.Caller{Kind: sdk.EndUser, Subject: r.Header.Get("X-Test-User")}
@@ -192,7 +192,7 @@ func TestCallsBetweenFeaturesCarryNoRequestHeaders(t *testing.T) {
 			}})
 		h.Handle(sdk.Op{Name: "inner", Access: sdk.Public, Headers: []string{"X-Event"},
 			Handle: func(ctx context.Context, r sdk.Request) sdk.Response {
-				inner, innerRemote = ForwardedRequest(ctx)
+				inner, innerRemote = forwardedRequest(ctx)
 				if r.Headers != nil {
 					return sdk.Response{Status: 500}
 				}
@@ -218,7 +218,7 @@ func TestStaticKeyStaysInTheKernel(t *testing.T) {
 			sdk.Custom([]string{"X-Token"}, func(_ context.Context, g sdk.GuardRequest) error { customSaw = g.Headers; return nil }),
 		},
 		Handle: func(ctx context.Context, r sdk.Request) sdk.Response {
-			forwarded, _ = ForwardedRequest(ctx)
+			forwarded, _ = forwardedRequest(ctx)
 			return sdk.Response{Status: 204}
 		}})
 	s, b := postHook(k, "in", "", "", map[string]string{"X-Hook-Key": hookKey, "X-Event": "paid", "X-Token": "t"})

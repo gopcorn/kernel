@@ -25,7 +25,7 @@ type moreEnv struct {
 func newMoreEnv(t *testing.T, opts ...Option) moreEnv {
 	t.Helper()
 	base := []Option{WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))),
-		WithAdminToken("a-long-admin-token-123"),
+		WithAdminTokens(AdminToken{Name: "admin", Token: "a-long-admin-token-123", Scopes: []string{"*"}}),
 		WithAdminTokens(
 			AdminToken{Name: "viewer", Token: "viewer-token-0123456789", Scopes: []string{"read"}},
 			AdminToken{Name: "limited", Token: "limited-token-0123456789", Scopes: []string{"read", "tokens:read"}},
@@ -195,7 +195,7 @@ func TestSecuritySummaryCountsWhatMatters(t *testing.T) {
 		t.Fatalf("%s", body)
 	}
 	// The public development token is flagged.
-	d := New(WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), WithAdminToken(defaultDevToken))
+	d := New(WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))), WithAdminTokens(AdminToken{Name: "admin", Token: defaultDevToken, Scopes: []string{"*"}}))
 	d.Use(gen{label: "x"})
 	d.Start()
 	r := httptest.NewRequest("GET", "/admin/security", nil)

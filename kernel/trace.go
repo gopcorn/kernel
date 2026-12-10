@@ -27,24 +27,24 @@ type TraceInjector interface {
 	Inject(ctx context.Context, h http.Header)
 }
 
-// TracingOn says whether a tracer was set. The socket code asks it, so that a
+// tracingOn says whether a tracer was set. The socket code asks it, so that a
 // kernel without tracing does no trace work for each call.
-func (k *Kernel) TracingOn() bool {
+func (k *Kernel) tracingOn() bool {
 	_, off := k.tracer.(noopTracer)
 	return !off
 }
 
-// InjectTrace writes the current trace into h (the "traceparent" header). It
+// injectTrace writes the current trace into h (the "traceparent" header). It
 // does nothing when tracing is off or the tracer cannot inject.
-func (k *Kernel) InjectTrace(ctx context.Context, h http.Header) {
+func (k *Kernel) injectTrace(ctx context.Context, h http.Header) {
 	if ti, ok := k.tracer.(TraceInjector); ok {
 		ti.Inject(ctx, h)
 	}
 }
 
-// ExtractTrace reads a trace from h into ctx. Use it for a call that came over
+// extractTrace reads a trace from h into ctx. Use it for a call that came over
 // the socket, so its spans join the trace of the caller.
-func (k *Kernel) ExtractTrace(ctx context.Context, h http.Header) context.Context {
+func (k *Kernel) extractTrace(ctx context.Context, h http.Header) context.Context {
 	return k.tracer.Extract(ctx, h)
 }
 

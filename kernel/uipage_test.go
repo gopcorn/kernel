@@ -9,7 +9,7 @@ import (
 )
 
 func TestAdminUIIsServedWithStrictHeaders(t *testing.T) {
-	k := New(WithLogger(quiet), WithAdminToken("t"))
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "t", Scopes: []string{"*"}}))
 	srv := httptest.NewServer(k.Handler())
 	defer srv.Close()
 

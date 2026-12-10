@@ -190,7 +190,7 @@ func TestPolicyReload(t *testing.T) {
 }
 
 func TestPolicyReloadWithoutFile(t *testing.T) {
-	k := New(WithLogger(quiet), WithAdminToken("tok"))
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "tok", Scopes: []string{"*"}}))
 	if s, _ := adminReq(k, "POST", "/admin/policy/reload", "tok"); s != 404 {
 		t.Fatalf("reload with no file: %d", s)
 	}

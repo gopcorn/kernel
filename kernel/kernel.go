@@ -50,7 +50,6 @@ type Kernel struct {
 	flags       FlagStore       // where flags are saved
 	flagMu      sync.RWMutex    // guards flagState
 	flagState   map[string]bool // feature name -> on or off; a feature with no entry is on
-	adminToken  string          // the bearer token for /admin; empty means the admin API refuses everyone
 	adminTokens []AdminToken    // scoped admin credentials (see WithAdminTokens)
 	auditSink   AuditSink       // nil means "write to the log"
 	authn       Authenticate    // decides who is calling; the default says "anonymous"
@@ -118,9 +117,6 @@ func WithLogger(l *slog.Logger) Option { return func(k *Kernel) { k.log = l } }
 
 // WithFlagStore sets where feature flags are saved. The default is in memory.
 func WithFlagStore(s FlagStore) Option { return func(k *Kernel) { k.flags = s } }
-
-// WithAdminToken sets the bearer token that protects /admin. Without one the admin API refuses everybody.
-func WithAdminToken(t string) Option { return func(k *Kernel) { k.adminToken = t } }
 
 // WithAuthenticate sets the function that works out who is calling.
 func WithAuthenticate(a Authenticate) Option { return func(k *Kernel) { k.authn = a } }
