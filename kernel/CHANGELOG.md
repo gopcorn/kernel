@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.0](https://github.com/gopcorn/kernel/compare/kernel/v0.1.5...kernel/v1.0.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* kernel/auth.Provider is unexported.
+* kernel.Rule is now kernel.RateRule and RuleInfo is RateRuleInfo. WithAdminToken is removed: use WithAdminTokens(AdminToken{Name: "admin", Token: t, Scopes: []string{"*"}}). Kernel.TracingOn, InjectTrace, ExtractTrace and kernel.ForwardedRequest moved to Kernel.Bridge().
+
+### Features
+
+* API review for 1.0: RateRule, WithAdminTokens only, Kernel.Bridge for socket helpers ([4aa6026](https://github.com/gopcorn/kernel/commit/4aa602686ea86581837473f368b7234a1148d753))
+* auth.Provider is no longer exported; nothing took it ([df9c991](https://github.com/gopcorn/kernel/commit/df9c991cf24931d158cd14f156052bfea281b22d))
+
 ## [0.1.5](https://github.com/gopcorn/kernel/compare/kernel/v0.1.4...kernel/v0.1.5) (2026-12-09)
 
 
