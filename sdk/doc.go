@@ -6,5 +6,7 @@
 // 2. A feature imports only this package (sdk) and other features' api modules.
 //
 // A feature implements Feature, registers itself using Register from an init function,
-// and declares its operation in Init with Host.Handle
+// and declares its operation in Init with Host.Handle.
+//
+// The API of this package is stable from version 1.0.0 (see COMPATIBILITY.md).
 package sdk
