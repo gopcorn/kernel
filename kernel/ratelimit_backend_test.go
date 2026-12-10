@@ -23,7 +23,7 @@ func (f *fakeBackend) Take(_ context.Context, _ string, _ float64, _ int) (bool,
 
 func TestRateBackendDecidesAndFailsOverToLocalCounters(t *testing.T) {
 	b := &fakeBackend{ok: false}
-	e := newMoreEnv(t, WithRateLimits(RateLimits{Default: Rule{PerSecond: 100, Burst: 100}}), WithRateBackend(b))
+	e := newMoreEnv(t, WithRateLimits(RateLimits{Default: RateRule{PerSecond: 100, Burst: 100}}), WithRateBackend(b))
 	if c, _ := e.do("POST", "/v1/g/who", "", ""); c != 429 || b.calls.Load() != 1 {
 		t.Fatalf("the backend says no: %d, calls %d", c, b.calls.Load())
 	}

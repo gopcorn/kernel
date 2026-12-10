@@ -66,12 +66,12 @@ func subset(get func(string) string, names []string) sdk.Headers {
 	return out
 }
 
-// ForwardedRequest returns the headers that the current operation's handler
+// forwardedRequest returns the headers that the current operation's handler
 // and custom guards may read, and the connection's address. A host that
 // sends calls to a features process passes them on. Headers that only a
 // built-in guard reads, such as a StaticKey, are never included, and a call
 // from another feature gets nothing.
-func ForwardedRequest(ctx context.Context) (sdk.Headers, string) {
+func forwardedRequest(ctx context.Context) (sdk.Headers, string) {
 	in, _ := ctx.Value(guardInputKey{}).(guardInput)
 	return in.forward, in.remote
 }

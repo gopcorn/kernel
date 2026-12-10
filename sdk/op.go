@@ -25,7 +25,10 @@ type Op struct {
 	// signature, after Access and Requires and before the handler. All must
 	// pass, or the answer is 401 guard_failed. They can only refuse. They do
 	// not run for calls from other features, and not on Internal operations.
-	Guards   []Guard
+	Guards []Guard
+	// Request and Response are example values, such as an empty struct. The
+	// kernel reads their fields (with the json tags) to describe the operation in
+	// the catalog. They are not used to check a call. Nil means "not described".
 	Request  any
 	Response any
 	Handle   Handler

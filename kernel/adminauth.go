@@ -52,8 +52,10 @@ func (a AdminToken) can(scope string) bool {
 	return false
 }
 
-// WithAdminTokens sets several scoped admin credentials. Tokens with an empty
-// value are ignored, so an unset environment variable never opens the API.
+// WithAdminTokens sets the admin credentials. Each has a name, a token and the
+// scopes it holds ("*" means all). Tokens with an empty value are ignored, so an
+// unset environment variable never opens the API. Without a token the admin API
+// refuses everybody.
 func WithAdminTokens(tokens ...AdminToken) Option {
 	return func(k *Kernel) {
 		for _, t := range tokens {
@@ -72,13 +74,9 @@ func adminFrom(ctx context.Context) (AdminToken, bool) {
 	return a, ok
 }
 
-// allAdminTokens includes the single token from WithAdminToken as a full-access one.
+// allAdminTokens returns the tokens set with WithAdminTokens.
 func (k *Kernel) allAdminTokens() []AdminToken {
-	all := append([]AdminToken(nil), k.adminTokens...)
-	if k.adminToken != "" {
-		all = append(all, AdminToken{Name: "admin", Token: k.adminToken, Scopes: []string{"*"}})
-	}
-	return all
+	return append([]AdminToken(nil), k.adminTokens...)
 }
 
 // identify finds the admin a bearer token belongs to. It compares against

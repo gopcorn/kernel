@@ -13,7 +13,7 @@ import (
 
 // Rule is a token bucket: PerSecond tokens are added each second up to Burst,
 // and each request takes one. PerSecond <= 0 means "no limit".
-type Rule struct {
+type RateRule struct {
 	PerSecond float64
 	Burst     int
 }
@@ -22,14 +22,14 @@ type Rule struct {
 // operation. A caller is the signed-in subject, or the remote address when
 // nobody is signed in. Calls between features are not limited.
 type RateLimits struct {
-	Default Rule            // applies to every operation without its own rule
-	Ops     map[string]Rule // "feature.op" -> rule
+	Default RateRule            // applies to every operation without its own rule
+	Ops     map[string]RateRule // "feature.op" -> rule
 
 	// A tenant's quota: requests per second across every operation, shared by
 	// all of that tenant's users. PerTenant applies to every tenant without its
 	// own rule in Tenants. Only callers with a tenant are counted.
-	PerTenant Rule
-	Tenants   map[string]Rule
+	PerTenant RateRule
+	Tenants   map[string]RateRule
 }
 
 // WithRateLimits turns rate limiting on. A request over its limit gets 429
@@ -84,7 +84,7 @@ func (l *limiter) allowTenant(tenant string) (bool, time.Duration) {
 	return l.take("\x00tenant", tenant, rule)
 }
 
-func (l *limiter) rule(op string) Rule {
+func (l *limiter) rule(op string) RateRule {
 	if r, ok := l.limits.Ops[op]; ok {
 		return r
 	}
@@ -96,7 +96,7 @@ func (l *limiter) allow(op, who string) (bool, time.Duration) {
 	return l.take(op, who, l.rule(op))
 }
 
-func (l *limiter) take(op, who string, rule Rule) (bool, time.Duration) {
+func (l *limiter) take(op, who string, rule RateRule) (bool, time.Duration) {
 	if rule.PerSecond <= 0 {
 		return true, 0
 	}

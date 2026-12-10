@@ -9,25 +9,32 @@
   "separate-pull-requests": true,
   "packages": {
     "sdk": {
-      "component": "sdk"
+      "component": "sdk",
+      "release-as": "1.0.0"
     },
     "kernel": {
-      "component": "kernel"
+      "component": "kernel",
+      "release-as": "1.0.0"
     },
     "client": {
-      "component": "client"
+      "component": "client",
+      "release-as": "1.0.0"
     },
     "adapters": {
-      "component": "adapters"
+      "component": "adapters",
+      "release-as": "1.0.0"
     },
     "conformance": {
-      "component": "conformance"
+      "component": "conformance",
+      "release-as": "1.0.0"
     },
     "proto": {
-      "component": "proto"
+      "component": "proto",
+      "release-as": "1.0.0"
     },
     "cmd/kernelctl": {
-      "component": "cmd/kernelctl"
+      "component": "cmd/kernelctl",
+      "release-as": "1.0.0"
     }
   }
 }

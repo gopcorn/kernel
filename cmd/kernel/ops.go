@@ -19,11 +19,11 @@ import (
 
 // parseRule reads "50:100" (50 requests per second, burst 100). "50" alone
 // means a burst equal to the rate.
-func parseRule(s string) (kernel.Rule, error) {
+func parseRule(s string) (kernel.RateRule, error) {
 	rate, burst, hasBurst := strings.Cut(strings.TrimSpace(s), ":")
 	per, err := strconv.ParseFloat(rate, 64)
 	if err != nil || per <= 0 {
-		return kernel.Rule{}, fmt.Errorf("rate %q must be a positive number of requests per second", rate)
+		return kernel.RateRule{}, fmt.Errorf("rate %q must be a positive number of requests per second", rate)
 	}
 	b := int(per)
 	if b < 1 {
@@ -31,10 +31,10 @@ func parseRule(s string) (kernel.Rule, error) {
 	}
 	if hasBurst {
 		if b, err = strconv.Atoi(burst); err != nil || b < 1 {
-			return kernel.Rule{}, fmt.Errorf("burst %q must be a whole number of 1 or more", burst)
+			return kernel.RateRule{}, fmt.Errorf("burst %q must be a whole number of 1 or more", burst)
 		}
 	}
-	return kernel.Rule{PerSecond: per, Burst: b}, nil
+	return kernel.RateRule{PerSecond: per, Burst: b}, nil
 }
 
 // parseRateLimits reads KERNEL_RATE_LIMIT ("50:100", for every operation) and
@@ -43,7 +43,7 @@ func parseRateLimits(def, ops string) (*kernel.RateLimits, error) {
 	if def == "" && ops == "" {
 		return nil, nil
 	}
-	rl := &kernel.RateLimits{Ops: map[string]kernel.Rule{}}
+	rl := &kernel.RateLimits{Ops: map[string]kernel.RateRule{}}
 	if def != "" {
 		r, err := parseRule(def)
 		if err != nil {

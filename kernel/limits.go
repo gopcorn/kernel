@@ -25,12 +25,13 @@ type LimitsInfo struct {
 // RateLimitInfo is the default rule and the rules of named operations. A
 // per-second rate of 0 and no operations mean no rate limit.
 type RateLimitInfo struct {
-	PerSecond float64             `json:"per_second"`
-	Burst     int                 `json:"burst"`
-	Ops       map[string]RuleInfo `json:"ops,omitempty"`
+	PerSecond float64                 `json:"per_second"`
+	Burst     int                     `json:"burst"`
+	Ops       map[string]RateRuleInfo `json:"ops,omitempty"`
 }
 
-type RuleInfo struct {
+// RuleInfo is one rate limit rule as GET /admin/limits shows it.
+type RateRuleInfo struct {
 	PerSecond float64 `json:"per_second"`
 	Burst     int     `json:"burst"`
 }
@@ -48,9 +49,9 @@ func (k *Kernel) currentLimits() LimitsInfo {
 	if l := k.limiter.Load(); l != nil {
 		ri := &RateLimitInfo{PerSecond: l.limits.Default.PerSecond, Burst: l.limits.Default.Burst}
 		if len(l.limits.Ops) > 0 {
-			ri.Ops = map[string]RuleInfo{}
+			ri.Ops = map[string]RateRuleInfo{}
 			for n, r := range l.limits.Ops {
-				ri.Ops[n] = RuleInfo{PerSecond: r.PerSecond, Burst: r.Burst}
+				ri.Ops[n] = RateRuleInfo{PerSecond: r.PerSecond, Burst: r.Burst}
 			}
 		}
 		out.RateLimit = ri
@@ -85,7 +86,7 @@ func (k *Kernel) setLimits(w http.ResponseWriter, r *http.Request) {
 	var newLimiter *limiter
 	clearLimiter := false
 	if rl := in.RateLimit; rl != nil {
-		rules := RateLimits{Default: Rule{PerSecond: rl.PerSecond, Burst: rl.Burst}, Ops: map[string]Rule{}}
+		rules := RateLimits{Default: RateRule{PerSecond: rl.PerSecond, Burst: rl.Burst}, Ops: map[string]RateRule{}}
 		if rl.PerSecond < 0 || rl.Burst < 0 || (rl.PerSecond > 0 && rl.Burst < 1) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "per_second must be 0 or more, and burst 1 or more when per_second is set"})
 			return
@@ -101,7 +102,7 @@ func (k *Kernel) setLimits(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rate limit of " + n + ": per_second and burst must be positive"})
 				return
 			}
-			rules.Ops[n] = Rule{PerSecond: o.PerSecond, Burst: o.Burst}
+			rules.Ops[n] = RateRule{PerSecond: o.PerSecond, Burst: o.Burst}
 		}
 		if rl.PerSecond == 0 && len(rl.Ops) == 0 {
 			clearLimiter = true

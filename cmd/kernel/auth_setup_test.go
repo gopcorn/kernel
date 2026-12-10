@@ -49,7 +49,7 @@ func stockKernel(t *testing.T, vars map[string]string) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	k := kernel.New(kernel.WithLogger(quiet), kernel.WithAdminToken("admin-token"),
+	k := kernel.New(kernel.WithLogger(quiet), kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: "admin-token", Scopes: []string{"*"}}),
 		kernel.WithAuthenticate(chain.Authenticate), kernel.WithMetrics(chain),
 		kernel.WithProtectedHeaders(chain.CredentialHeaders()...))
 	if err := k.Use(whoFeature{}); err != nil {

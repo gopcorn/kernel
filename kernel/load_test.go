@@ -52,7 +52,7 @@ func hammer(t *testing.T, url string, workers, total int) (counts map[int]int, e
 func TestLoadRateLimitHoldsUnderConcurrency(t *testing.T) {
 	const rate, burst = 200, 50
 	var ran atomic.Int64
-	k := New(WithLogger(quiet), WithRateLimits(RateLimits{Default: Rule{PerSecond: rate, Burst: burst}}))
+	k := New(WithLogger(quiet), WithRateLimits(RateLimits{Default: RateRule{PerSecond: rate, Burst: burst}}))
 	k.add("echo", sdk.Op{Name: "say", Access: sdk.Public, Handle: func(context.Context, sdk.Request) sdk.Response {
 		ran.Add(1)
 		return sdk.Response{Status: 200}

@@ -152,7 +152,7 @@ func TestRemoteFeatureUsesSQLAndTypedCalls(t *testing.T) {
 	}
 	t.Cleanup(func() { store.Close() })
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	k := kernel.New(kernel.WithLogger(quiet), kernel.WithStorage(store), kernel.WithAdminToken("change-me-please-0123"))
+	k := kernel.New(kernel.WithLogger(quiet), kernel.WithStorage(store), kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: "change-me-please-0123", Scopes: []string{"*"}}))
 	s := &socketServer{k: k, hellos: make(chan remoteFeature, 2)}
 	gs, err := listenSocket(kSock, s, quiet)
 	if err != nil {

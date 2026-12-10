@@ -148,7 +148,7 @@ import (
 
 func main() {
 	k := kernel.New(
-		kernel.WithAdminToken(os.Getenv("KERNEL_ADMIN_TOKEN")),
+		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: os.Getenv("KERNEL_ADMIN_TOKEN"), Scopes: []string{"*"}}),
 		kernel.WithAuthenticate(authenticate),
 		kernel.WithTimeout(5*time.Second),
 		kernel.WithMaxInFlight(500),

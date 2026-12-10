@@ -21,7 +21,7 @@ type moveRequest struct {
 
 func adminKernel(t *testing.T) (*Kernel, *httptest.Server) {
 	t.Helper()
-	k := New(WithLogger(quiet), WithAdminToken("s3cret"))
+	k := New(WithLogger(quiet), WithAdminTokens(AdminToken{Name: "admin", Token: "s3cret", Scopes: []string{"*"}}))
 	k.add("wallet", sdk.Op{Name: "credit", Access: sdk.Internal, Request: moveRequest{}, Handle: ok})
 	k.add("echo", sdk.Op{Name: "say", Access: sdk.Public, Handle: ok})
 	srv := httptest.NewServer(k.Handler())

@@ -36,8 +36,8 @@ type Host struct {
 	clock time.Time
 
 	// Migrations is what the feature passed to Schema, so a test can look at it.
-	Migrations fs.FS                   // NEW
-	spaces     map[string]sdk.KeySpace // NEW
+	Migrations fs.FS
+	spaces     map[string]sdk.KeySpace
 }
 
 // New builds a host for f, calls f.Init, and fails the test if Init fails.
@@ -48,7 +48,7 @@ func New(t testing.TB, f sdk.Feature) *Host {
 		name:   f.Name(),
 		ops:    map[string]sdk.Op{},
 		stubs:  map[string]sdk.Handler{},
-		spaces: map[string]sdk.KeySpace{}, // NEW
+		spaces: map[string]sdk.KeySpace{},
 		store:  memory.NewStore(),
 		bus:    memory.NewBus(),
 		clock:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),

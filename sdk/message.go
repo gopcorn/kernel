@@ -4,8 +4,8 @@ package sdk
 type Request struct {
 	Feature string
 	Op      string
-	Key     string
-	Body    []byte // idempotency key; empty when the caller sent none.
+	Key     string // idempotency key; empty when the caller sent none
+	Body    []byte // the raw request body
 	Caller  Caller
 	// Headers holds only the headers the operation listed in Op.Headers,
 	// over HTTP. It is nil for calls from other features.

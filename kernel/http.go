@@ -21,7 +21,6 @@ type Authenticate func(r *http.Request) sdk.Caller
 
 // serveOp handles POST /v1/{feature}/{op}.
 func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
-	// NEW from here
 	// Take a slot, or refuse at once. A kernel that queues without end
 	// answers everyone slowly instead of some people quickly.
 	if max := k.maxInFlight.Load(); max > 0 {
@@ -56,7 +55,6 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// NEW until here
 
 	// Read at most maxBody+1 bytes. The extra byte lets Dispatch see that the
 	// body is too large, but only after the earlier checks have passed, so
