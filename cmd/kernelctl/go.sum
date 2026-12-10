@@ -1,6 +1,6 @@
-github.com/gopcorn/kernel/kernel v0.1.5 h1:4y9EnrxLUcLqtGrAkHVdSehe1Y8O/jCQfSXoqgrMPHA=
-github.com/gopcorn/kernel/kernel v0.1.5/go.mod h1:pWWJFjme88I2/Ftob8odWnGPKFwrQkvA5RRpTfjXMNI=
-github.com/gopcorn/kernel/sdk v0.1.6 h1:3i203MgRhxJOTcAck5xyH3w/ZSqZNFljqiLLEs/r8x0=
-github.com/gopcorn/kernel/sdk v0.1.6/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
+github.com/gopcorn/kernel/kernel v1.0.0 h1:2C3YhPZGTTfJ/HHhGy8jjYaC7gsZHkNDeWE1vXBPqpc=
+github.com/gopcorn/kernel/kernel v1.0.0/go.mod h1:S/OcEr/9ww4oLci8+eq9vwWzpFmxWzlpvJVikVBqN6o=
+github.com/gopcorn/kernel/sdk v1.0.0 h1:CRY6DG51iZH/xt42XdEAPX4DM+O+cowgWew16vSlST8=
+github.com/gopcorn/kernel/sdk v1.0.0/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=
 go.yaml.in/yaml/v3 v3.0.6/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
