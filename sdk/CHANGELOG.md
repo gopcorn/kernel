@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/gopcorn/kernel/compare/sdk/v1.0.0...sdk/v1.1.0) (2026-12-10)
+
+
+### Features
+
+* **sdk:** Gated and GatedErr functions for the guarded wrapper of a typed service ([a57fbf7](https://github.com/gopcorn/kernel/commit/a57fbf7421b4604455134a239f74f16cbb6b4f8e))
+* traffic graph on the dashboard, sdk Gated functions ([b1e9421](https://github.com/gopcorn/kernel/commit/b1e942153e08072a76a773cc881477f2fa4f18cd))
+
 ## [1.0.0](https://github.com/gopcorn/kernel/compare/sdk/v0.1.6...sdk/v1.0.0) (2026-12-10)
 
 
