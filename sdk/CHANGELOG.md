@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.0](https://github.com/gopcorn/kernel/compare/sdk/v0.1.6...sdk/v1.0.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* mark the API as stable from 1.0.0 ([5df5278](https://github.com/gopcorn/kernel/commit/5df527865ddf55731e2c44cf8dd932db3d776bc8))
+* **sdk:** format the package comment ([da96fa9](https://github.com/gopcorn/kernel/commit/da96fa9d53cd1e023730817df4400b0d3d24f646))
+* **sdk:** the API is stable from 1.0.0 ([e7b58e1](https://github.com/gopcorn/kernel/commit/e7b58e1beb6fea8b4da5176f6eb300ea0b8f334e))
+
 ## [0.1.6](https://github.com/gopcorn/kernel/compare/sdk/v0.1.5...sdk/v0.1.6) (2026-12-09)
 
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.0](https://github.com/gopcorn/kernel/compare/client/v0.1.6...client/v1.0.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* **client:** join again after a kernel restart that is faster than the connection check ([8cf62a1](https://github.com/gopcorn/kernel/commit/8cf62a1bd78bb37fff4e6e9d8724d013577b4d40))
+* **client:** join again after any kernel restart, also a very fast one ([d10b605](https://github.com/gopcorn/kernel/commit/d10b605998813da090b9885b9077806a0f75daa0))
+* **client:** the API is stable from 1.0.0 ([b3b8c35](https://github.com/gopcorn/kernel/commit/b3b8c356f6688cd8ae0cef34519e0420b150c34b))
+* mark the API as stable from 1.0.0 ([5df5278](https://github.com/gopcorn/kernel/commit/5df527865ddf55731e2c44cf8dd932db3d776bc8))
+
 ## [0.1.6](https://github.com/gopcorn/kernel/compare/client/v0.1.5...client/v0.1.6) (2026-12-09)
 
 

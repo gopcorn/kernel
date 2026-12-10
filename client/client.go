@@ -150,43 +150,59 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		}
 		return nil
 	}
-	if err := hello(30 * time.Second); err != nil {
-		return err
-	}
 
 	// 4. If the kernel goes away and comes back, it knows nothing about us:
 	// say hello again, with no session, until it accepts.
+	// The watcher starts before the first hello, so it sees every change of the
+	// connection, also one that happens at once after the hello.
+	wctx, wcancel := context.WithCancel(ctx)
+	defer wcancel()
 	go func() {
 		state := conn.GetState()
+		lost := false // the connection left Ready since the last hello
 		for {
 			if state == connectivity.Idle {
 				conn.Connect()
 			}
-			if !conn.WaitForStateChange(ctx, state) {
+			if !conn.WaitForStateChange(wctx, state) {
 				return
 			}
 			next := conn.GetState()
-			if state == connectivity.Ready && next != connectivity.Ready {
+			if state == connectivity.Ready {
+				// The connection left Ready. A fast kernel restart can bring it back to
+				// Ready before this goroutine runs, so next can be Ready again. The new
+				// kernel knows nothing about us in any case.
 				cfg.Log.Warn("the kernel went away; waiting for it")
 				sess.reset()
+				lost = true
 			}
-			if next == connectivity.Ready && state != connectivity.Ready {
-				for ctx.Err() == nil {
+			if lost && next == connectivity.Ready {
+				for wctx.Err() == nil {
 					if err := hello(10 * time.Second); err != nil {
 						cfg.Log.Warn("could not join the kernel again", "err", err)
+						sess.reset() // the session may belong to a kernel that is gone: start again without it
 						select {
-						case <-ctx.Done():
+						case <-wctx.Done():
 						case <-time.After(500 * time.Millisecond):
 						}
 						continue
 					}
+					lost = false
 					break
 				}
 				next = conn.GetState()
+				if next != connectivity.Ready { // went away again during the hello
+					sess.reset()
+					lost = true
+				}
 			}
 			state = next
 		}
 	}()
+
+	if err := hello(30 * time.Second); err != nil {
+		return err
+	}
 
 	<-ctx.Done()
 	return nil
