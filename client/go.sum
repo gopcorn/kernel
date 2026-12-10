@@ -2,10 +2,10 @@ github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek
 github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
-github.com/gopcorn/kernel/proto v0.1.4 h1:SCgTqbZtgbpUevMh4DlAx1SzV9v/nPLheCkqzydBzTA=
-github.com/gopcorn/kernel/proto v0.1.4/go.mod h1:g/o6SRaUO9jJ97JrmOI1n5d9Ayj8A6u3qyI44yPWkBg=
-github.com/gopcorn/kernel/sdk v0.1.6 h1:3i203MgRhxJOTcAck5xyH3w/ZSqZNFljqiLLEs/r8x0=
-github.com/gopcorn/kernel/sdk v0.1.6/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
+github.com/gopcorn/kernel/proto v1.0.0 h1:ySVysDrRsIU0TDK7lMChM1/LnL9lxoOsYZuymkAAPmg=
+github.com/gopcorn/kernel/proto v1.0.0/go.mod h1:g/o6SRaUO9jJ97JrmOI1n5d9Ayj8A6u3qyI44yPWkBg=
+github.com/gopcorn/kernel/sdk v1.0.0 h1:CRY6DG51iZH/xt42XdEAPX4DM+O+cowgWew16vSlST8=
+github.com/gopcorn/kernel/sdk v1.0.0/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
 golang.org/x/net v0.60.0 h1:79p50tfZlm0J9YfoDsSi639qSXNGVwEzOPLCxM2FsYU=
 golang.org/x/net v0.60.0/go.mod h1:2DA/G1UfVbCpQPeWTmMPGY7Cs2PkBkwu743bVX5PIVg=
 golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
