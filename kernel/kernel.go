@@ -67,14 +67,19 @@ type Kernel struct {
 
 	replaceMu sync.Mutex // Replace runs one at a time
 
-	recent      auditRing            // the last audit events, for the admin page
-	adminUse    adminUse             // last use and revocation of admin tokens, failed sign-ins
-	rateBackend RateBackend          // shared counters for the rate limits; nil means local counters
-	lock        adminLock            // blocks an address after repeated failed admin sign-ins
-	events      EventSource          // set by WithEventSource
-	storInfo    StorageInfoFunc      // set by WithStorageInfo
-	keys        KeySource            // set by WithKeySource
-	secFacts    func() SecurityFacts // set by WithSecurityFacts
+	recent              auditRing            // the last audit events, for the admin page
+	adminUse            adminUse             // last use and revocation of admin tokens, failed sign-ins
+	rateBackend         RateBackend          // shared counters for the rate limits; nil means local counters
+	replay              ReplayStore          // makes signed callback URLs work once
+	scoped              scopedCalls          // calls between features to operations that require scopes
+	rateFailClosed      bool                 // a failed rate backend answers 503 instead of using local counters
+	rateBackendFailures atomic.Int64         // calls that could not reach the rate backend
+	rateFailLogged      atomic.Int64         // when the last such failure was logged, in Unix nanoseconds
+	lock                adminLock            // blocks an address after repeated failed admin sign-ins
+	events              EventSource          // set by WithEventSource
+	storInfo            StorageInfoFunc      // set by WithStorageInfo
+	keys                KeySource            // set by WithKeySource
+	secFacts            func() SecurityFacts // set by WithSecurityFacts
 
 	providers map[reflect.Type]provider  // typed services, by interface type
 	edges     map[string]map[string]bool // consumer feature -> features it requires
@@ -171,6 +176,9 @@ func New(opts ...Option) *Kernel {
 		opt(k)
 	}
 	k.log = slog.New(requestIDHandler{k.log.Handler()}) // every log line carries the request ID
+	if k.replay == nil {
+		k.replay = newMemoryReplay(k.now)
+	}
 	k.routes()
 	return k
 }

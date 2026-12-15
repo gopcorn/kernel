@@ -64,6 +64,9 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	if scope, missing := missingScope(op, r.Caller); missing {
 		return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)
 	}
+	if r.Caller.Kind == sdk.FromFeature && len(op.Requires) > 0 {
+		k.noteScopedCall(r.Caller.Feature, r.Feature, r.Op, op.Requires) // the check is skipped: make the call visible
+	}
 	if hasRule && r.Caller.Kind != sdk.FromFeature { // the policy's scopes, on top of the op's own
 		if scope, missing := r.Caller.Scopes.Missing(rule.requires); missing {
 			return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)
@@ -76,8 +79,12 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	}
 
 	// 5b. The request passes the op's guards (webhook signatures and the like).
-	if res, refused := k.runGuards(ctx, e, op, r); refused {
+	res, refused, done := k.runGuards(ctx, e, op, r)
+	if refused {
 		return res
+	}
+	if done != nil { // a signed callback URL: keep it used when the answer is below 400, free it otherwise
+		defer func() { done(res.Status) }()
 	}
 
 	// 6. Run the handler with a timeout and panic recovery.

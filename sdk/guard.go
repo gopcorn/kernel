@@ -36,6 +36,11 @@ type GuardRequest struct {
 	// RemoteAddr is the address of the connection, "ip:port". Behind a
 	// proxy it is the proxy's.
 	RemoteAddr string
+	// Path is the path of the request, "/v1/{feature}/{op}", and Query its raw
+	// query string. They are set for guards that run in the kernel (the
+	// built-in ones, and custom guards of a feature in the same process). A
+	// custom guard of a features process behind the socket gets them empty.
+	Path, Query string
 	// Caller is who signed in, if anyone. A guard cannot change it.
 	Caller Caller
 	// Time is the time the request arrived.
@@ -50,7 +55,7 @@ type GuardFunc func(ctx context.Context, r GuardRequest) error
 // only refuse: a refusal is 401 guard_failed, and passing changes nothing
 // about the caller. Guards do not run for calls from other features.
 //
-// Build one with HMACSHA256, StaticKey, AllowIPs or Custom.
+// Build one with HMACSHA256, StaticKey, AllowIPs, SignedURL or Custom.
 type Guard struct {
 	spec GuardSpec
 	fn   GuardFunc
@@ -60,7 +65,7 @@ type Guard struct {
 // GuardSpec describes a built-in guard as data, so it can be sent to the
 // kernel from a features process. Hosts use it; features need not.
 type GuardSpec struct {
-	Kind            string // "hmac_sha256", "static_key", "allow_ips" or "custom"
+	Kind            string // "hmac_sha256", "static_key", "allow_ips", "signed_url" or "custom"
 	Header          string // the signature or key header (hmac_sha256, static_key)
 	Secret          Secret
 	TimestampHeader string        // hmac_sha256, optional
@@ -220,6 +225,9 @@ func (g Guard) Prepare(getenv func(string) (string, bool)) (GuardFunc, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.Kind == "signed_url" {
+		return func(_ context.Context, r GuardRequest) error { return s.verifyCallback(r, keys) }, nil
+	}
 	if s.Kind == "static_key" {
 		sums := make([][32]byte, len(keys))
 		for i, k := range keys {
@@ -340,6 +348,10 @@ func (s GuardSpec) check() error {
 				return errors.New("hmac_sha256: the timestamp window must be at least 1s")
 			}
 		}
+	case "signed_url":
+		if !envName(string(s.Secret)) {
+			return fmt.Errorf("signed_url: secret %q must name an environment variable", string(s.Secret))
+		}
 	case "allow_ips":
 		if len(s.CIDRs) == 0 {
 			return errors.New("allow_ips: list at least one network")
@@ -409,6 +421,21 @@ func (o Op) ValidateHeadersAndGuards() error {
 	for _, h := range o.Headers {
 		if err := checkGuardHeader("operation "+o.Name+": Headers", h); err != nil {
 			return err
+		}
+	}
+	if o.Callback {
+		if o.Access == Internal {
+			return fmt.Errorf("operation %s: a callback cannot be Internal: no sender can call it", o.Name)
+		}
+		authenticated := false
+		for _, g := range o.Guards {
+			switch g.spec.Kind {
+			case "hmac_sha256", "signed_url", "custom":
+				authenticated = true
+			}
+		}
+		if !authenticated {
+			return fmt.Errorf("operation %s: a callback needs a guard that authenticates the sender: HMACSHA256, SignedURL or Custom (an address list or a shared key alone is not enough)", o.Name)
 		}
 	}
 	if len(o.Guards) > 0 && o.Access == Internal {

@@ -4,12 +4,14 @@ package mariadb
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"sync"
 
 	"github.com/go-sql-driver/mysql"
@@ -28,6 +30,8 @@ import (
 // isolation holds what the kernel needs to connect as a feature user.
 type isolation struct {
 	base *mysql.Config // the kernel's own settings: host, port, TLS, timeouts
+	host string        // the host part of the feature users: "%" (any) unless SetUserHost changed it
+	key  []byte        // set by DerivePasswords: passwords are derived from it and not stored
 
 	mu    sync.Mutex
 	pass  map[string]string  // feature -> password of its user
@@ -50,8 +54,54 @@ func (s *Storage) IsolateSQL(dsn string) error {
 	if err != nil {
 		return fmt.Errorf("parse database dsn: %w", err)
 	}
-	s.iso = &isolation{base: cfg, pass: map[string]string{}, pools: map[string]*sql.DB{}}
+	s.iso = &isolation{base: cfg, host: "%", pass: map[string]string{}, pools: map[string]*sql.DB{}}
 	return nil
+}
+
+// hostRE is what the host part of a MariaDB user may hold: a name, an address,
+// a pattern with %, or an address with a netmask. It is put into SQL text, so
+// nothing else is accepted.
+var hostRE = regexp.MustCompile(`^[A-Za-z0-9._%:/-]{1,60}$`)
+
+// SetUserHost limits where the feature users may connect from, for example
+// "10.0.0.%" or the address of the kernel as MariaDB sees it. The default is
+// "%", any host. Call it after IsolateSQL and before Prepare. A user that exists
+// with another host keeps working; only users made after the call use the new one,
+// so drop the old users to move them.
+func (s *Storage) SetUserHost(host string) error {
+	if s.iso == nil {
+		return errors.New("call IsolateSQL before SetUserHost")
+	}
+	if !hostRE.MatchString(host) {
+		return fmt.Errorf("user host %q must be a host name, an address or a pattern such as 10.0.0.%%", host)
+	}
+	s.iso.host = host
+	return nil
+}
+
+// DerivePasswords makes the password of each feature user an HMAC of the
+// secret and the feature name, so no password is stored in the database. The
+// secret needs 32 bytes or more. Call it after IsolateSQL and before Prepare.
+// Every kernel on the same database must use the same secret: when the secret
+// changes, restart all of them. Rows that earlier versions stored in
+// kernel_system.feature_users are deleted when a feature user is made.
+func (s *Storage) DerivePasswords(secret []byte) error {
+	if s.iso == nil {
+		return errors.New("call IsolateSQL before DerivePasswords")
+	}
+	if len(secret) < 32 {
+		return errors.New("the secret for feature passwords needs 32 bytes or more")
+	}
+	s.iso.key = append([]byte(nil), secret...)
+	return nil
+}
+
+// derivedPassword is the password of a feature user when DerivePasswords is on:
+// 64 hex characters, the same on every kernel that has the secret.
+func derivedPassword(key []byte, feature string) string {
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("kernel-feature-db:" + feature))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // Close closes the pools of the feature users.
@@ -72,8 +122,10 @@ func (s *Storage) Close() error {
 }
 
 // ensureUser makes the user of a feature, gives it rights on the database of
-// the feature only, and remembers its password. The password is random, and is
-// kept in kernel_system.feature_users, which no feature user can read.
+// the feature only, and remembers its password. With DerivePasswords the password
+// comes from the secret and is stored nowhere. Without it the password is random
+// and is kept in plain text in kernel_system.feature_users, which no feature user
+// can read.
 func (s *Storage) ensureUser(ctx context.Context, feature string) error {
 	if _, err := s.db.ExecContext(ctx, "CREATE DATABASE IF NOT EXISTS kernel_system CHARACTER SET utf8mb4"); err != nil {
 		return fmt.Errorf("create kernel_system: %w", err)
@@ -82,28 +134,37 @@ func (s *Storage) ensureUser(ctx context.Context, feature string) error {
 		"feature VARCHAR(64) NOT NULL PRIMARY KEY, password CHAR(64) NOT NULL)"); err != nil {
 		return fmt.Errorf("create feature_users: %w", err)
 	}
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return err
-	}
-	// INSERT IGNORE: two kernels that start together keep the first password.
-	if _, err := s.db.ExecContext(ctx, "INSERT IGNORE INTO kernel_system.feature_users (feature, password) VALUES (?, ?)",
-		feature, hex.EncodeToString(b)); err != nil {
-		return err
-	}
 	var pass string
-	if err := s.db.QueryRowContext(ctx, "SELECT password FROM kernel_system.feature_users WHERE feature = ?", feature).Scan(&pass); err != nil {
-		return err
+	if s.iso.key != nil {
+		pass = derivedPassword(s.iso.key, feature)
+	} else {
+		b := make([]byte, 32)
+		if _, err := rand.Read(b); err != nil {
+			return err
+		}
+		// INSERT IGNORE: two kernels that start together keep the first password.
+		if _, err := s.db.ExecContext(ctx, "INSERT IGNORE INTO kernel_system.feature_users (feature, password) VALUES (?, ?)",
+			feature, hex.EncodeToString(b)); err != nil {
+			return err
+		}
+		if err := s.db.QueryRowContext(ctx, "SELECT password FROM kernel_system.feature_users WHERE feature = ?", feature).Scan(&pass); err != nil {
+			return err
+		}
 	}
-	user := featureUser(feature)
-	// user and pass are hex, and the database name was checked by checkName: no quoting problem.
+	user, host := featureUser(feature), s.iso.host
+	// user and pass are hex, host passed hostRE, and the database name was checked by checkName: no quoting problem.
 	for _, q := range []string{
-		fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'%%' IDENTIFIED BY '%s'", user, pass),
-		fmt.Sprintf("ALTER USER '%s'@'%%' IDENTIFIED BY '%s'", user, pass),
-		fmt.Sprintf("GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON %s.* TO '%s'@'%%'", dbOf(feature), user),
+		fmt.Sprintf("CREATE USER IF NOT EXISTS '%s'@'%s' IDENTIFIED BY '%s'", user, host, pass),
+		fmt.Sprintf("ALTER USER '%s'@'%s' IDENTIFIED BY '%s'", user, host, pass),
+		fmt.Sprintf("GRANT SELECT, INSERT, UPDATE, DELETE, CREATE TEMPORARY TABLES ON %s.* TO '%s'@'%s'", dbOf(feature), user, host),
 	} {
 		if _, err := s.db.ExecContext(ctx, q); err != nil {
 			return fmt.Errorf("make the database user of feature %s: %w (the account of the kernel needs CREATE USER and GRANT OPTION; set KERNEL_MARIADB_SQL=shared to run feature SQL with the kernel account instead)", feature, err)
+		}
+	}
+	if s.iso.key != nil { // the password lives in the secret now: forget what an earlier version stored
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM kernel_system.feature_users WHERE feature = ?", feature); err != nil {
+			return err
 		}
 	}
 	s.iso.mu.Lock()

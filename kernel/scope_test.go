@@ -155,3 +155,29 @@ func TestMetricsSourcesAppearOnMetrics(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
+
+// A call between features skips the required scopes, as designed, but it is
+// counted and shown in /metrics so that a feature acting for a user without its
+// own check can be found.
+func TestFeatureCallToScopedOpIsCounted(t *testing.T) {
+	k, _ := scoped(t, sdk.User)
+	from := sdk.Caller{Kind: sdk.FromFeature, Feature: "orders"}
+	for i := 0; i < 3; i++ {
+		if res := call(k, from); res.Status != 200 {
+			t.Fatalf("a call between features skips the scope: %d", res.Status)
+		}
+	}
+	// An end user without the scope is still refused, and is not counted.
+	if res := call(k, sdk.Caller{Kind: sdk.EndUser, Subject: "u1"}); res.Status != 403 {
+		t.Fatalf("an end user without the scope: %d", res.Status)
+	}
+	rec := httptest.NewRecorder()
+	k.prometheus(rec, nil)
+	want := `kernel_feature_calls_to_scoped_ops_total{from="orders",feature="pay",op="refund"} 3`
+	if !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("missing %q in:\n%s", want, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), `from="u1"`) {
+		t.Fatal("an end user's call must not be counted")
+	}
+}

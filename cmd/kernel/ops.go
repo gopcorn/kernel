@@ -40,6 +40,9 @@ func parseRule(s string) (kernel.RateRule, error) {
 // parseRateLimits reads KERNEL_RATE_LIMIT ("50:100", for every operation) and
 // KERNEL_RATE_LIMIT_OPS ("echo.say=5:10;wallet.pay=1:2", per operation).
 func parseRateLimits(def, ops string) (*kernel.RateLimits, error) {
+	if def == "off" { // no default rule, also in production mode, which sets one when it is empty
+		def = ""
+	}
 	if def == "" && ops == "" {
 		return nil, nil
 	}
@@ -160,7 +163,7 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string) (opts 
 		}
 		opts = append(opts, kernel.WithTimeout(d))
 	}
-	if v := os.Getenv("KERNEL_MAX_IN_FLIGHT"); v != "" {
+	if v := os.Getenv("KERNEL_MAX_IN_FLIGHT"); v != "" && v != "off" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
 			return nil, shutdown, fmt.Errorf("KERNEL_MAX_IN_FLIGHT %q must be a whole number of 1 or more", v)

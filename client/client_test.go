@@ -38,3 +38,17 @@ func TestGuardSpecsSendWindowInMillis(t *testing.T) {
 		t.Fatalf("window_millis = %d", got)
 	}
 }
+
+// A SignedURL guard needs a kernel that checks it. A kernel of the first 1.0
+// release lists "guards" but does not know the kind: the features process must
+// refuse to start, not run the operation with nobody checking the URL.
+func TestSignedURLNeedsAKernelThatEnforcesIt(t *testing.T) {
+	ok := func(context.Context, sdk.Request) sdk.Response { return sdk.Response{} }
+	ops := map[string]sdk.Op{"cb": {Name: "cb", Access: sdk.Public, Callback: true, Guards: []sdk.Guard{sdk.SignedURL("CB_SECRET")}, Handle: ok}}
+	if err := checkEnforced("f", ops, []string{"requires", "headers", "guards"}); err == nil || !strings.Contains(err.Error(), "signed_url") {
+		t.Fatalf("an older kernel: err = %v", err)
+	}
+	if err := checkEnforced("f", ops, []string{"requires", "headers", "guards", "signed_url"}); err != nil {
+		t.Fatalf("a kernel that enforces it: %v", err)
+	}
+}

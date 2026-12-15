@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gopcorn/kernel/conformance/testfeatures"
 	"github.com/gopcorn/kernel/sdk"
 )
 
@@ -21,6 +22,7 @@ type PolicyFactory func(t *testing.T, policyPath string, features ...sdk.Feature
 // pass them: a policy can make an operation stricter, can never make one
 // looser, and can be reloaded through POST /admin/policy/reload.
 func RunPolicy(t *testing.T, newKernel PolicyFactory) {
+	t.Setenv(testfeatures.CallbackSecretEnv, testfeatures.CallbackSecret) // the Callback feature reads it when it loads
 	start := func(t *testing.T, body string) (*client, string, error) {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "policy.yaml")

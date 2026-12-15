@@ -13,7 +13,6 @@ import (
 	"github.com/gopcorn/kernel/adapters/broker"
 	"github.com/gopcorn/kernel/adapters/kafka"
 	"github.com/gopcorn/kernel/adapters/nats"
-	"github.com/gopcorn/kernel/adapters/postgres"
 	"github.com/gopcorn/kernel/adapters/rabbitmq"
 	"github.com/gopcorn/kernel/adapters/redis"
 	"github.com/gopcorn/kernel/adapters/streams"
@@ -24,10 +23,10 @@ import (
 // setupEvents decides how events travel and starts the outbox relay.
 //
 //	no broker:  outbox rows are delivered to this process's own subscribers
-//	            (or the in-memory bus when there is no Postgres)
+//	            (or the in-memory bus when the storage has no outbox)
 //	RABBITMQ_URL, KAFKA_BROKERS, NATS_URL or STREAMS_URL: outbox rows are relayed to the broker, and
 //	            subscribers consume from it (retry, then <topic>.dlq)
-func setupEvents(ctx context.Context, log *slog.Logger, outbox *postgres.Outbox, opts *[]kernel.Option) (*broker.Bus, error) {
+func setupEvents(ctx context.Context, log *slog.Logger, outbox eventOutbox, opts *[]kernel.Option) (*broker.Bus, error) {
 	amqpURL, kafkaAddrs := os.Getenv("RABBITMQ_URL"), os.Getenv("KAFKA_BROKERS")
 	natsURL, streamsURL := os.Getenv("NATS_URL"), os.Getenv("STREAMS_URL")
 	chosen := 0

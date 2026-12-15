@@ -165,3 +165,77 @@ func TestIsolateSQLTwiceKeepsThePassword(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func newIsolated(t *testing.T, derive string) *Storage {
+	t.Helper()
+	dsn := os.Getenv("TEST_MARIADB_DSN")
+	if dsn == "" {
+		t.Skip("set TEST_MARIADB_DSN to run the MariaDB tests")
+	}
+	db, err := Open(context.Background(), dsn, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(db)
+	if err := s.IsolateSQL(dsn); err != nil {
+		t.Fatal(err)
+	}
+	if derive != "" {
+		if err := s.DerivePasswords([]byte(derive)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { s.Close(); db.Close() })
+	return s
+}
+
+func storedPasswords(t *testing.T, s *Storage, feature string) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRowContext(context.Background(), "SELECT COUNT(*) FROM kernel_system.feature_users WHERE feature = ?", feature).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// With a secret, no password is stored; a password an earlier version stored is
+// deleted; and a second kernel with the same secret gets the same access.
+func TestDerivedPasswordsAreNotStoredAndOldRowsAreRemoved(t *testing.T) {
+	ctx := context.Background()
+	feature := "drv_" + sdkSuffix()
+	secret := strings.Repeat("s", 32)
+
+	old := newIsolated(t, "") // an earlier kernel: random password, stored
+	prep(t, old, feature, "notes")
+	if storedPasswords(t, old, feature) != 1 {
+		t.Fatal("the earlier version stores the password")
+	}
+
+	s1 := newIsolated(t, secret)
+	st1 := prep(t, s1, feature, "notes")
+	if n := storedPasswords(t, s1, feature); n != 0 {
+		t.Fatalf("the stored password must be deleted: %d rows", n)
+	}
+	if err := st1.InTx(ctx, func(tx sdk.Tx) error {
+		_, err := tx.(sdk.SQL).Exec(ctx, "INSERT INTO notes (id, v) VALUES (1, 'one')")
+		return err
+	}); err != nil {
+		t.Fatalf("the feature's SQL works with a derived password: %v", err)
+	}
+
+	s2 := newIsolated(t, secret) // another kernel with the same secret
+	st2 := prep(t, s2, feature, "notes")
+	if err := st2.InTx(ctx, func(tx sdk.Tx) error {
+		rows, err := tx.(sdk.SQL).Query(ctx, "SELECT v FROM notes WHERE id = 1")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		if !rows.Next() {
+			return errors.New("no row")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("a second kernel with the same secret: %v", err)
+	}
+}

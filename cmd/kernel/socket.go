@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"sync"
@@ -67,7 +66,7 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 	}
 	// Tell the features process which checks this kernel enforces, so it can
 	// refuse to run its ops unprotected on a kernel that does not.
-	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled", "txpipe"}, Session: session}
+	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled", "txpipe", "signed_url"}, Session: session}
 
 	if started {
 		// The kernel runs already: the feature joins it in place of the one of the same name.
@@ -205,8 +204,8 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 
 // listenSocket starts the kernel's gRPC server on a Unix socket.
 func listenSocket(path string, s *socketServer, log *slog.Logger, allowUIDs ...uint32) (*grpc.Server, error) {
-	_ = os.Remove(path) // a leftover file from a run that crashed
-	lis, err := net.Listen("unix", path)
+	_ = os.Remove(path)             // a leftover file from a run that crashed
+	lis, err := listenPrivate(path) // made 0600 from the start, so there is no moment with wider rights
 	if err != nil {
 		return nil, err
 	}

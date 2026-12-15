@@ -15,10 +15,10 @@ import (
 )
 
 // eventSource gives the admin page its view of the events: what waits in the
-// Postgres outbox, and what the broker bus counted.
+// outbox, and what the broker bus counted.
 type eventSource struct {
-	outbox *postgres.Outbox // nil without Postgres
-	bus    *broker.Bus      // nil without a broker
+	outbox eventOutbox // nil when the storage has no outbox
+	bus    *broker.Bus // nil without a broker
 }
 
 func (e eventSource) Stats(ctx context.Context) (kernel.EventStats, error) {

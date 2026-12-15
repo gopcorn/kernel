@@ -56,10 +56,26 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// KERNEL_ENV=production refuses an unsafe setup; any other value leaves things as they were.
+	production, err := checkEnvironment(os.Getenv, facts{tls: cert != nil, adminSeparate: *adminAddr != "", socket: *socket})
+	if err != nil {
+		return err
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	adminToken := os.Getenv("KERNEL_ADMIN_TOKEN")
+	if err := checkAdminToken(adminToken); err != nil {
+		return err
+	}
 	if adminToken == "" {
-		log.Warn("KERNEL_ADMIN_TOKEN is not set; the admin API will refuse everyone")
+		log.Warn("KERNEL_ADMIN_TOKEN is not set; the admin API will refuse everyone except the tokens in KERNEL_ADMIN_TOKENS_FILE")
+	} else {
+		log.Warn("KERNEL_ADMIN_TOKEN is deprecated: it holds every scope and never expires. Use KERNEL_ADMIN_TOKENS_FILE with scoped tokens that expire")
+	}
+
+	if production { // limits that an operator did not set get generous defaults; "off" turns one off
+		for _, d := range applyProductionDefaults(os.Getenv, os.Setenv) {
+			log.Info("production mode: default limit set", "setting", d)
+		}
 	}
 
 	// ctx is the program's context: it is cancelled when run returns, which stops the outbox relay.
@@ -93,10 +109,10 @@ func run(args []string) error {
 	if flagsFile != "" {
 		opts = append(opts, kernel.WithFlagStore(kernel.NewFileFlags(flagsFile)))
 	}
-	var outbox *postgres.Outbox // set when Postgres is the storage
-	var info storageInfo        // what the admin page shows about storage
-	var isolation string        // "role", "user" or "shared": how feature SQL is kept apart
-	var kref *kernel.Kernel     // set after kernel.New, for the admin hooks
+	var outbox eventOutbox  // set when the storage has an outbox: Postgres, or MariaDB with KERNEL_MARIADB_OUTBOX=on
+	var info storageInfo    // what the admin page shows about storage
+	var isolation string    // "role", "user" or "shared": how feature SQL is kept apart
+	var kref *kernel.Kernel // set after kernel.New, for the admin hooks
 	info.features = func() []string {
 		if kref == nil {
 			return nil
@@ -132,10 +148,22 @@ func run(args []string) error {
 			if err := store.IsolateSQL(dsn); err != nil {
 				return fmt.Errorf("mariadb: %w", err)
 			}
+			if host := os.Getenv("KERNEL_MARIADB_USER_HOST"); host != "" {
+				if err := store.SetUserHost(host); err != nil {
+					return fmt.Errorf("mariadb: KERNEL_MARIADB_USER_HOST: %w", err)
+				}
+			}
+			if secret := os.Getenv("KERNEL_MARIADB_SECRET"); secret != "" {
+				if err := store.DerivePasswords([]byte(secret)); err != nil {
+					return fmt.Errorf("mariadb: KERNEL_MARIADB_SECRET: %w", err)
+				}
+			} else {
+				log.Warn("the database passwords of the features are stored in plain text in kernel_system.feature_users: set KERNEL_MARIADB_SECRET (32 characters or more) to derive them instead")
+			}
 			isolation = "user"
 			defer store.Close()
 		case "shared":
-			log.Warn("KERNEL_MARIADB_SQL=shared: the SQL of a feature runs with the kernel account, so features can read each other's tables")
+			log.Warn("KERNEL_MARIADB_SQL=shared is deprecated and will be removed in the next major version: the SQL of a feature runs with the kernel account, so features can read each other's tables")
 		default:
 			return errors.New("KERNEL_MARIADB_SQL must be isolated or shared")
 		}
@@ -148,7 +176,20 @@ func run(args []string) error {
 			}
 			opts = append(opts, kernel.WithFlagStore(flags))
 		}
-		log.Warn("MariaDB has no durable outbox yet: events use the in-memory bus")
+		switch v := os.Getenv("KERNEL_MARIADB_OUTBOX"); v {
+		case "on":
+			// Needs MariaDB 10.6 or newer (FOR UPDATE SKIP LOCKED). Off by default until it has run in your setup.
+			if err := store.SetupOutbox(ctx); err != nil {
+				return err
+			}
+			mo := mariadb.NewOutbox(store, slog.Default())
+			outbox = mariaOutbox{mo}
+			opts = append(opts, kernel.WithBus(outbox))
+		case "", "off":
+			log.Warn("MariaDB has no durable outbox unless KERNEL_MARIADB_OUTBOX=on: events use the in-memory bus and can be lost when the process stops")
+		default:
+			return errors.New("KERNEL_MARIADB_OUTBOX must be on or off")
+		}
 	}
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		pool, err := postgres.Open(ctx, url, 10)
@@ -161,7 +202,7 @@ func run(args []string) error {
 		if err := store.SetupOutbox(ctx); err != nil {
 			return err
 		}
-		outbox = postgres.NewOutbox(store, slog.Default())
+		outbox = pgOutbox{postgres.NewOutbox(store, slog.Default())}
 		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox),
 			kernel.WithReadinessCheck("postgres", func(ctx context.Context) error { return pool.Ping(ctx) }))
 		if flagsFile == "" { // shared, durable flags are the default with a database
@@ -183,6 +224,15 @@ func run(args []string) error {
 		}
 		cacheURL = v
 	}
+	switch v := os.Getenv("KERNEL_CALLBACK_REPLAY"); v {
+	case "", "process":
+	case "shared":
+		if cacheURL == "" {
+			return errors.New("KERNEL_CALLBACK_REPLAY=shared needs REDIS_URL or VALKEY_URL: the records of used callback URLs live there")
+		}
+	default:
+		return errors.New("KERNEL_CALLBACK_REPLAY must be process or shared")
+	}
 	if cacheURL != "" {
 		rdb, err := redis.Open(cacheURL)
 		if err != nil {
@@ -190,11 +240,21 @@ func run(args []string) error {
 		}
 		defer rdb.Close()
 		opts = append(opts, kernel.WithReadinessCheck("cache", func(ctx context.Context) error { return rdb.Ping(ctx).Err() }))
+		if v := os.Getenv("KERNEL_CALLBACK_REPLAY"); v == "shared" { // one record of used callback URLs for all kernels
+			opts = append(opts, kernel.WithReplayStore(redis.NewReplayStore(rdb)))
+		}
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
 		info.cache, info.cacheKind = func(c context.Context) error { return rdb.Ping(c).Err() }, "redis"
 		switch scope := os.Getenv("KERNEL_RATE_LIMIT_SCOPE"); scope {
 		case "shared":
 			opts = append(opts, kernel.WithRateBackend(redis.NewRateLimiter(rdb)))
+			switch v := os.Getenv("KERNEL_RATE_LIMIT_ON_FAILURE"); v {
+			case "", "local":
+			case "closed":
+				opts = append(opts, kernel.WithRateBackendFailClosed())
+			default:
+				return fmt.Errorf("KERNEL_RATE_LIMIT_ON_FAILURE %q must be local or closed", v)
+			}
 		case "", "process":
 		default:
 			return errors.New("KERNEL_RATE_LIMIT_SCOPE must be process or shared")

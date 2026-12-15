@@ -26,6 +26,14 @@ type Op struct {
 	// pass, or the answer is 401 guard_failed. They can only refuse. They do
 	// not run for calls from other features, and not on Internal operations.
 	Guards []Guard
+	// Callback marks an operation that another system calls on its own, such
+	// as a payment provider reporting a result. Startup stops unless it has a
+	// guard that authenticates the sender: HMACSHA256, SignedURL or Custom. An
+	// address list (AllowIPs) or a shared key (StaticKey) alone is not enough.
+	// The mark is optional today, so existing operations are unaffected; it
+	// will be required in the next major version for operations that have no
+	// Access check. Not allowed on an Internal operation.
+	Callback bool
 	// Request and Response are example values, such as an empty struct. The
 	// kernel reads their fields (with the json tags) to describe the operation in
 	// the catalog. They are not used to check a call. Nil means "not described".

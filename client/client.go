@@ -379,13 +379,25 @@ func checkEnforced(feature string, ops map[string]sdk.Op, enforces []string) err
 		has[e] = true
 	}
 	for _, op := range ops {
-		for need, used := range map[string]bool{"requires": len(op.Requires) > 0, "headers": len(op.Headers) > 0, "guards": len(op.Guards) > 0} {
+		for need, used := range map[string]bool{"requires": len(op.Requires) > 0, "headers": len(op.Headers) > 0, "guards": len(op.Guards) > 0,
+			"signed_url": usesSignedURL(op)} {
 			if used && !has[need] {
 				return fmt.Errorf("feature %s: operation %s uses %s, but the kernel does not enforce it; upgrade the kernel", feature, op.Name, need)
 			}
 		}
 	}
 	return nil
+}
+
+// usesSignedURL reports whether an op has a SignedURL guard. A kernel that does
+// not know the guard would refuse the hello, or worse, not check the URL.
+func usesSignedURL(op sdk.Op) bool {
+	for _, g := range op.Guards {
+		if g.Spec().Kind == "signed_url" {
+			return true
+		}
+	}
+	return false
 }
 
 // guardSpecs turns an op's guards into data for the hello.

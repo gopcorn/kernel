@@ -46,12 +46,15 @@ func Authenticate(r *http.Request) sdk.Caller {
 func all() []sdk.Feature {
 	return []sdk.Feature{
 		testfeatures.Echo(), testfeatures.Panic(), testfeatures.Slow(),
-		testfeatures.Secret(), testfeatures.Relay(), testfeatures.Counter(), testfeatures.Hook(),
+		testfeatures.Secret(), testfeatures.Relay(), testfeatures.Counter(), testfeatures.Hook(), testfeatures.Callback(),
 	}
 }
 
 // Run runs every conformance case against kernels built by newKernel.
 func Run(t *testing.T, newKernel Factory) {
+	// The secret of the signed URL guard of the Callback feature. The kernel
+	// reads it from the environment when it loads the feature.
+	t.Setenv(testfeatures.CallbackSecretEnv, testfeatures.CallbackSecret)
 	cases := []struct {
 		name string
 		run  func(t *testing.T, c *client)
@@ -67,6 +70,9 @@ func Run(t *testing.T, newKernel Factory) {
 		{"only listed headers reach an operation", listedHeaders},
 		{"a failing guard is 401", guardRefuses},
 		{"a guard cannot sign anyone in", guardGrantsNothing},
+		{"a signed callback URL works once", callbackWorksOnce},
+		{"a forged or changed callback URL is 401", callbackForged},
+		{"an expired callback URL is 401", callbackExpired},
 		{"guards do not run between features", guardsBetweenFeatures},
 		{"the caller reaches the handler", callerReachesHandler},
 		{"oversized body is 413", bodyTooLarge},
