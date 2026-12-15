@@ -224,6 +224,15 @@ func run(args []string) error {
 		}
 		cacheURL = v
 	}
+	switch v := os.Getenv("KERNEL_CALLBACK_REPLAY"); v {
+	case "", "process":
+	case "shared":
+		if cacheURL == "" {
+			return errors.New("KERNEL_CALLBACK_REPLAY=shared needs REDIS_URL or VALKEY_URL: the records of used callback URLs live there")
+		}
+	default:
+		return errors.New("KERNEL_CALLBACK_REPLAY must be process or shared")
+	}
 	if cacheURL != "" {
 		rdb, err := redis.Open(cacheURL)
 		if err != nil {
@@ -231,6 +240,9 @@ func run(args []string) error {
 		}
 		defer rdb.Close()
 		opts = append(opts, kernel.WithReadinessCheck("cache", func(ctx context.Context) error { return rdb.Ping(ctx).Err() }))
+		if v := os.Getenv("KERNEL_CALLBACK_REPLAY"); v == "shared" { // one record of used callback URLs for all kernels
+			opts = append(opts, kernel.WithReplayStore(redis.NewReplayStore(rdb)))
+		}
 		opts = append(opts, kernel.WithCache(redis.New(rdb)))
 		info.cache, info.cacheKind = func(c context.Context) error { return rdb.Ping(c).Err() }, "redis"
 		switch scope := os.Getenv("KERNEL_RATE_LIMIT_SCOPE"); scope {

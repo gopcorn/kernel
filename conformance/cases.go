@@ -5,8 +5,10 @@ package conformance
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gopcorn/kernel/conformance/testfeatures"
+	"github.com/gopcorn/kernel/sdk"
 )
 
 func unknownFeature(t *testing.T, c *client) {
@@ -192,4 +194,54 @@ func stateful(t *testing.T, c *client) {
 			t.Fatalf("call %d: body = %s", want, b)
 		}
 	}
+}
+
+// callbackURL makes a signed URL for the Callback feature, valid for life.
+func callbackURL(t *testing.T, secret, id string, life time.Duration) string {
+	t.Helper()
+	u, err := sdk.SignCallbackURL([]byte(secret), "", "/v1/callbacks/result", id, time.Now().Add(life))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func callbackWorksOnce(t *testing.T, c *client) {
+	u := callbackURL(t, testfeatures.CallbackSecret, "pay-1", time.Hour)
+	s, b := c.do("POST", u, "", "", nil)
+	c.want(204, s, b)
+	// The same URL again: refused, and the handler does not run.
+	s, b = c.do("POST", u, "", "", nil)
+	c.want(409, s, b)
+	if !strings.Contains(b, "already_handled") {
+		t.Fatalf("body = %s, want it to say already_handled", b)
+	}
+	// Another ID is another callback.
+	s, b = c.do("POST", callbackURL(t, testfeatures.CallbackSecret, "pay-2", time.Hour), "", "", nil)
+	c.want(204, s, b)
+}
+
+func callbackForged(t *testing.T, c *client) {
+	good := callbackURL(t, testfeatures.CallbackSecret, "pay-1", time.Hour)
+	for name, u := range map[string]string{
+		"no signature":        "/v1/callbacks/result",
+		"another secret":      callbackURL(t, "another-secret-0123456789", "pay-1", time.Hour),
+		"a changed ID":        strings.Replace(good, "cb_id=pay-1", "cb_id=pay-2", 1),
+		"a signature cut off": good[:len(good)-2],
+	} {
+		s, b := c.do("POST", u, "", "", nil)
+		if s != 401 {
+			t.Errorf("%s: status = %d, want 401 (body %s)", name, s, b)
+		}
+	}
+	// Nothing above used up the real URL.
+	s, b := c.do("POST", good, "", "", nil)
+	c.want(204, s, b)
+}
+
+func callbackExpired(t *testing.T, c *client) {
+	u := callbackURL(t, testfeatures.CallbackSecret, "pay-1", 1100*time.Millisecond)
+	time.Sleep(2200 * time.Millisecond)
+	s, b := c.do("POST", u, "", "", nil)
+	c.want(401, s, b)
 }

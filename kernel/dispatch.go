@@ -79,8 +79,12 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	}
 
 	// 5b. The request passes the op's guards (webhook signatures and the like).
-	if res, refused := k.runGuards(ctx, e, op, r); refused {
+	res, refused, done := k.runGuards(ctx, e, op, r)
+	if refused {
 		return res
+	}
+	if done != nil { // a signed callback URL: keep it used when the answer is below 400, free it otherwise
+		defer func() { done(res.Status) }()
 	}
 
 	// 6. Run the handler with a timeout and panic recovery.

@@ -48,6 +48,15 @@ Every setting here was checked against a scratch kernel with a test CA: see
 - **Handle each event once.** Events are delivered at least once. Wrap the handler with `sdk.Once(store, key, handler)`: the handler's writes and a mark that the event was handled commit in one transaction, so a repeat does nothing. Test every event handler by delivering each event twice and checking the effect happened once (see `sdk/events_test.go`).
 - **Scoped operations called from another feature.** A call between features skips `Requires` scopes. Each such call is counted in `kernel_feature_calls_to_scoped_ops_total{from,feature,op}`, and the first of each kind is logged. Review every `from` in that metric: that feature must check the scope itself.
 
+## Callbacks from senders that cannot sign (phase 2b)
+
+- **Signed callback URLs.** For a provider that calls back to a URL you gave it and signs nothing, make a URL for each payment with `sdk.SignCallbackURL` and guard the operation with `sdk.SignedURL("YOUR_SECRET")`. The kernel checks the signature, the expiry and the path, and the URL works once: a repeat of a handled callback is 409 `already_handled`, and the handler does not run. A failed call (400 or more) leaves the URL free for the provider's retry. See the guards reference on the site for the code.
+- **Mark the operation.** `Callback: true` on the operation makes startup stop unless it has a guard that authenticates the sender (HMAC, signed URL or a custom guard). An address list or a static key alone is refused. The mark is optional today, so existing operations are unaffected.
+- **The secret.** The kernel reads the guard secret from the environment, and so does the process that makes the URLs. Give each callback guard its own secret, 16 characters or more. Rotate with `NAME_PREVIOUS`.
+- **Several kernels.** The used URLs are kept in the memory of one kernel by default. With more than one kernel set `KERNEL_CALLBACK_REPLAY=shared` (needs `REDIS_URL` or `VALKEY_URL`); then a callback is handled at most once across all of them. If the store fails, callbacks are answered 503 and the provider retries.
+- **Still confirm and still be idempotent.** A signed URL proves the call used your URL, not that the payment happened. Confirm the payment with the provider before you give value, and wrap the handler in `sdk.Once`.
+- **Not done:** reading `X-Forwarded-For` for `AllowIPs` behind a proxy. It reverses a design choice and a wrong proxy list allows spoofing, so keep the address list in the proxy.
+
 ## Rules
 
 - Keep the admin listener off any shared proxy. Behind a proxy every caller has the proxy's address, so five failed sign-ins block every admin for 15 minutes.

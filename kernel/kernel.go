@@ -70,6 +70,7 @@ type Kernel struct {
 	recent              auditRing            // the last audit events, for the admin page
 	adminUse            adminUse             // last use and revocation of admin tokens, failed sign-ins
 	rateBackend         RateBackend          // shared counters for the rate limits; nil means local counters
+	replay              ReplayStore          // makes signed callback URLs work once
 	scoped              scopedCalls          // calls between features to operations that require scopes
 	rateFailClosed      bool                 // a failed rate backend answers 503 instead of using local counters
 	rateBackendFailures atomic.Int64         // calls that could not reach the rate backend
@@ -175,6 +176,9 @@ func New(opts ...Option) *Kernel {
 		opt(k)
 	}
 	k.log = slog.New(requestIDHandler{k.log.Handler()}) // every log line carries the request ID
+	if k.replay == nil {
+		k.replay = newMemoryReplay(k.now)
+	}
 	k.routes()
 	return k
 }

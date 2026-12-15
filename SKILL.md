@@ -13,7 +13,7 @@ The kernel hosts independent **features**. Each feature is a Go package implemen
 2. Only a `main` package (the kernel binary) imports `github.com/gopcorn/kernel/kernel` and `adapters`.
 3. Always set `Access` on every `sdk.Op`. Zero means "forgotten" and every caller gets 403.
 4. Bodies are opaque bytes. Each feature validates its own input. Prefer `sdk.JSON`.
-5. Event handlers must be idempotent (delivery is at least once). Wrap a handler that changes data with `sdk.Once(store, key, func(ctx, tx, e) error {...})`: its writes and a "handled" mark commit in one transaction, so a repeated event does nothing.
+5. Event handlers must be idempotent (delivery is at least once). For a callback from a sender that cannot sign (a payment provider, for example), mark the operation `Callback: true` and guard it with `sdk.SignedURL("SECRET")`; make each callback URL with `sdk.SignCallbackURL` when the payment starts. The URL works once. Wrap a handler that changes data with `sdk.Once(store, key, func(ctx, tx, e) error {...})`: its writes and a "handled" mark commit in one transaction, so a repeated event does nothing.
 6. Never put secrets, tokens, `go.work` or `go.work.sum` in git.
 7. Run `go vet ./...` and `go test -race ./...` in each module before saying work is done. Do not claim success without running them.
 
