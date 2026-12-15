@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/gopcorn/kernel/compare/proto/v1.0.0...proto/v1.1.0) (2026-12-15)
+
+
+### Features
+
+* security hardening phases 0-4 (production mode, abuse controls, data integrity, CI) ([1f7c5b5](https://github.com/gopcorn/kernel/commit/1f7c5b571f7e23d988a04c72e2949e9cbd81fa50))
+
 ## [1.0.0](https://github.com/gopcorn/kernel/compare/proto/v0.1.4...proto/v1.0.0) (2026-12-10)
 
 
