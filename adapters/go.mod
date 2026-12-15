@@ -5,9 +5,9 @@ go 1.27.1
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/gopcorn/kernel/conformance v1.0.0
-	github.com/gopcorn/kernel/kernel v1.0.0
-	github.com/gopcorn/kernel/sdk v1.0.0
+	github.com/gopcorn/kernel/conformance v1.1.0
+	github.com/gopcorn/kernel/kernel v1.1.0
+	github.com/gopcorn/kernel/sdk v1.1.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/nats-io/nats.go v1.56.0
 	github.com/rabbitmq/amqp091-go v1.17.0

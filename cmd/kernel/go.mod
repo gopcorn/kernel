@@ -3,12 +3,12 @@ module github.com/gopcorn/kernel/cmd/kernel
 go 1.27.1
 
 require (
-	github.com/gopcorn/kernel/adapters v1.0.0
-	github.com/gopcorn/kernel/client v1.0.0
-	github.com/gopcorn/kernel/conformance v0.1.2
-	github.com/gopcorn/kernel/kernel v1.0.0
-	github.com/gopcorn/kernel/proto v1.0.0
-	github.com/gopcorn/kernel/sdk v1.0.0
+	github.com/gopcorn/kernel/adapters v1.1.0
+	github.com/gopcorn/kernel/client v1.1.0
+	github.com/gopcorn/kernel/conformance v1.0.0
+	github.com/gopcorn/kernel/kernel v1.1.0
+	github.com/gopcorn/kernel/proto v1.1.0
+	github.com/gopcorn/kernel/sdk v1.1.0
 	github.com/redis/go-redis/v9 v9.24.1
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
