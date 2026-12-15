@@ -1,8 +1,14 @@
 # Hardening a kernel deployment (phase 0)
 
-This runbook turns on the protections that are off by default. It changes
-settings only, never code. Start from `deploy/production.env.example` and
-`deploy/admin-tokens.example.json`.
+This runbook turns on the protections that are off by default. Start from
+`deploy/production.env.example` and `deploy/admin-tokens.example.json`.
+
+Set `KERNEL_ENV=production` once the settings below are in place. The kernel
+then refuses to start if any of these is missing: TLS, a separate admin
+address, no `KERNEL_ADMIN_TOKEN`, a secret on the socket (when a socket is
+used), and no `KERNEL_MARIADB_SQL=shared`. It lists every problem at once.
+Without the setting nothing changes. Any value other than `production` or
+`development` is refused, so a typo such as `prod` cannot switch the checks off.
 
 Every setting here was checked against a scratch kernel with a test CA: see
 "How it was verified" at the end.
@@ -13,8 +19,8 @@ Every setting here was checked against a scratch kernel with a test CA: see
 | --- | --- | --- |
 | 1 | `KERNEL_ADMIN_ADDR` on a private interface | Without it the admin API, the dashboard and `/metrics` share the public listener. With it, the public port answers 404 for admin routes. |
 | 2 | `KERNEL_TLS_CERT`, `KERNEL_TLS_KEY`, `KERNEL_TLS_CLIENT_CA` | Without TLS, tokens cross the network in clear text. A client CA makes the admin port refuse any connection without a certificate that the CA signed. The client CA needs `KERNEL_ADMIN_ADDR`. |
-| 3 | `KERNEL_ADMIN_TOKENS_FILE`, and no `KERNEL_ADMIN_TOKEN` | `KERNEL_ADMIN_TOKEN` is one token with every scope and no expiry, and it has no length check. The file holds one token per person or tool, each with scopes and an expiry, and a 16-character minimum. An unset `KERNEL_ADMIN_TOKEN` logs a warning that you can ignore when the file is set. |
-| 4 | `KERNEL_SOCKET_TOKEN_FILE`, `KERNEL_SOCKET_UIDS`, and a socket in a 0700 directory | With no secret, any process that can open the socket may say hello. After the kernel starts, a hello replaces a running feature of the same name. |
+| 3 | `KERNEL_ADMIN_TOKENS_FILE`, and no `KERNEL_ADMIN_TOKEN` | `KERNEL_ADMIN_TOKEN` is one token with every scope and no expiry. It is deprecated: the kernel logs a warning when it is set, and refuses a value shorter than 16 characters, as it does for the tokens in the file. The file holds one token per person or tool, each with scopes and an expiry. |
+| 4 | `KERNEL_SOCKET_TOKEN_FILE`, `KERNEL_SOCKET_UIDS`, and a socket in a 0700 directory | With no secret, any process of an allowed user may say hello. A hello for a feature that another process owns is refused, except after the kernel has started when the new process reports the same features socket as the owner (a redeploy) or the owner cannot be reached. The secret is what stops a stranger from using that. The kernel makes the socket file with mode 0600 from the start. |
 | 5 | `KERNEL_RATE_LIMIT`, `KERNEL_RATE_LIMIT_OPS`, `KERNEL_MAX_IN_FLIGHT`, and `KERNEL_RATE_LIMIT_SCOPE=shared` with several instances | All three are off by default. Shared scope needs `REDIS_URL` or `VALKEY_URL`. |
 | 6 | `KERNEL_AUDIT_LOG`, and `KERNEL_MARIADB_SQL` not `shared` | The audit file records every failed admin sign-in and every admin change. `shared` lets features read each other's tables. |
 
@@ -29,7 +35,7 @@ Every setting here was checked against a scratch kernel with a test CA: see
 ## Rules
 
 - Keep the admin listener off any shared proxy. Behind a proxy every caller has the proxy's address, so five failed sign-ins block every admin for 15 minutes.
-- Create the files with mode 0600 and the socket directory with mode 0700. The kernel creates the audit log with mode 0600.
+- Create the files with mode 0600 and the socket directory with mode 0700. The kernel creates the audit log with mode 0600, and the socket with mode 0600 from the first moment.
 - Issue each person or tool its own token, with only the scopes it needs, and an expiry.
 - Reload with SIGHUP after a certificate or key change. Admin tokens and the socket secret are read at startup, so restart for those.
 
@@ -74,10 +80,14 @@ certificate, a one-token file with scopes `read` and `metrics`, a rate limit of
 - `/admin/whoami` with a certificate and the scoped token: the token's name and scopes only.
 - `PUT /admin/limits` with that token: 403, and an `admin.denied` audit entry.
 - Six wrong tokens: 401 five times, then 429. The right token is then also answered 429 until the block ends.
-- The existing socket-secret, TLS, lockout and admin-token tests in `cmd/kernel` and `kernel` pass with `-race`.
+- The socket-secret, session, TLS, lockout and admin-token tests in `cmd/kernel` and `kernel` pass with `-race`. The socket-secret test sends real hellos over a Unix socket with no secret, a wrong secret and the right one.
 
-Not covered: a hello over the socket with and without the secret (the unit
-tests cover the secret check, not a live process), and rate limiting across
-several instances.
+Not covered: rate limiting across several instances.
 
-Later phases of the plan make these settings checks the kernel runs itself.
+## Production mode
+
+`KERNEL_ENV=production` was checked by starting the built binary: with
+nothing set it lists the TLS and admin-address problems; with TLS and an admin
+address but the old token and a socket without a secret it lists those two; a
+fully safe setup starts. A short `KERNEL_ADMIN_TOKEN` stops startup with or
+without production mode.

@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"sync"
@@ -205,8 +204,8 @@ func (f remoteFeature) forward(op string) sdk.Handler {
 
 // listenSocket starts the kernel's gRPC server on a Unix socket.
 func listenSocket(path string, s *socketServer, log *slog.Logger, allowUIDs ...uint32) (*grpc.Server, error) {
-	_ = os.Remove(path) // a leftover file from a run that crashed
-	lis, err := net.Listen("unix", path)
+	_ = os.Remove(path)             // a leftover file from a run that crashed
+	lis, err := listenPrivate(path) // made 0600 from the start, so there is no moment with wider rights
 	if err != nil {
 		return nil, err
 	}

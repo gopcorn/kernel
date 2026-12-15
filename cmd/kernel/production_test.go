@@ -1,0 +1,107 @@
+// cmd/kernel/production_test.go
+
+package main
+
+import (
+	"maps"
+	"strings"
+	"testing"
+)
+
+func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+// A fully safe production setup: TLS, a separate admin address, tokens in a
+// file, and a socket with a secret.
+var safe = facts{tls: true, adminSeparate: true, socket: "/run/kernel/k.sock"}
+var safeEnv = map[string]string{"KERNEL_ENV": "production", "KERNEL_SOCKET_TOKEN_FILE": "/etc/kernel/socket.secret", "KERNEL_ADMIN_TOKENS_FILE": "/etc/kernel/tokens.json"}
+
+func copyEnv(m map[string]string, extra map[string]string) map[string]string {
+	out := map[string]string{}
+	maps.Copy(out, m)
+	maps.Copy(out, extra)
+	return out
+}
+
+func TestProductionAcceptsASafeSetup(t *testing.T) {
+	prod, err := checkEnvironment(envOf(safeEnv), safe)
+	if err != nil || !prod {
+		t.Fatalf("production=%v err=%v", prod, err)
+	}
+	// No socket: no socket secret is needed.
+	f := safe
+	f.socket = ""
+	if _, err := checkEnvironment(envOf(copyEnv(safeEnv, map[string]string{"KERNEL_SOCKET_TOKEN_FILE": ""})), f); err != nil {
+		t.Fatalf("no socket: %v", err)
+	}
+}
+
+// Each unsafe setting alone stops startup, and the message names the fix.
+func TestProductionRefusesEachUnsafeSetting(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+		f    facts
+		want string
+	}{
+		{"plain HTTP", nil, facts{tls: false, adminSeparate: true, socket: safe.socket}, "KERNEL_TLS_CERT"},
+		{"admin on the public listener", nil, facts{tls: true, adminSeparate: false, socket: safe.socket}, "KERNEL_ADMIN_ADDR"},
+		{"the single admin token", map[string]string{"KERNEL_ADMIN_TOKEN": "a-long-admin-token-0123456789"}, safe, "KERNEL_ADMIN_TOKENS_FILE"},
+		{"a socket with no secret", map[string]string{"KERNEL_SOCKET_TOKEN_FILE": ""}, safe, "KERNEL_SOCKET_TOKEN_FILE"},
+		{"shared MariaDB SQL", map[string]string{"KERNEL_MARIADB_SQL": "shared"}, safe, "KERNEL_MARIADB_SQL"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := checkEnvironment(envOf(copyEnv(safeEnv, c.env)), c.f)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want an error naming %s, got %v", c.want, err)
+			}
+		})
+	}
+}
+
+// Every problem is listed at once.
+func TestProductionListsAllProblems(t *testing.T) {
+	env := map[string]string{"KERNEL_ENV": "production", "KERNEL_ADMIN_TOKEN": "a-long-admin-token-0123456789", "KERNEL_MARIADB_SQL": "shared"}
+	_, err := checkEnvironment(envOf(env), facts{socket: "/run/k.sock"})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{"KERNEL_TLS_CERT", "KERNEL_ADMIN_ADDR", "KERNEL_ADMIN_TOKENS_FILE", "KERNEL_SOCKET_TOKEN_FILE", "KERNEL_MARIADB_SQL"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not mention %s:\n%v", want, err)
+		}
+	}
+}
+
+// Outside production nothing is checked, so nothing changes for existing users.
+func TestOutsideProductionNothingIsChecked(t *testing.T) {
+	for _, v := range []string{"", "development"} {
+		env := map[string]string{"KERNEL_ENV": v, "KERNEL_ADMIN_TOKEN": "a-long-admin-token-0123456789", "KERNEL_MARIADB_SQL": "shared"}
+		prod, err := checkEnvironment(envOf(env), facts{socket: "/run/k.sock"})
+		if prod || err != nil {
+			t.Errorf("KERNEL_ENV=%q: production=%v err=%v", v, prod, err)
+		}
+	}
+}
+
+// A typo must not switch the checks off.
+func TestUnknownEnvironmentIsRefused(t *testing.T) {
+	for _, v := range []string{"prod", "Production", "staging"} {
+		if _, err := checkEnvironment(envOf(map[string]string{"KERNEL_ENV": v}), safe); err == nil {
+			t.Errorf("KERNEL_ENV=%q was accepted", v)
+		}
+	}
+}
+
+func TestAdminTokenLength(t *testing.T) {
+	if err := checkAdminToken(""); err != nil {
+		t.Fatalf("an unset token is allowed: %v", err)
+	}
+	if err := checkAdminToken("short-token-15ch"); err != nil { // 16 characters
+		t.Fatalf("16 characters: %v", err)
+	}
+	err := checkAdminToken("short-token-15c") // 15 characters
+	if err == nil || !strings.Contains(err.Error(), "16 characters") || !strings.Contains(err.Error(), "KERNEL_ADMIN_TOKENS_FILE") {
+		t.Fatalf("15 characters: %v", err)
+	}
+}

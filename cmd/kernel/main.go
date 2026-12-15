@@ -56,10 +56,19 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// KERNEL_ENV=production refuses an unsafe setup; any other value leaves things as they were.
+	if _, err := checkEnvironment(os.Getenv, facts{tls: cert != nil, adminSeparate: *adminAddr != "", socket: *socket}); err != nil {
+		return err
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	adminToken := os.Getenv("KERNEL_ADMIN_TOKEN")
+	if err := checkAdminToken(adminToken); err != nil {
+		return err
+	}
 	if adminToken == "" {
-		log.Warn("KERNEL_ADMIN_TOKEN is not set; the admin API will refuse everyone")
+		log.Warn("KERNEL_ADMIN_TOKEN is not set; the admin API will refuse everyone except the tokens in KERNEL_ADMIN_TOKENS_FILE")
+	} else {
+		log.Warn("KERNEL_ADMIN_TOKEN is deprecated: it holds every scope and never expires. Use KERNEL_ADMIN_TOKENS_FILE with scoped tokens that expire")
 	}
 
 	// ctx is the program's context: it is cancelled when run returns, which stops the outbox relay.
