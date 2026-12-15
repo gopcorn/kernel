@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.0](https://github.com/gopcorn/kernel/compare/kernel/v1.0.0...kernel/v1.1.0) (2026-12-15)
+
+
+### Features
+
+* authenticated callbacks: signed callback URLs, one-time use, Op.Callback ([5b0be12](https://github.com/gopcorn/kernel/commit/5b0be12056800a08b1ab345ceda25ea39c39db39))
+* data integrity and isolation: MariaDB outbox, derived passwords, sdk.Once ([b6ba1fb](https://github.com/gopcorn/kernel/commit/b6ba1fb3285f2b963efcec346747ee5856635231))
+* **kernel:** abuse controls: capped sign-in delay, production limit defaults, rate backend failure policy ([fa73d19](https://github.com/gopcorn/kernel/commit/fa73d19109323cc4da0f0b49ba97c1c9896541bb))
+* **kernel:** traffic graph on the dashboard overview ([c716ca1](https://github.com/gopcorn/kernel/commit/c716ca113c291a3bfde9ff9903e4d0dfe9bedaef))
+* security hardening phases 0-4 (production mode, abuse controls, data integrity, CI) ([1f7c5b5](https://github.com/gopcorn/kernel/commit/1f7c5b571f7e23d988a04c72e2949e9cbd81fa50))
+* traffic graph on the dashboard, sdk Gated functions ([b1e9421](https://github.com/gopcorn/kernel/commit/b1e942153e08072a76a773cc881477f2fa4f18cd))
+
 ## [1.0.0](https://github.com/gopcorn/kernel/compare/kernel/v0.1.5...kernel/v1.0.0) (2026-12-10)
 
 
