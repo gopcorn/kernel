@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0](https://github.com/gopcorn/kernel/compare/conformance/v1.0.0...conformance/v1.1.0) (2026-12-15)
+
+
+### Features
+
+* authenticated callbacks: signed callback URLs, one-time use, Op.Callback ([5b0be12](https://github.com/gopcorn/kernel/commit/5b0be12056800a08b1ab345ceda25ea39c39db39))
+* security hardening phases 0-4 (production mode, abuse controls, data integrity, CI) ([1f7c5b5](https://github.com/gopcorn/kernel/commit/1f7c5b571f7e23d988a04c72e2949e9cbd81fa50))
+
 ## [1.0.0](https://github.com/gopcorn/kernel/compare/conformance/v0.1.2...conformance/v1.0.0) (2026-12-10)
 
 
