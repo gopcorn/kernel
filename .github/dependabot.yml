@@ -1,0 +1,19 @@
+# Keeps the pinned commit SHAs of the GitHub Actions and the pinned image tags of the
+# dev stack current. Each update arrives as a pull request that CI checks.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "ci"
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: "chore"

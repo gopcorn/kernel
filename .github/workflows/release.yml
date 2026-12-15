@@ -5,19 +5,19 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
-  pull-requests: write
-  id-token: write      # keyless signing of the binaries
-  attestations: write  # build provenance
+  contents: read # each job asks for what it needs
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     outputs:
       kernel_released: ${{ steps.rp.outputs['kernel--release_created'] }}
       kernel_tag: ${{ steps.rp.outputs['kernel--tag_name'] }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
         id: rp
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
@@ -28,14 +28,18 @@ jobs:
     needs: release-please
     if: ${{ needs.release-please.outputs.kernel_released == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write      # upload the binaries to the release
+      id-token: write      # keyless signing of the binaries
+      attestations: write  # build provenance
     env:
       TAG: ${{ needs.release-please.outputs.kernel_tag }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ needs.release-please.outputs.kernel_tag }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: stable # build the binaries with the newest patch release of Go, which has the fixes of the standard library
       - name: Test before publishing
@@ -61,7 +65,7 @@ jobs:
           syft dir:cmd/kernel -o spdx-json=dist/kernel.spdx.json
       - name: Provenance
         # A signed statement of which commit and workflow built each file.
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
         with:
           subject-path: dist/kernel-linux-*
       - name: Sign
