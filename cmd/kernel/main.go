@@ -57,7 +57,8 @@ func run(args []string) error {
 		return err
 	}
 	// KERNEL_ENV=production refuses an unsafe setup; any other value leaves things as they were.
-	if _, err := checkEnvironment(os.Getenv, facts{tls: cert != nil, adminSeparate: *adminAddr != "", socket: *socket}); err != nil {
+	production, err := checkEnvironment(os.Getenv, facts{tls: cert != nil, adminSeparate: *adminAddr != "", socket: *socket})
+	if err != nil {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -69,6 +70,12 @@ func run(args []string) error {
 		log.Warn("KERNEL_ADMIN_TOKEN is not set; the admin API will refuse everyone except the tokens in KERNEL_ADMIN_TOKENS_FILE")
 	} else {
 		log.Warn("KERNEL_ADMIN_TOKEN is deprecated: it holds every scope and never expires. Use KERNEL_ADMIN_TOKENS_FILE with scoped tokens that expire")
+	}
+
+	if production { // limits that an operator did not set get generous defaults; "off" turns one off
+		for _, d := range applyProductionDefaults(os.Getenv, os.Setenv) {
+			log.Info("production mode: default limit set", "setting", d)
+		}
 	}
 
 	// ctx is the program's context: it is cancelled when run returns, which stops the outbox relay.
@@ -204,6 +211,13 @@ func run(args []string) error {
 		switch scope := os.Getenv("KERNEL_RATE_LIMIT_SCOPE"); scope {
 		case "shared":
 			opts = append(opts, kernel.WithRateBackend(redis.NewRateLimiter(rdb)))
+			switch v := os.Getenv("KERNEL_RATE_LIMIT_ON_FAILURE"); v {
+			case "", "local":
+			case "closed":
+				opts = append(opts, kernel.WithRateBackendFailClosed())
+			default:
+				return fmt.Errorf("KERNEL_RATE_LIMIT_ON_FAILURE %q must be local or closed", v)
+			}
 		case "", "process":
 		default:
 			return errors.New("KERNEL_RATE_LIMIT_SCOPE must be process or shared")

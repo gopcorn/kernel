@@ -63,6 +63,8 @@ func (k *Kernel) prometheus(w http.ResponseWriter, _ *http.Request) {
 	}
 	b.WriteString("# HELP kernel_in_flight Requests running now.\n# TYPE kernel_in_flight gauge\n")
 	fmt.Fprintf(&b, "kernel_in_flight %d\n", k.inFlight.Load())
+	b.WriteString("# HELP kernel_rate_backend_failures_total Calls that could not reach the shared rate limit backend.\n# TYPE kernel_rate_backend_failures_total counter\n")
+	fmt.Fprintf(&b, "kernel_rate_backend_failures_total %d\n", k.rateBackendFailures.Load())
 	if k.breakers != nil {
 		b.WriteString("# HELP kernel_circuit_state Circuit state per feature: 0 closed, 1 open, 2 half-open.\n# TYPE kernel_circuit_state gauge\n")
 		states := k.breakers.states()

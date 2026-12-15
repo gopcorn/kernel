@@ -42,9 +42,17 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 	caller := k.authn(r)
 	if lim := k.limiter.Load(); lim != nil {
 		feature, op := r.PathValue("feature"), r.PathValue("op")
-		ok, wait := lim.allow(feature+"."+op, callerKey(caller, remoteHost(r)))
+		ok, wait, down := lim.allow(feature+"."+op, callerKey(caller, remoteHost(r)))
 		if ok && caller.Tenant != "" {
-			ok, wait = lim.allowTenant(caller.Tenant)
+			ok, wait, down = lim.allowTenant(caller.Tenant)
+		}
+		if down {
+			w.Header().Set("Retry-After", "1")
+			res := sdk.Fail(503, "rate_limit_unavailable", "the rate limit service cannot be reached; try again")
+			key, f, o := k.metricKey(sdk.Request{Feature: feature, Op: op})
+			k.metrics.record(key, f, o, res.Status, 0)
+			writeResponse(w, res)
+			return
 		}
 		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))

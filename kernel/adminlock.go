@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -61,9 +62,16 @@ type adminLock struct {
 
 	mu      sync.Mutex
 	entries map[string]*lockEntry
+
+	delayed atomic.Int32 // failed sign-ins that are waiting out the delay now
 }
 
 const maxLockEntries = 10000
+
+// maxDelayed is how many failed sign-ins may wait out the delay at once. A flood
+// of bad tokens would otherwise hold one goroutine each for the whole delay.
+// A failure over the cap is answered at once; it still counts toward the block.
+const maxDelayed = 64
 
 func (k *Kernel) lockCfg() AdminLockout {
 	if !k.lock.set {
@@ -163,6 +171,19 @@ func (k *Kernel) refuseBlocked(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// takeDelaySlot reserves one of the maxDelayed places to wait in. It never blocks.
+func (k *Kernel) takeDelaySlot() bool {
+	for {
+		n := k.lock.delayed.Load()
+		if n >= maxDelayed {
+			return false
+		}
+		if k.lock.delayed.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+}
+
 // afterFailedSignIn runs when an admin request had no valid token: it records
 // the failure, writes a line to the audit log when a block starts, and waits a
 // little, so that guessing is slow.
@@ -171,8 +192,9 @@ func (k *Kernel) afterFailedSignIn(r *http.Request) {
 	if k.failedSignIn(addr) {
 		k.audit(r.Context(), r, AuditEvent{Action: "admin.block", Outcome: "blocked", Detail: map[string]string{"after": strconv.Itoa(k.lockCfg().Failures) + " failed sign-ins"}})
 	}
-	if d := k.lockCfg().Delay; d > 0 && k.lockCfg().Failures >= 0 {
+	if d := k.lockCfg().Delay; d > 0 && k.lockCfg().Failures >= 0 && k.takeDelaySlot() {
 		time.Sleep(d)
+		k.lock.delayed.Add(-1)
 	}
 }
 

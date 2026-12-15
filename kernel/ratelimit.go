@@ -58,6 +58,13 @@ type RateBackend interface {
 // load balancer.
 func WithRateBackend(b RateBackend) Option { return func(k *Kernel) { k.rateBackend = b } }
 
+// WithRateBackendFailClosed makes a call that cannot reach the rate backend
+// fail with 503 and "rate_limit_unavailable", in place of the default, which is
+// to limit with the kernel's own counters. Use it when a limit must hold across
+// all kernels, at the cost that an outage of the backend becomes an outage of
+// the API. Either way the failure is counted in kernel_rate_backend_failures_total.
+func WithRateBackendFailClosed() Option { return func(k *Kernel) { k.rateFailClosed = true } }
+
 type limiter struct {
 	k      *Kernel
 	limits RateLimits
@@ -76,7 +83,7 @@ func newLimiter(l RateLimits, k *Kernel) *limiter {
 }
 
 // allowTenant takes one token from the tenant's quota.
-func (l *limiter) allowTenant(tenant string) (bool, time.Duration) {
+func (l *limiter) allowTenant(tenant string) (ok bool, wait time.Duration, down bool) {
 	rule := l.limits.PerTenant
 	if r, ok := l.limits.Tenants[tenant]; ok {
 		rule = r
@@ -92,23 +99,28 @@ func (l *limiter) rule(op string) RateRule {
 }
 
 // allow takes one token for (op, who). When there is none it says how long to wait.
-func (l *limiter) allow(op, who string) (bool, time.Duration) {
+func (l *limiter) allow(op, who string) (ok bool, wait time.Duration, down bool) {
 	return l.take(op, who, l.rule(op))
 }
 
-func (l *limiter) take(op, who string, rule RateRule) (bool, time.Duration) {
+// take reports down when the shared backend failed and the kernel is set to
+// fail closed; the caller then answers 503.
+func (l *limiter) take(op, who string, rule RateRule) (ok bool, wait time.Duration, down bool) {
 	if rule.PerSecond <= 0 {
-		return true, 0
+		return true, 0, false
 	}
 	if b := l.k.rateBackend; b != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		ok, wait, err := b.Take(ctx, op+"\x00"+who, rule.PerSecond, max(rule.Burst, 1))
 		cancel()
 		if err == nil {
-			return ok, wait
+			return ok, wait, false
+		}
+		l.k.rateBackendFailed(err)
+		if l.k.rateFailClosed {
+			return false, time.Second, true
 		}
 		// The backend is down: this kernel limits with its own counters until it is back.
-		l.k.log.Warn("rate limit backend failed; using local counters", "err", err)
 	}
 	burst := float64(rule.Burst)
 	if burst < 1 {
@@ -124,7 +136,7 @@ func (l *limiter) take(op, who string, rule RateRule) (bool, time.Duration) {
 	b := l.buckets[key]
 	if b == nil {
 		if len(l.buckets) >= maxBuckets {
-			return true, 0 // out of memory budget: fail open rather than refuse everyone
+			return true, 0, false // out of memory budget: fail open rather than refuse everyone
 		}
 		b = &bucket{tokens: burst, last: now}
 		l.buckets[key] = b
@@ -133,10 +145,27 @@ func (l *limiter) take(op, who string, rule RateRule) (bool, time.Duration) {
 	b.last = now
 	if b.tokens >= 1 {
 		b.tokens--
-		return true, 0
+		return true, 0, false
 	}
-	wait := time.Duration((1 - b.tokens) / rule.PerSecond * float64(time.Second))
-	return false, wait
+	wait = time.Duration((1 - b.tokens) / rule.PerSecond * float64(time.Second))
+	return false, wait, false
+}
+
+// rateBackendFailed counts a failed call to the rate backend, and logs the
+// first failure and then one more at most every 30 seconds, so an outage of the
+// backend does not fill the log with one line for each request.
+func (k *Kernel) rateBackendFailed(err error) {
+	k.rateBackendFailures.Add(1)
+	now := k.now().UnixNano()
+	last := k.rateFailLogged.Load()
+	if now-last < int64(30*time.Second) || !k.rateFailLogged.CompareAndSwap(last, now) {
+		return
+	}
+	mode := "using local counters"
+	if k.rateFailClosed {
+		mode = "refusing requests with 503"
+	}
+	k.log.Warn("rate limit backend failed; "+mode, "err", err, "failures", k.rateBackendFailures.Load())
 }
 
 // sweep forgets buckets that have been idle long enough to be full again. It

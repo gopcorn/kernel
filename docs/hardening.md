@@ -32,6 +32,13 @@ Every setting here was checked against a scratch kernel with a test CA: see
 - The socket path must be short: a Unix socket path is limited to about 104 characters on macOS and 108 on Linux.
 - Secrets can come from files instead of the environment: `DATABASE_URL_FILE`, `KERNEL_JWT_SECRET_FILE` and so on.
 
+## Limits and abuse (phase 2)
+
+- **Production mode sets limits for you.** With `KERNEL_ENV=production`, an empty `KERNEL_RATE_LIMIT` becomes `100:200` (each caller may send 100 requests a second to one operation, burst 200) and an empty `KERNEL_MAX_IN_FLIGHT` becomes `1000`. The kernel logs each default it set. They are generous on purpose; lower them to fit your traffic. Set a variable to `off` to have no limit.
+- **A failed shared rate backend is counted.** With `KERNEL_RATE_LIMIT_SCOPE=shared`, if Redis cannot be reached the kernel limits with its own counters, so the real limit grows with the number of kernels. Each failed call adds to `kernel_rate_backend_failures_total` in `/metrics`, and the kernel logs the first failure and then one line every 30 seconds. Alert when the counter rises. Set `KERNEL_RATE_LIMIT_ON_FAILURE=closed` to answer 503 (`rate_limit_unavailable`) instead, when a limit must hold across all kernels and you accept that a Redis outage stops the API. The default is `local`.
+- **Failed admin sign-ins no longer pile up.** A failed sign-in still waits `250 ms` before the answer, but at most 64 may wait at once; the rest are answered without the wait. Every failure still counts toward the block.
+- **Behind a proxy**, the kernel sees the proxy's address, so anonymous callers share one rate-limit bucket and one lockout counter. Keep the admin listener off the proxy, and rate limit anonymous callers in the proxy as well.
+
 ## Rules
 
 - Keep the admin listener off any shared proxy. Behind a proxy every caller has the proxy's address, so five failed sign-ins block every admin for 15 minutes.

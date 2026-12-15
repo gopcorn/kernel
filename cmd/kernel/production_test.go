@@ -105,3 +105,30 @@ func TestAdminTokenLength(t *testing.T) {
 		t.Fatalf("15 characters: %v", err)
 	}
 }
+
+func TestProductionDefaultsFillOnlyEmptyLimits(t *testing.T) {
+	env := map[string]string{"KERNEL_MAX_IN_FLIGHT": "50"}
+	set := applyProductionDefaults(func(k string) string { return env[k] }, func(k, v string) error { env[k] = v; return nil })
+	if env["KERNEL_RATE_LIMIT"] != "100:200" || env["KERNEL_MAX_IN_FLIGHT"] != "50" {
+		t.Fatalf("env: %v", env)
+	}
+	if len(set) != 1 || set[0] != "KERNEL_RATE_LIMIT=100:200" {
+		t.Fatalf("reported: %v", set)
+	}
+	// "off" is a value the operator chose: it is left alone.
+	env = map[string]string{"KERNEL_RATE_LIMIT": "off", "KERNEL_MAX_IN_FLIGHT": "off"}
+	if set := applyProductionDefaults(func(k string) string { return env[k] }, func(k, v string) error { env[k] = v; return nil }); len(set) != 0 {
+		t.Fatalf("off must stay off: %v", set)
+	}
+}
+
+func TestRateLimitOffMeansNoDefaultRule(t *testing.T) {
+	rl, err := parseRateLimits("off", "")
+	if err != nil || rl != nil {
+		t.Fatalf("off: %v %v", rl, err)
+	}
+	rl, err = parseRateLimits("off", "echo.say=5:10")
+	if err != nil || rl == nil || rl.Default.PerSecond != 0 || rl.Ops["echo.say"].PerSecond != 5 {
+		t.Fatalf("off with an operation rule: %+v %v", rl, err)
+	}
+}

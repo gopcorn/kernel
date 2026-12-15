@@ -63,3 +63,27 @@ func checkEnvironment(getenv func(string) string, f facts) (production bool, err
 	}
 	return true, nil
 }
+
+// Defaults that production mode sets for limits that the operator left empty.
+// A caller may send 100 requests a second to one operation, with a burst of
+// 200, and the kernel runs at most 1000 requests at once. These are generous:
+// they stop a runaway client or a flood, not normal traffic. Set the variable
+// yourself to change it, or to "off" to have no limit.
+const (
+	defaultRateLimit   = "100:200"
+	defaultMaxInFlight = "1000"
+)
+
+// applyProductionDefaults sets KERNEL_RATE_LIMIT and KERNEL_MAX_IN_FLIGHT when
+// they are empty, and returns what it set, for the log.
+func applyProductionDefaults(getenv func(string) string, setenv func(k, v string) error) []string {
+	var set []string
+	for _, d := range [][2]string{{"KERNEL_RATE_LIMIT", defaultRateLimit}, {"KERNEL_MAX_IN_FLIGHT", defaultMaxInFlight}} {
+		if getenv(d[0]) == "" {
+			if setenv(d[0], d[1]) == nil {
+				set = append(set, d[0]+"="+d[1])
+			}
+		}
+	}
+	return set
+}

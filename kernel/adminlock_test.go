@@ -5,6 +5,7 @@ package kernel
 import (
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -85,5 +86,44 @@ func TestLockoutCanBeTurnedOff(t *testing.T) {
 	}
 	if c, _, _ := e.from("203.0.113.9", "GET", "/admin/features", adminTok); c != 200 {
 		t.Fatalf("no lockout: %d", c)
+	}
+}
+
+// A flood of bad tokens cannot hold more than maxDelayed goroutines in the
+// delay. The rest are answered at once.
+func TestFailedSignInDelayHasACap(t *testing.T) {
+	e, _ := lockEnv(t, AdminLockout{Failures: 1000000, Window: time.Minute, Block: time.Minute, Delay: 400 * time.Millisecond})
+	const n = 300
+	durations := make(chan time.Duration, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			start := time.Now()
+			r := httptest.NewRequest("GET", "/admin/features", nil)
+			r.RemoteAddr = "203.0.113.9:5555"
+			r.Header.Set("Authorization", "Bearer wrong")
+			e.k.afterFailedSignIn(r)
+			durations <- time.Since(start)
+		}()
+	}
+	time.Sleep(150 * time.Millisecond) // the first ones are in the delay now
+	if got := e.k.lock.delayed.Load(); got > maxDelayed || got == 0 {
+		t.Fatalf("%d waiting in the delay; want 1 to %d", got, maxDelayed)
+	}
+	wg.Wait()
+	close(durations)
+	waited := 0
+	for d := range durations {
+		if d >= 300*time.Millisecond {
+			waited++
+		}
+	}
+	if waited > maxDelayed {
+		t.Fatalf("%d failed sign-ins waited; at most %d may", waited, maxDelayed)
+	}
+	if got := e.k.lock.delayed.Load(); got != 0 {
+		t.Fatalf("the slots are given back: %d", got)
 	}
 }
