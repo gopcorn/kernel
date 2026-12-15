@@ -48,6 +48,8 @@ func TestProductionRefusesEachUnsafeSetting(t *testing.T) {
 		{"the single admin token", map[string]string{"KERNEL_ADMIN_TOKEN": "a-long-admin-token-0123456789"}, safe, "KERNEL_ADMIN_TOKENS_FILE"},
 		{"a socket with no secret", map[string]string{"KERNEL_SOCKET_TOKEN_FILE": ""}, safe, "KERNEL_SOCKET_TOKEN_FILE"},
 		{"shared MariaDB SQL", map[string]string{"KERNEL_MARIADB_SQL": "shared"}, safe, "KERNEL_MARIADB_SQL"},
+		{"MariaDB with no outbox", map[string]string{"MARIADB_DSN": "root:pw@tcp(db)/", "KERNEL_MARIADB_SECRET": "x"}, safe, "KERNEL_MARIADB_OUTBOX"},
+		{"MariaDB with stored passwords", map[string]string{"MARIADB_DSN": "root:pw@tcp(db)/", "KERNEL_MARIADB_OUTBOX": "on"}, safe, "KERNEL_MARIADB_SECRET"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -130,5 +132,19 @@ func TestRateLimitOffMeansNoDefaultRule(t *testing.T) {
 	rl, err = parseRateLimits("off", "echo.say=5:10")
 	if err != nil || rl == nil || rl.Default.PerSecond != 0 || rl.Ops["echo.say"].PerSecond != 5 {
 		t.Fatalf("off with an operation rule: %+v %v", rl, err)
+	}
+}
+
+// MariaDB in production needs a durable outbox, or an operator who accepts lost events.
+func TestProductionMariaDBEvents(t *testing.T) {
+	base := map[string]string{"MARIADB_DSN": "root:pw@tcp(db)/", "KERNEL_MARIADB_SECRET": "x"}
+	for name, extra := range map[string]map[string]string{
+		"outbox on":     {"KERNEL_MARIADB_OUTBOX": "on"},
+		"at-most-once":  {"KERNEL_EVENTS": "at-most-once"},
+		"another store": {"MARIADB_DSN": "", "KERNEL_MARIADB_SECRET": ""},
+	} {
+		if _, err := checkEnvironment(envOf(copyEnv(copyEnv(safeEnv, base), extra)), safe); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

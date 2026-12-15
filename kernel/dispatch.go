@@ -64,6 +64,9 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	if scope, missing := missingScope(op, r.Caller); missing {
 		return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)
 	}
+	if r.Caller.Kind == sdk.FromFeature && len(op.Requires) > 0 {
+		k.noteScopedCall(r.Caller.Feature, r.Feature, r.Op, op.Requires) // the check is skipped: make the call visible
+	}
 	if hasRule && r.Caller.Kind != sdk.FromFeature { // the policy's scopes, on top of the op's own
 		if scope, missing := r.Caller.Scopes.Missing(rule.requires); missing {
 			return sdk.Fail(403, "missing_scope", "this operation needs the scope "+scope)

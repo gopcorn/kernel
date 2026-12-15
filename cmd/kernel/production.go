@@ -58,6 +58,12 @@ func checkEnvironment(getenv func(string) string, f facts) (production bool, err
 	if getenv("KERNEL_MARIADB_SQL") == "shared" {
 		problems = append(problems, "KERNEL_MARIADB_SQL=shared lets features read each other's tables: unset it or set it to isolated")
 	}
+	if getenv("MARIADB_DSN") != "" && getenv("KERNEL_MARIADB_OUTBOX") != "on" && getenv("KERNEL_EVENTS") != "at-most-once" {
+		problems = append(problems, "MariaDB has no durable outbox unless KERNEL_MARIADB_OUTBOX=on, so an event can be lost when the process stops: set KERNEL_MARIADB_OUTBOX=on, or KERNEL_EVENTS=at-most-once to accept lost events")
+	}
+	if getenv("MARIADB_DSN") != "" && getenv("KERNEL_MARIADB_SQL") != "shared" && getenv("KERNEL_MARIADB_SECRET") == "" {
+		problems = append(problems, "the database passwords of the features would be stored in plain text: set KERNEL_MARIADB_SECRET (32 characters or more) or KERNEL_MARIADB_SECRET_FILE")
+	}
 	if len(problems) > 0 {
 		return true, errors.New("KERNEL_ENV=production refuses to start:\n  - " + strings.Join(problems, "\n  - "))
 	}

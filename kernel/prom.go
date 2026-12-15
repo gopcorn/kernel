@@ -77,6 +77,7 @@ func (k *Kernel) prometheus(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprintf(&b, "kernel_circuit_state{feature=%q} %d\n", escape(n), states[n])
 		}
 	}
+	k.scoped.writePrometheus(&b)
 	for _, src := range k.metricSources {
 		src.WritePrometheus(&b)
 	}

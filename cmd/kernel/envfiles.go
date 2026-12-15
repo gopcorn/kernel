@@ -13,7 +13,7 @@ import (
 var fileSettings = []string{
 	"DATABASE_URL", "MARIADB_DSN", "MONGODB_URI", "REDIS_URL", "VALKEY_URL",
 	"RABBITMQ_URL", "NATS_URL", "STREAMS_URL",
-	"KERNEL_ADMIN_TOKEN", "KERNEL_JWT_SECRET", "KERNEL_USER_TOKEN",
+	"KERNEL_ADMIN_TOKEN", "KERNEL_JWT_SECRET", "KERNEL_USER_TOKEN", "KERNEL_MARIADB_SECRET",
 }
 
 // applyFileSettings sets NAME from the file that NAME_FILE names, when NAME is not

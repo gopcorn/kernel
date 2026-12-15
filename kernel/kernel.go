@@ -70,6 +70,7 @@ type Kernel struct {
 	recent              auditRing            // the last audit events, for the admin page
 	adminUse            adminUse             // last use and revocation of admin tokens, failed sign-ins
 	rateBackend         RateBackend          // shared counters for the rate limits; nil means local counters
+	scoped              scopedCalls          // calls between features to operations that require scopes
 	rateFailClosed      bool                 // a failed rate backend answers 503 instead of using local counters
 	rateBackendFailures atomic.Int64         // calls that could not reach the rate backend
 	rateFailLogged      atomic.Int64         // when the last such failure was logged, in Unix nanoseconds
