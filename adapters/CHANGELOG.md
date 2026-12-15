@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.1](https://github.com/gopcorn/kernel/compare/adapters/v1.1.0...adapters/v1.1.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* require sdk and proto 1.1.0 in the modules that use the callback APIs ([ca6709a](https://github.com/gopcorn/kernel/commit/ca6709ab81d161db50a51ab1e50e9e4bedb70c34))
+* require sdk and proto 1.1.0 in the modules that use the callback APIs ([595bc8d](https://github.com/gopcorn/kernel/commit/595bc8d261f270ab06e80f378cb7adc742638fb5))
+
 ## [1.1.0](https://github.com/gopcorn/kernel/compare/adapters/v1.0.0...adapters/v1.1.0) (2026-12-15)
 
 
