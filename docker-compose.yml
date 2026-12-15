@@ -62,7 +62,7 @@ services:
 
   mariadb:
     profiles: ["mariadb"]
-    image: mariadb:11
+    image: mariadb:13
     environment:
       MARIADB_ROOT_PASSWORD: dev
     ports: ["127.0.0.1:3306:3306"]
