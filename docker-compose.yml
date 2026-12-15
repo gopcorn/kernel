@@ -33,7 +33,7 @@ services:
 
   redpanda:
     profiles: ["kafka"]
-    image: docker.redpanda.com/redpandadata/redpanda:v26.2.2
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
     command: >
       redpanda start --smp 1 --memory 768M --overprovisioned --node-id 0 --check=false
       --kafka-addr PLAINTEXT://0.0.0.0:9092 --advertise-kafka-addr PLAINTEXT://127.0.0.1:9092
