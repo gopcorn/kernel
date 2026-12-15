@@ -1,0 +1,14 @@
+[
+  {
+    "name": "ops-read",
+    "token": "REPLACE-WITH-A-RANDOM-VALUE-OF-32-OR-MORE-CHARACTERS",
+    "scopes": ["read", "metrics"],
+    "expires": "2027-03-01"
+  },
+  {
+    "name": "release-flags",
+    "token": "REPLACE-WITH-ANOTHER-RANDOM-VALUE-OF-32-OR-MORE-CHARACTERS",
+    "scopes": ["read", "flags:write"],
+    "expires": "2027-03-01"
+  }
+]

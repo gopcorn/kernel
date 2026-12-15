@@ -1,0 +1,83 @@
+# Hardening a kernel deployment (phase 0)
+
+This runbook turns on the protections that are off by default. It changes
+settings only, never code. Start from `deploy/production.env.example` and
+`deploy/admin-tokens.example.json`.
+
+Every setting here was checked against a scratch kernel with a test CA: see
+"How it was verified" at the end.
+
+## What to set, and why
+
+| # | Setting | Why |
+| --- | --- | --- |
+| 1 | `KERNEL_ADMIN_ADDR` on a private interface | Without it the admin API, the dashboard and `/metrics` share the public listener. With it, the public port answers 404 for admin routes. |
+| 2 | `KERNEL_TLS_CERT`, `KERNEL_TLS_KEY`, `KERNEL_TLS_CLIENT_CA` | Without TLS, tokens cross the network in clear text. A client CA makes the admin port refuse any connection without a certificate that the CA signed. The client CA needs `KERNEL_ADMIN_ADDR`. |
+| 3 | `KERNEL_ADMIN_TOKENS_FILE`, and no `KERNEL_ADMIN_TOKEN` | `KERNEL_ADMIN_TOKEN` is one token with every scope and no expiry, and it has no length check. The file holds one token per person or tool, each with scopes and an expiry, and a 16-character minimum. An unset `KERNEL_ADMIN_TOKEN` logs a warning that you can ignore when the file is set. |
+| 4 | `KERNEL_SOCKET_TOKEN_FILE`, `KERNEL_SOCKET_UIDS`, and a socket in a 0700 directory | With no secret, any process that can open the socket may say hello. After the kernel starts, a hello replaces a running feature of the same name. |
+| 5 | `KERNEL_RATE_LIMIT`, `KERNEL_RATE_LIMIT_OPS`, `KERNEL_MAX_IN_FLIGHT`, and `KERNEL_RATE_LIMIT_SCOPE=shared` with several instances | All three are off by default. Shared scope needs `REDIS_URL` or `VALKEY_URL`. |
+| 6 | `KERNEL_AUDIT_LOG`, and `KERNEL_MARIADB_SQL` not `shared` | The audit file records every failed admin sign-in and every admin change. `shared` lets features read each other's tables. |
+
+## Formats
+
+- `KERNEL_ADMIN_TOKENS_FILE` is JSON: `[{"name": "...", "token": "...", "scopes": ["read"], "expires": "2027-03-01"}]`. `expires` is a date (end of that day, UTC) or an RFC 3339 time. Scopes are `*`, `read`, `metrics`, `flags:write` and `flags:write:<feature>`, plus others the admin API lists.
+- `KERNEL_RATE_LIMIT` is `per_second:burst`, for example `50:100`. `KERNEL_RATE_LIMIT_OPS` is `feature.op=5:10;other.op=1:2`.
+- `KERNEL_ADMIN_LOCKOUT` is `off` or `failures:window:block`. The default is `5:5m:15m`, and it is per connection address.
+- The socket path must be short: a Unix socket path is limited to about 104 characters on macOS and 108 on Linux.
+- Secrets can come from files instead of the environment: `DATABASE_URL_FILE`, `KERNEL_JWT_SECRET_FILE` and so on.
+
+## Rules
+
+- Keep the admin listener off any shared proxy. Behind a proxy every caller has the proxy's address, so five failed sign-ins block every admin for 15 minutes.
+- Create the files with mode 0600 and the socket directory with mode 0700. The kernel creates the audit log with mode 0600.
+- Issue each person or tool its own token, with only the scopes it needs, and an expiry.
+- Reload with SIGHUP after a certificate or key change. Admin tokens and the socket secret are read at startup, so restart for those.
+
+## Check it yourself
+
+Replace the values with yours. A deployment passes when every line below gives the answer shown.
+
+```sh
+# Admin routes are not on the public port:
+curl -s -o /dev/null -w '%{http_code}\n' https://PUBLIC:8080/admin/whoami      # 404
+
+# The admin port refuses a connection without a client certificate:
+curl -s https://ADMIN:8443/admin/whoami                                         # curl exit 56 or 35
+
+# With a certificate and a scoped token it answers with that token's scopes only:
+curl -s --cert cli.crt --key cli.key https://ADMIN:8443/admin/whoami \
+  -H "Authorization: Bearer $TOKEN"                                             # {"name":...,"scopes":[...]}
+
+# A token without the scope is refused:
+curl -s -o /dev/null -w '%{http_code}\n' --cert cli.crt --key cli.key \
+  -X PUT https://ADMIN:8443/admin/limits -d '{"max_in_flight":1}' \
+  -H "Authorization: Bearer $READ_ONLY_TOKEN"                                   # 403
+
+# Five wrong tokens, then the sixth request (even with the right token) is blocked:
+#                                                                                # 401 x5, then 429
+
+stat -f '%Lp' "$SOCKET_DIR"     # macOS: 700   (Linux: stat -c '%a')
+```
+
+The audit file then holds `admin.denied` entries for each failed attempt, an
+`admin.block` when the block starts and an `admin.blocked` for the first
+refused request after it.
+
+## How it was verified
+
+A scratch kernel was started with a test CA, a server certificate, a client
+certificate, a one-token file with scopes `read` and `metrics`, a rate limit of
+`50:100` and an in-flight cap of 200. Results:
+
+- Admin and metrics routes on the public port: 404.
+- Admin port with no client certificate: the connection is refused.
+- `/admin/whoami` with a certificate and the scoped token: the token's name and scopes only.
+- `PUT /admin/limits` with that token: 403, and an `admin.denied` audit entry.
+- Six wrong tokens: 401 five times, then 429. The right token is then also answered 429 until the block ends.
+- The existing socket-secret, TLS, lockout and admin-token tests in `cmd/kernel` and `kernel` pass with `-race`.
+
+Not covered: a hello over the socket with and without the secret (the unit
+tests cover the secret check, not a live process), and rate limiting across
+several instances.
+
+Later phases of the plan make these settings checks the kernel runs itself.
