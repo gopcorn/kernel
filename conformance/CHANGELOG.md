@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.2](https://github.com/gopcorn/kernel/compare/conformance/v1.1.1...conformance/v1.1.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* retract v1.1.0 of kernel, client, adapters and conformance ([5306a61](https://github.com/gopcorn/kernel/commit/5306a61a614998a61387d1952f3516d3460d70d4))
+* retract v1.1.0 of kernel, client, adapters and conformance ([95521d2](https://github.com/gopcorn/kernel/commit/95521d2a0ad47ef9fc23e9c667585ac16ef1d505))
+
 ## [1.1.1](https://github.com/gopcorn/kernel/compare/conformance/v1.1.0...conformance/v1.1.1) (2026-12-15)
 
 
