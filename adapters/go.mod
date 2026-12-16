@@ -64,3 +64,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+retract v1.1.0 // tagged while go.mod still required sdk v1.0.0, which lacks the callback API: it does not build. Use v1.1.1 or later.

@@ -15,3 +15,5 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260817212433-ac3dfec99bb1 // indirect
 )
+
+retract v1.1.0 // tagged while go.mod still required sdk v1.0.0, which lacks the callback API: it does not build. Use v1.1.1 or later.
