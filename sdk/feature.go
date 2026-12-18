@@ -36,6 +36,14 @@ type Host interface {
 	// Key returns a handle on one declared space. It panics if the space was
 	// not declared, which Init turns into a startup error.
 	Key(space string) KeyHandle
+
+	// Config decodes this feature's own section of the config file
+	// (features.<name>) into into, which must be a pointer to a struct. The
+	// decoding is strict: an unknown key is an error. A feature with no section
+	// gets the zero value. If into has a Validate() error method (see
+	// Validator), it is called last. Call it from Init. A secret field has the
+	// type SecretString. A feature never sees another feature's section.
+	Config(into any) error
 }
 
 // Versioned is an optional interface a Feature can implement to report its

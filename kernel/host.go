@@ -82,6 +82,9 @@ func (h *scopedHost) Cache() sdk.Cache  { return h.k.cache }
 func (h *scopedHost) Bus() sdk.Bus      { return h.bus }
 func (h *scopedHost) Log() *slog.Logger { return h.log }
 
+// Config decodes this feature's own section of the config, and nothing else.
+func (h *scopedHost) Config(into any) error { return h.k.cfg.Feature(h.name)(into) }
+
 // scopedBus wraps a feature's event handlers so a switched-off feature never runs.
 // A handler is kept by the kernel under the feature and the topic, so that
 // Replace can give a feature new handlers without a second subscription.

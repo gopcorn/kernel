@@ -12,6 +12,7 @@ var projectFiles = map[string]string{
 	".gitignore":                   "go.work\ngo.work.sum\nkernel.env\nflags.json\nflags.json.settings.json\n*.db\n*.db-shm\n*.db-wal\n/features-bin\n",
 	"README.md":                    readmeTmpl,
 	"cmd/features/main.go":         featuresMainTmpl,
+	"cmd/features/features.yaml":   featuresYAMLTmpl,
 	"features/hello/hello.go":      featureGo,
 	"features/hello/hello_test.go": featureTestGo,
 	"auth.example.yaml":            authExampleYAML,
@@ -23,6 +24,7 @@ var embeddedProjectFiles = map[string]string{
 	".gitignore":                   "go.work\ngo.work.sum\nflags.json\nflags.json.settings.json\n*.db\n*.db-shm\n*.db-wal\n",
 	"README.md":                    embeddedReadmeTmpl,
 	"cmd/server/main.go":           mainTmpl,
+	"cmd/server/kernel.yaml":       featuresYAMLTmpl,
 	"features/hello/hello.go":      featureGo,
 	"features/hello/hello_test.go": featureTestGo,
 	"auth.example.yaml":            authExampleYAML,
@@ -34,17 +36,16 @@ go <<.GoVersion>>
 <<if .KernelPath>>
 require (
 	github.com/gopcorn/kernel/sdk v0.0.0
-<<- if .Embedded>>
 	github.com/gopcorn/kernel/kernel v0.0.0
-<<- else>>
+<<- if not .Embedded>>
 	github.com/gopcorn/kernel/client v0.0.0
 <<- end>>
 )
 
 replace github.com/gopcorn/kernel/sdk => <<.KernelPath>>/sdk
-<<if .Embedded>>
+
 replace github.com/gopcorn/kernel/kernel => <<.KernelPath>>/kernel
-<<else>>
+<<if not .Embedded>>
 replace github.com/gopcorn/kernel/client => <<.KernelPath>>/client
 
 replace github.com/gopcorn/kernel/proto => <<.KernelPath>>/proto
@@ -235,19 +236,49 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"log"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/gopcorn/kernel/client"
+	"github.com/gopcorn/kernel/kernel/config"
 
 	"<<.Module>>/features/hello"
 	// kernelctl:imports
 )
 
+// features.yaml is compiled into the binary. It holds one section for each
+// feature (read with h.Config). A file named by FEATURES_CONFIG and FEATURE_*
+// environment variables are layers on top of it. Keep secrets out of it: use
+// the _env or _file form of a key.
+//
+//go:embed features.yaml
+var featuresYAML []byte
+
+func loadConfig() *config.Config {
+	sources := []config.Source{config.Embedded("features.yaml", featuresYAML)}
+	if path := os.Getenv("FEATURES_CONFIG"); path != "" {
+		s, err := config.File(path)
+		if err != nil {
+			log.Fatal(err)
+		}
+		sources = append(sources, s)
+	}
+	c, err := config.Load(append(sources, config.FromEnv(os.Environ()))...)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := c.RefuseLiterals(); err != nil {
+		log.Fatal(err)
+	}
+	return c
+}
+
 func main() {
 	cfg := client.Config{
+		FeatureConfig: loadConfig().Feature,
 		KernelSocket: os.Getenv("KERNEL_SOCKET"),   // where the kernel listens
 		OwnSocket:    os.Getenv("FEATURES_SOCKET"), // where the kernel reaches this process
 		// A secret that the kernel asks for (KERNEL_SOCKET_TOKEN_FILE on the kernel). Empty means none.
@@ -275,6 +306,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"log"
 	"net/http"
@@ -285,10 +317,32 @@ import (
 
 	"github.com/gopcorn/kernel/kernel"
 	"github.com/gopcorn/kernel/kernel/auth"
+	"github.com/gopcorn/kernel/kernel/config"
 
 	"<<.Module>>/features/hello"
 	// kernelctl:imports
 )
+
+// kernel.yaml is compiled into the binary. It holds one section for each
+// feature (read with h.Config). A file named by KERNEL_CONFIG and FEATURE_*
+// environment variables are layers on top of it. Keep secrets out of it: use
+// the _env or _file form of a key.
+//
+//go:embed kernel.yaml
+var kernelYAML []byte
+
+func loadConfig() *config.Config {
+	sources := []config.Source{config.Embedded("kernel.yaml", kernelYAML)}
+	if path := os.Getenv("KERNEL_CONFIG"); path != "" {
+		s, err := config.File(path)
+		must(err)
+		sources = append(sources, s)
+	}
+	c, err := config.Load(append(sources, config.FromEnv(os.Environ()))...)
+	must(err)
+	must(c.RefuseLiterals())
+	return c
+}
 
 func main() {
 	token := os.Getenv("KERNEL_ADMIN_TOKEN")
@@ -296,6 +350,7 @@ func main() {
 		log.Fatal("set KERNEL_ADMIN_TOKEN to a secret of at least 16 characters")
 	}
 	opts := []kernel.Option{
+		kernel.WithConfig(loadConfig()),
 		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: token, Scopes: []string{"*"}}),
 		kernel.WithTimeout(5 * time.Second),
 		kernel.WithMaxInFlight(500),
@@ -383,6 +438,13 @@ import (
 // Feature is what the kernel loads.
 type Feature struct{}
 
+// Config is this feature's section of the config file: features.<<.Feature>>.
+// An unknown key there stops startup. For a secret use the type
+// sdk.SecretString and write the key with _env or _file added.
+type Config struct {
+	Greeting string ` + "`yaml:\"greeting\"`" + ` // what say answers with; the default is "<<.Title>>"
+}
+
 func (Feature) Name() string    { return "<<.Feature>>" }
 func (Feature) Version() string { return "0.1.0" }
 
@@ -404,6 +466,10 @@ type sayResponse struct {
 }
 
 func (Feature) Init(h sdk.Host) error {
+	cfg := Config{Greeting: "<<.Title>>"}
+	if err := h.Config(&cfg); err != nil {
+		return err
+	}
 	h.Handle(sdk.Op{
 		Name:     "say",
 		Access:   sdk.Public, // Public | User | Admin | Internal: always set it
@@ -412,7 +478,7 @@ func (Feature) Init(h sdk.Host) error {
 		Response: sayResponse{},
 		Handle: sdk.JSON(func(ctx context.Context, r sdk.Request, in sayRequest) (sayResponse, error) {
 			h.Log().InfoContext(ctx, "say", "name", in.Name)
-			return sayResponse{Message: "<<.Title>>, " + in.Name}, nil
+			return sayResponse{Message: cfg.Greeting + ", " + in.Name}, nil
 		}),
 	})
 	return nil
@@ -440,6 +506,14 @@ func TestSay(t *testing.T) {
 	}
 }
 
+func TestSayUsesItsConfig(t *testing.T) {
+	h := sdktest.New(t, Feature{}, sdktest.WithConfig(Config{Greeting: "Hi"}))
+	res := h.Do(context.Background(), "say", sdk.Caller{}, []byte(` + "`{\"name\":\"Sam\"}`" + `))
+	if !strings.HasPrefix(string(res.Body), ` + "`{\"message\":\"Hi, Sam\"`" + `) {
+		t.Fatalf("body %s", res.Body)
+	}
+}
+
 func TestSayNeedsAName(t *testing.T) {
 	h := sdktest.New(t, Feature{})
 	res := h.Do(context.Background(), "say", sdk.Caller{}, []byte(` + "`{}`" + `))
@@ -447,4 +521,14 @@ func TestSayNeedsAName(t *testing.T) {
 		t.Fatalf("status %d, want 422", res.Status)
 	}
 }
+`
+
+const featuresYAMLTmpl = `# Config that is compiled into the binary: one section for each feature, read with
+# h.Config(&cfg). Layers on top, lowest first: this file, a file named by
+# FEATURES_CONFIG (KERNEL_CONFIG in the embedded layout), FEATURE_* environment
+# variables (FEATURE_HELLO__GREETING=Hi). Never write a secret here: add _env or _file
+# to the key (api_key_env: NAME) and use the type sdk.SecretString.
+features:
+  <<.Feature>>:
+    # greeting: <<.Title>>
 `

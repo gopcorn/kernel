@@ -129,7 +129,7 @@ func scaffoldProject(opt scaffoldOptions, out io.Writer) error {
 	fmt.Fprintf(out, "created %s\n", opt.Dir)
 
 	if opt.KernelPath == "" && !opt.NoGet {
-		get := []string{"get", "github.com/gopcorn/kernel/sdk@latest", "github.com/gopcorn/kernel/client@latest"}
+		get := []string{"get", "github.com/gopcorn/kernel/sdk@latest", "github.com/gopcorn/kernel/kernel@latest", "github.com/gopcorn/kernel/client@latest"}
 		if opt.Embedded {
 			get = []string{"get", "github.com/gopcorn/kernel/sdk@latest", "github.com/gopcorn/kernel/kernel@latest"}
 		}
@@ -149,7 +149,7 @@ func scaffoldProject(opt scaffoldOptions, out io.Writer) error {
 		fmt.Fprintln(out, "  KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server")
 	} else {
 		if opt.NoGet && opt.KernelPath == "" {
-			fmt.Fprintln(out, "  go get github.com/gopcorn/kernel/sdk@latest github.com/gopcorn/kernel/client@latest && go mod tidy")
+			fmt.Fprintln(out, "  go get github.com/gopcorn/kernel/sdk@latest github.com/gopcorn/kernel/kernel@latest github.com/gopcorn/kernel/client@latest && go mod tidy")
 		}
 		fmt.Fprintln(out, "  go install github.com/gopcorn/kernel/cmd/kernel@latest   # the ready-made kernel, once")
 		fmt.Fprintln(out, "  kernelctl dev")
@@ -209,6 +209,20 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	}
 	if err := writeFiles(root, files, data); err != nil {
 		return err
+	}
+	// Add the feature's section to the compiled-in config file.
+	cfgFile := "cmd/features/features.yaml"
+	if rel == "cmd/server/main.go" {
+		cfgFile = "cmd/server/kernel.yaml"
+	}
+	if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(cfgFile))); err == nil && !strings.Contains(string(b), "\n  "+name+":") {
+		add := "  " + name + ":\n    # greeting: " + data.Title + "\n"
+		if len(b) > 0 && b[len(b)-1] != '\n' {
+			add = "\n" + add
+		}
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(cfgFile)), append(b, add...), 0o644); err != nil {
+			return err
+		}
 	}
 	src := string(mainSrc)
 	src = strings.Replace(src, "\t"+importMarker, imp+"\n\t"+importMarker, 1)

@@ -181,6 +181,10 @@ func authenticate(r *http.Request) sdk.Caller {
 
 Calling a running kernel: `POST /v1/{feature}/{op}` with optional `Authorization`, `Idempotency-Key`, `X-Request-ID` headers. Admin (bearer admin token): `GET /admin/features`, `PUT /admin/features/{name}` with `{"enabled":false}`, `GET /admin/catalog`, `GET /admin/metrics`.
 
+## Config for features
+
+A feature reads its own settings with `h.Config(&cfg)` in `Init` (section `features.<name>` of the config file). Use `yaml` tags, defaults set before the call, a `Validate() error` method if needed, and `sdk.SecretString` for secrets (the file names the source with `_env` or `_file`; never write a secret in the file). Unknown keys stop startup. Test with `sdktest.New(t, f, sdktest.WithConfig(Config{...}))`. The kernel's own settings can also come from a YAML file (`-config`, `KERNEL_CONFIG`, a `settings:` section of environment variable names) and a file can be compiled into the binary: `kernelctl config check f.yaml`, `kernelctl build --config f.yaml -o bin/kernel`, `kernel -print-config`. Details: docs/config.md.
+
 ## Status codes
 
 401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`/`circuit_open`, 429 `rate_limited`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.

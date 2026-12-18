@@ -42,6 +42,14 @@ Run
                                               project in the current directory; Ctrl-C stops both.
                                               Settings come from kernel.env (see kernel.env.example)
 
+Config
+  kernelctl config check <file>               check a kernel config file as the kernel would at startup
+  kernelctl config print <file>               every value and the layer it came from (secrets hidden)
+  kernelctl config diff <a> <b>               what differs between two files
+  kernelctl build --config <file> [-o bin] [--kernel-path <dir>] [--seal]
+                                              build the ready-made kernel with the file compiled into it
+        --seal                the file's values win over the environment; no external file is read
+
 Sign-in config
   kernelctl auth check [--no-env] <file>      check a KERNEL_AUTH_CONFIG file as the kernel would at startup
         --no-env              do not require the secrets it names to be set here

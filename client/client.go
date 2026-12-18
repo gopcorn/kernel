@@ -38,6 +38,10 @@ type Config struct {
 	// (KERNEL_SOCKET_TOKEN_FILE on the kernel). Empty means no secret.
 	SocketSecretFile string
 	Log              *slog.Logger
+	// FeatureConfig decodes a feature's own config section into into. Pass
+	// cfg.Feature from kernel/config.Config (it takes the feature's name and
+	// returns this function's shape), or nil when no feature reads config.
+	FeatureConfig func(feature string) func(into any) error
 }
 
 // Run starts the features, serves Invoke, says hello for each feature, and
@@ -73,7 +77,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	typed := newTypedRegistry(kernel)
 	pipe := &atomic.Bool{}
 	for _, f := range features {
-		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed, pipe: pipe,
+		h := &host{name: f.Name(), cfg: cfg.FeatureConfig, kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed, pipe: pipe,
 			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}}
 		if v, ok := f.(sdk.Versioned); ok {
 			h.version = v.Version()

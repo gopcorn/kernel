@@ -27,6 +27,10 @@ func run(args []string, out io.Writer) error {
 		return runFeatures(args[1:], out)
 	case "auth":
 		return runAuth(args[1:], out)
+	case "config":
+		return runConfig(args[1:], out)
+	case "build":
+		return runBuild(args[1:], out)
 	case "policy":
 		if len(args) != 2 || (args[1] != "show" && args[1] != "reload") {
 			return errors.New("usage: kernelctl policy show|reload")

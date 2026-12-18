@@ -1,0 +1,34 @@
+# The config that is compiled into the kernel binary.
+#
+# Everything is commented out, so a kernel built from this file behaves as it
+# always did. To compile your own settings in, copy this file, edit it, and run
+#
+#     kernelctl build --config my.yaml -o ./kernel
+#
+# Layers, lowest first: this file, a file named by -config or KERNEL_CONFIG,
+# environment variables, flags. A higher layer wins, key by key.
+#
+# A file never holds a secret. For a secret use the key with _env or _file added
+# (password_env: NAME, token_file: /path), or the NAME_FILE setting below.
+# `kernel -print-config` shows every value and the layer it came from.
+
+# settings:                       # any variable the kernel reads from the environment
+#   KERNEL_ADDR: ":8080"
+#   KERNEL_ADMIN_ADDR: "127.0.0.1:9090"
+#   KERNEL_RATE_LIMIT: "100:200"
+#   DATABASE_URL_FILE: /run/secrets/database-url
+
+# log:                            # see adapters/logging
+#   level: info
+#   format: json
+#   output: stderr
+
+# metrics:
+#   runtime: true
+
+# runners:
+#   restart: on_failure
+
+# features:                       # one section for each feature, read with h.Config(&cfg)
+#   payments:
+#     timeout: 10s

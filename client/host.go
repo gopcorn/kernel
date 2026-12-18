@@ -15,7 +15,8 @@ import (
 // host is the sdk.Host a feature gets in a features process.
 type host struct {
 	name    string
-	version string // from sdk.Versioned, or ""
+	cfg     func(feature string) func(into any) error // client.Config.FeatureConfig
+	version string                                    // from sdk.Versioned, or ""
 	kernel  kernelv1.KernelClient
 	log     *slog.Logger
 	ops     map[string]sdk.Op
@@ -58,6 +59,18 @@ func (h *host) Call(ctx context.Context, feature, op, key string, body []byte) (
 }
 
 func (h *host) Log() *slog.Logger { return h.log }
+
+// Config decodes this feature's own config section. Without FeatureConfig the
+// feature gets the zero value.
+func (h *host) Config(into any) error {
+	if h.cfg == nil {
+		if v, ok := into.(sdk.Validator); ok {
+			return v.Validate()
+		}
+		return nil
+	}
+	return h.cfg(h.name)(into)
+}
 
 func (h *host) Store() sdk.Store { return remoteStore{feature: h.name, kernel: h.kernel, pipe: h.pipe} }
 func (h *host) Cache() sdk.Cache { return remoteCache{feature: h.name, kernel: h.kernel} }

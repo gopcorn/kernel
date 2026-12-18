@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -35,13 +36,23 @@ type Host struct {
 	log   *slog.Logger
 	clock time.Time
 
+	config any // WithConfig
+
 	// Migrations is what the feature passed to Schema, so a test can look at it.
 	Migrations fs.FS
 	spaces     map[string]sdk.KeySpace
 }
 
+// Option changes a test host before Init runs.
+type Option func(*Host)
+
+// WithConfig sets what Host.Config decodes into the feature's config type. The
+// value is copied into the struct that the feature passes to Config, so it
+// must have the same type. A pointer to a struct or a struct both work.
+func WithConfig(v any) Option { return func(h *Host) { h.config = v } }
+
 // New builds a host for f, calls f.Init, and fails the test if Init fails.
-func New(t testing.TB, f sdk.Feature) *Host {
+func New(t testing.TB, f sdk.Feature, opts ...Option) *Host {
 	t.Helper()
 	h := &Host{
 		t:      t,
@@ -55,6 +66,9 @@ func New(t testing.TB, f sdk.Feature) *Host {
 		log:    slog.New(slog.NewTextHandler(testWriter{t}, nil)),
 	}
 	h.cache = memory.NewCache(func() time.Time { return h.clock })
+	for _, o := range opts {
+		o(h)
+	}
 	if err := f.Init(h); err != nil {
 		t.Fatalf("sdktest: %s.Init: %v", h.name, err)
 	}
@@ -151,6 +165,29 @@ func (h *Host) Store() sdk.Store  { return h.store }
 func (h *Host) Cache() sdk.Cache  { return h.cache }
 func (h *Host) Bus() sdk.Bus      { return h.bus }
 func (h *Host) Log() *slog.Logger { return h.log }
+
+// Config copies the value given to WithConfig into into, then runs Validate if
+// into has one. With no WithConfig the feature gets the zero value.
+func (h *Host) Config(into any) error {
+	if h.config != nil {
+		dst := reflect.ValueOf(into)
+		if dst.Kind() != reflect.Pointer || dst.IsNil() {
+			return fmt.Errorf("sdktest: Config needs a pointer, got %T", into)
+		}
+		src := reflect.ValueOf(h.config)
+		if src.Kind() == reflect.Pointer {
+			src = src.Elem()
+		}
+		if !src.Type().AssignableTo(dst.Elem().Type()) {
+			return fmt.Errorf("sdktest: WithConfig holds a %s but the feature asked for a %s", src.Type(), dst.Elem().Type())
+		}
+		dst.Elem().Set(src)
+	}
+	if v, ok := into.(sdk.Validator); ok {
+		return v.Validate()
+	}
+	return nil
+}
 
 // testWriter sends log lines to t.Log so they show up with the failing test.
 type testWriter struct{ t testing.TB }

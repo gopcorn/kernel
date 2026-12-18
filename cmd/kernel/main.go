@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,9 +35,20 @@ func main() {
 }
 
 func run(args []string) error {
+	// The config comes first: the settings in it supply the defaults of the flags below.
+	cfgPath := configPathFromArgs(args)
+	cfg, cfgErr := loadConfig(cfgPath, os.Environ())
+	if cfgErr == nil {
+		if _, err := applySettings(cfg, os.LookupEnv, func(k, v string) error { return os.Setenv(k, v) }, sealedBuild()); err != nil {
+			cfgErr = fmt.Errorf("config: %w", err)
+		}
+	}
 	fs := flag.NewFlagSet("kernel", flag.ContinueOnError)
 	addr := fs.String("addr", envOr("KERNEL_ADDR", ":8080"), "address to listen on (default: $KERNEL_ADDR or :8080)")
-	showVersion := fs.Bool("version", false, "print the version and exit")
+	showVersion := fs.Bool("version", false, "print the version and the hash of the config, and exit")
+	fs.String("config", cfgPath, "YAML file with settings, on top of the one compiled into the binary (default: $KERNEL_CONFIG)")
+	checkConfig := fs.Bool("check-config", false, "check the config as the kernel would at startup, print ok, and exit")
+	printConfig := fs.Bool("print-config", false, "print every config value and the layer it came from (secrets hidden), and exit")
 	adminAddr := fs.String("admin-addr", os.Getenv("KERNEL_ADMIN_ADDR"), "address for the admin API, the dashboard and /metrics (default: $KERNEL_ADMIN_ADDR; empty = on the main address)")
 	socket := fs.String("socket", os.Getenv("KERNEL_SOCKET"), "Unix socket for a features process (default: $KERNEL_SOCKET; empty = no features process)")
 	expect := fs.Int("expect", 0, "how many features must say hello on the socket before the kernel starts (0 = all features of the first features process)")
@@ -45,7 +57,26 @@ func run(args []string) error {
 		return err
 	}
 	if *showVersion {
-		fmt.Println(version)
+		if cfgErr != nil {
+			fmt.Println(version)
+		} else {
+			fmt.Printf("%s (config %s)\n", version, cfg.Hash())
+		}
+		return nil
+	}
+	if cfgErr != nil {
+		return cfgErr
+	}
+	if err := validateConfig(cfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if *checkConfig {
+		fmt.Printf("config ok (%s)\n", cfg.Hash())
+		return nil
+	}
+	if *printConfig {
+		fmt.Printf("# layers, lowest first: %s\n", strings.Join(cfg.Sources(), ", "))
+		cfg.Print(os.Stdout, fileSettings...)
 		return nil
 	}
 
@@ -90,6 +121,7 @@ func run(args []string) error {
 	}
 	opts := []kernel.Option{
 		kernel.WithLogger(log),
+		kernel.WithConfig(cfg),
 		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: adminToken, Scopes: []string{"*"}}),
 		kernel.WithAuthenticate(chain.Authenticate),
 		kernel.WithMetrics(chain),

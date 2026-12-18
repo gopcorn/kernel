@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/gopcorn/kernel/kernel/config"
 	"github.com/gopcorn/kernel/sdk"
 	"github.com/gopcorn/kernel/sdk/memory"
 )
@@ -91,6 +92,8 @@ type Kernel struct {
 
 	sealed bool // true once Start has loaded every feature
 
+	cfg *config.Config // WithConfig; nil means every feature gets the zero value of its config
+
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
 
@@ -136,6 +139,10 @@ type MetricsSource interface {
 func WithMetrics(sources ...MetricsSource) Option {
 	return func(k *Kernel) { k.metricSources = append(k.metricSources, sources...) }
 }
+
+// WithConfig gives the kernel the loaded config. Each feature reads its own
+// part with Host.Config (the section features.<name>).
+func WithConfig(c *config.Config) Option { return func(k *Kernel) { k.cfg = c } }
 
 // WithMaxInFlight limits how many HTTP requests run at once. Beyond that the
 // kernel answers 503 straight away instead of queueing without end.

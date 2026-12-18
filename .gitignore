@@ -1,3 +1,4 @@
+.gopolice
 go.work
 
 # build outputs of go build in a module directory
