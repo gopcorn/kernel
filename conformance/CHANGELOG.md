@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.0](https://github.com/gopcorn/kernel/compare/conformance/v1.1.2...conformance/v1.2.0) (2026-12-18)
+
+
+### Features
+
+* config file, logs, metrics, runners, workflows, exclusive runners, leaner builds ([b783db5](https://github.com/gopcorn/kernel/commit/b783db50e2779ff704bcea4d640aad277ba04073))
+* exclusive runners, one kernel instance at a time through a Postgres, Redis or in-process lock ([aacad92](https://github.com/gopcorn/kernel/commit/aacad92c90b5d0f8b386bb730f69f87d67a9147a))
+* Runner, the supervised background work of a feature ([93a60f4](https://github.com/gopcorn/kernel/commit/93a60f436e80ee5f4ea0e7129806b423cfd26e15))
+* Temporal workflows managed by the kernel ([96c0238](https://github.com/gopcorn/kernel/commit/96c023850cea6983a5370952bf1823da9144a848))
+
 ## [1.1.2](https://github.com/gopcorn/kernel/compare/conformance/v1.1.1...conformance/v1.1.2) (2026-12-16)
 
 
