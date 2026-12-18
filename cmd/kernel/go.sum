@@ -50,6 +50,8 @@ github.com/gopcorn/kernel/proto v1.3.0 h1:gyQq0cRGeb/ArE4p6Oftl4r5eA2tTLZL3OoHMQ
 github.com/gopcorn/kernel/proto v1.3.0/go.mod h1:lxflbkf8guzp5RoySfG2AnnnxsB9nJR50GU0iJe+kTU=
 github.com/gopcorn/kernel/sdk v1.2.0 h1:l3RZ2G8VNcBRtaHbl6JIP5AcHdIv5oYrcDUOep9Flzc=
 github.com/gopcorn/kernel/sdk v1.2.0/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
+github.com/gopcorn/kernel/sdk v1.3.0 h1:L2Oce4ZL7wd+9n8Z63oY3N71qw3RPYF2E+hQzX1+d1w=
+github.com/gopcorn/kernel/sdk v1.3.0/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
 github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.2 h1:sGm2vDRFUrQJO/Veii4h4zG2vvqG6uWNkBHSTqXOZk0=
 github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.2/go.mod h1:wd1YpapPLivG6nQgbf7ZkG1hhSOXDhhn4MLTknx2aAc=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePCEX9iuS+cneUwncnw=
