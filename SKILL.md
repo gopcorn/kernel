@@ -185,6 +185,10 @@ Calling a running kernel: `POST /v1/{feature}/{op}` with optional `Authorization
 
 A feature reads its own settings with `h.Config(&cfg)` in `Init` (section `features.<name>` of the config file). Use `yaml` tags, defaults set before the call, a `Validate() error` method if needed, and `sdk.SecretString` for secrets (the file names the source with `_env` or `_file`; never write a secret in the file). Unknown keys stop startup. Test with `sdktest.New(t, f, sdktest.WithConfig(Config{...}))`. The kernel's own settings can also come from a YAML file (`-config`, `KERNEL_CONFIG`, a `settings:` section of environment variable names) and a file can be compiled into the binary: `kernelctl config check f.yaml`, `kernelctl build --config f.yaml -o bin/kernel`, `kernel -print-config`. Details: docs/config.md.
 
+## Logging
+
+Default: JSON lines on stderr at info. The `log:` section of the config file or `KERNEL_LOG_LEVEL`, `_FORMAT`, `_OUTPUT` (stderr, stdout, file, both), `KERNEL_LOG_FILE`, `_MAX_SIZE_MB`, `_MAX_AGE_DAYS`, `_MAX_BACKUPS`, `_COMPRESS`, `KERNEL_AUDIT_LOG` change it. Rotation is by size, age and count with gzip; SIGHUP reopens files. `PUT /admin/log-level` (scope `log:write`) changes the level while running. Lines carry `request_id` and `trace_id`; secrets-looking attribute names are masked. In a feature, log with `h.Log().InfoContext(ctx, ...)` and never log secrets. Details: docs/logging.md.
+
 ## Status codes
 
 401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`/`circuit_open`, 429 `rate_limited`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.

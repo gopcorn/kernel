@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -162,5 +163,42 @@ func TestUnknownSections(t *testing.T) {
 func TestBadTopLevel(t *testing.T) {
 	if _, err := Load(Source{"f", []byte("- a\n- b\n")}); err == nil {
 		t.Fatal("a list at the top is an error")
+	}
+}
+
+func TestFileKeysThatAreNotSecretsKeepTheirName(t *testing.T) {
+	type tlsCfg struct {
+		CAFile string           `yaml:"ca_file"`
+		Key    sdk.SecretString `yaml:"key"`
+	}
+	type cfg struct {
+		AuditFile string `yaml:"audit_file"`
+		TLS       tlsCfg `yaml:"tls"`
+	}
+	t.Setenv("TLS_KEY", "k3y-value")
+	c, _ := Load(Source{"f", []byte("x:\n  audit_file: /a.log\n  tls:\n    ca_file: /ca.pem\n    key_env: TLS_KEY\n")})
+	var got cfg
+	if err := c.Section("x", &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.AuditFile != "/a.log" || got.TLS.CAFile != "/ca.pem" || got.TLS.Key.Value() != "k3y-value" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestSecretFromFileInAList(t *testing.T) {
+	type item struct {
+		Name  string           `yaml:"name"`
+		Token sdk.SecretString `yaml:"token"`
+	}
+	type cfg struct {
+		Items []item `yaml:"items"`
+	}
+	p := t.TempDir() + "/tok"
+	os.WriteFile(p, []byte("from-file\n"), 0o600)
+	c, _ := Load(Source{"f", []byte("x:\n  items:\n    - name: a\n      token_file: " + p + "\n")})
+	var got cfg
+	if err := c.Section("x", &got); err != nil || got.Items[0].Token.Value() != "from-file" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

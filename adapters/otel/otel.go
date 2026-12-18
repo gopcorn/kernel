@@ -47,6 +47,15 @@ func (t *Tracer) Inject(ctx context.Context, h http.Header) {
 	t.prop.Inject(ctx, propagation.HeaderCarrier(h))
 }
 
+// TraceID returns the id of the trace in ctx, or "" when there is none. The
+// kernel adds it to log lines as trace_id.
+func (t *Tracer) TraceID(ctx context.Context) string {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		return sc.TraceID().String()
+	}
+	return ""
+}
+
 func (t *Tracer) Start(ctx context.Context, feature, op string) (context.Context, func(status int)) {
 	ctx, span := t.tracer.Start(ctx, feature+"."+op, trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(attribute.String("kernel.feature", feature), attribute.String("kernel.op", op)))

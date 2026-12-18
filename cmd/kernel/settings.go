@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gopcorn/kernel/adapters/logging"
 	"github.com/gopcorn/kernel/kernel/config"
 )
 
@@ -138,6 +139,10 @@ func validSettingName(s string) bool {
 // and by kernelctl build on the binary it builds.
 func validateConfig(c *config.Config) error {
 	if _, err := applySettings(c, func(string) (string, bool) { return "", false }, func(k, v string) error { return nil }, false); err != nil {
+		return err
+	}
+	var lc logging.Config
+	if err := c.Section("log", &lc); err != nil {
 		return err
 	}
 	return nil

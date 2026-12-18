@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -177,7 +178,7 @@ func (c *Config) Unknown(known ...string) []string {
 func (c *Config) Section(path string, into any) error {
 	if c != nil {
 		if n := lookup(c.root, path); n != nil {
-			if err := decode(rewriteSecrets(n), into); err != nil {
+			if err := decode(rewrite(n, reflect.TypeOf(into)), into); err != nil {
 				return fmt.Errorf("%s: %w", path, err)
 			}
 		}
@@ -209,27 +210,83 @@ func decode(n *yaml.Node, into any) error {
 	return nil
 }
 
-// rewriteSecrets returns a copy of n in which every key X_env: NAME becomes
-// X: {env: NAME}, and X_file: PATH becomes X: {file: PATH}.
-func rewriteSecrets(n *yaml.Node) *yaml.Node {
-	if n.Kind != yaml.MappingNode {
-		return n
+// rewrite returns a copy of n in which a key X_env: NAME becomes X: {env: NAME}
+// and X_file: PATH becomes X: {file: PATH}, but only where the struct t has a
+// field X and no field of its own called X_env or X_file. So a field such as
+// ca_file keeps its meaning, and only a field that is meant to be a secret
+// (sdk.SecretString) is filled from the environment or a file.
+func rewrite(n *yaml.Node, t reflect.Type) *yaml.Node {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
 	}
-	out := *n
-	out.Content = nil
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		k, v := *n.Content[i], rewriteSecrets(n.Content[i+1])
-		for _, suffix := range []string{"env", "file"} {
-			if base, ok := strings.CutSuffix(k.Value, "_"+suffix); ok && v.Kind == yaml.ScalarNode && base != "" {
-				ref := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
-					{Kind: yaml.ScalarNode, Tag: "!!str", Value: suffix}, v}}
-				k.Value, v = base, ref
-				break
-			}
+	switch t.Kind() {
+	case reflect.Struct:
+		if n.Kind != yaml.MappingNode {
+			return n
 		}
-		out.Content = append(out.Content, &k, v)
+		fields := yamlFields(t)
+		out := *n
+		out.Content = nil
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := *n.Content[i], n.Content[i+1]
+			if ft, ok := fields[k.Value]; ok {
+				v = rewrite(v, ft)
+			} else {
+				for _, suffix := range []string{"env", "file"} {
+					base, cut := strings.CutSuffix(k.Value, "_"+suffix)
+					if _, has := fields[base]; cut && has && v.Kind == yaml.ScalarNode {
+						v = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Content: []*yaml.Node{
+							{Kind: yaml.ScalarNode, Tag: "!!str", Value: suffix}, v}}
+						k.Value = base
+						break
+					}
+				}
+			}
+			out.Content = append(out.Content, &k, v)
+		}
+		return &out
+	case reflect.Map:
+		if n.Kind != yaml.MappingNode {
+			return n
+		}
+		out := *n
+		out.Content = nil
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			out.Content = append(out.Content, n.Content[i], rewrite(n.Content[i+1], t.Elem()))
+		}
+		return &out
+	case reflect.Slice:
+		if n.Kind != yaml.SequenceNode {
+			return n
+		}
+		out := *n
+		out.Content = nil
+		for _, c := range n.Content {
+			out.Content = append(out.Content, rewrite(c, t.Elem()))
+		}
+		return &out
 	}
-	return &out
+	return n
+}
+
+// yamlFields maps the YAML key of each exported field of a struct to its type.
+func yamlFields(t reflect.Type) map[string]reflect.Type {
+	out := map[string]reflect.Type{}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
+		if name == "-" {
+			continue
+		}
+		if name == "" {
+			name = strings.ToLower(f.Name)
+		}
+		out[name] = f.Type
+	}
+	return out
 }
 
 // Hash is a short fingerprint of the merged document, for -version and

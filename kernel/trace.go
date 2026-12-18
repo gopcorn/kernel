@@ -54,3 +54,16 @@ func (noopTracer) Extract(ctx context.Context, _ http.Header) context.Context { 
 func (noopTracer) Start(ctx context.Context, _, _ string) (context.Context, func(int)) {
 	return ctx, func(int) {}
 }
+
+// TraceIDer is an optional part of a Tracer. It returns the id of the trace in
+// ctx, which the kernel adds to log lines as trace_id.
+type TraceIDer interface {
+	TraceID(ctx context.Context) string
+}
+
+func (k *Kernel) traceID(ctx context.Context) string {
+	if t, ok := k.tracer.(TraceIDer); ok {
+		return t.TraceID(ctx)
+	}
+	return ""
+}

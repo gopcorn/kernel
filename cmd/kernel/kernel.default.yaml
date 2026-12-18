@@ -18,10 +18,17 @@
 #   KERNEL_RATE_LIMIT: "100:200"
 #   DATABASE_URL_FILE: /run/secrets/database-url
 
-# log:                            # see adapters/logging
-#   level: info
-#   format: json
-#   output: stderr
+# log:                            # see docs/logging.md
+#   level: info                   # debug | info | warn | error
+#   format: json                  # json | text
+#   output: stderr                # stderr | stdout | file | both
+#   file:
+#     path: /var/log/kernel/kernel.log
+#     max_size_mb: 100
+#     max_age_days: 14
+#     max_backups: 10
+#     compress: true
+#   audit_file: /var/log/kernel/audit.log
 
 # metrics:
 #   runtime: true

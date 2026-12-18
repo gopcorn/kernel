@@ -92,7 +92,8 @@ type Kernel struct {
 
 	sealed bool // true once Start has loaded every feature
 
-	cfg *config.Config // WithConfig; nil means every feature gets the zero value of its config
+	logLevel *slog.LevelVar // WithLogLevel; nil means the level cannot be changed while running
+	cfg      *config.Config // WithConfig; nil means every feature gets the zero value of its config
 
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
@@ -182,7 +183,7 @@ func New(opts ...Option) *Kernel {
 	for _, opt := range opts {
 		opt(k)
 	}
-	k.log = slog.New(requestIDHandler{k.log.Handler()}) // every log line carries the request ID
+	k.log = slog.New(requestIDHandler{k.log.Handler(), k.traceID}) // every log line carries the request ID, and the trace ID when there is one
 	if k.replay == nil {
 		k.replay = newMemoryReplay(k.now)
 	}
@@ -236,6 +237,8 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/limits", k.adminOnly("read", k.showLimits))
 	k.route(adm, "PUT /admin/limits", k.adminOnly("limits:write", k.setLimits))
 	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
+	k.route(adm, "GET /admin/log-level", k.adminOnly("read", k.showLogLevel))
+	k.route(adm, "PUT /admin/log-level", k.adminOnly("log:write", k.setLogLevel))
 	k.route(pub, "POST /v1/{feature}/{op}", k.serveOp)
 	// Health checks are on both: a load balancer uses the public port, and an
 	// operator who reaches only the admin port still sees them.

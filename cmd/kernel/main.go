@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gopcorn/kernel/adapters/logging"
 	"github.com/gopcorn/kernel/adapters/mariadb"
 	"github.com/gopcorn/kernel/adapters/postgres"
 	"github.com/gopcorn/kernel/adapters/redis"
@@ -92,7 +94,35 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	// The logger comes from the log: section and KERNEL_LOG_* variables. With neither it is
+	// JSON on stderr at level info, as it always was.
+	var logCfg logging.Config
+	if err := cfg.Section("log", &logCfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := logCfg.ApplyEnv(os.Getenv); err != nil {
+		return err
+	}
+	lg, err := logging.New(logCfg, os.Stdout, os.Stderr)
+	if err != nil {
+		return err
+	}
+	defer lg.Close()
+	log := lg.Logger
+	slog.SetDefault(log) // so that the adapters, which log with slog.Default(), follow the same settings
+	var audit io.Writer
+	if lg.Audit != nil {
+		audit = lg.Audit
+	}
+	hupLogs := make(chan os.Signal, 1) // logrotate moves the file, then sends SIGHUP: write to the new one
+	signal.Notify(hupLogs, syscall.SIGHUP)
+	go func() {
+		for range hupLogs {
+			if err := lg.Reopen(); err != nil {
+				log.Error("log files were not reopened", "err", err)
+			}
+		}
+	}()
 	adminToken := os.Getenv("KERNEL_ADMIN_TOKEN")
 	if err := checkAdminToken(adminToken); err != nil {
 		return err
@@ -122,6 +152,7 @@ func run(args []string) error {
 	opts := []kernel.Option{
 		kernel.WithLogger(log),
 		kernel.WithConfig(cfg),
+		kernel.WithLogLevel(lg.Level),
 		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: adminToken, Scopes: []string{"*"}}),
 		kernel.WithAuthenticate(chain.Authenticate),
 		kernel.WithMetrics(chain),
@@ -131,7 +162,7 @@ func run(args []string) error {
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
 		opts = append(opts, kernel.WithPolicyFile(path))
 	}
-	opsOpts, closeOps, err := operations(ctx, log, adminToken)
+	opsOpts, closeOps, err := operations(ctx, log, adminToken, audit)
 	if err != nil {
 		return err
 	}

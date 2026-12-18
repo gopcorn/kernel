@@ -30,11 +30,19 @@ func newRequestID() string {
 
 // requestIDHandler adds request_id to every log line written with a context
 // that carries one. Features get it for free by logging with InfoContext.
-type requestIDHandler struct{ slog.Handler }
+type requestIDHandler struct {
+	slog.Handler
+	trace func(context.Context) string // the trace id of ctx, or ""; may be nil
+}
 
 func (h requestIDHandler) Handle(ctx context.Context, r slog.Record) error {
 	if id := RequestID(ctx); id != "" {
 		r.AddAttrs(slog.String("request_id", id))
+	}
+	if h.trace != nil {
+		if id := h.trace(ctx); id != "" {
+			r.AddAttrs(slog.String("trace_id", id))
+		}
 	}
 	return h.Handler.Handle(ctx, r)
 }
@@ -42,10 +50,10 @@ func (h requestIDHandler) Handle(ctx context.Context, r slog.Record) error {
 // WithAttrs and WithGroup must return our type again, or the wrapper is lost
 // as soon as someone calls logger.With(...).
 func (h requestIDHandler) WithAttrs(a []slog.Attr) slog.Handler {
-	return requestIDHandler{h.Handler.WithAttrs(a)}
+	return requestIDHandler{h.Handler.WithAttrs(a), h.trace}
 }
 func (h requestIDHandler) WithGroup(name string) slog.Handler {
-	return requestIDHandler{h.Handler.WithGroup(name)}
+	return requestIDHandler{h.Handler.WithGroup(name), h.trace}
 }
 
 // requestIDFor returns the caller's X-Request-ID, or makes one. An over-long
