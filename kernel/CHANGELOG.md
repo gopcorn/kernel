@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/gopcorn/kernel/compare/kernel/v1.2.0...kernel/v1.3.0) (2026-12-18)
+
+
+### Features
+
+* admin workflows for features-process engines; kernel-held locks for exclusive runners ([d0538d0](https://github.com/gopcorn/kernel/commit/d0538d03cbb976170289e928421ddf63a51c9923))
+* **kernel,client,proto:** admin workflows reach the engine of a features process; the kernel holds the locks of exclusive runners ([39ef622](https://github.com/gopcorn/kernel/commit/39ef622219ff237753d2e5708f082a2af766f37a))
+
 ## [1.2.0](https://github.com/gopcorn/kernel/compare/kernel/v1.1.2...kernel/v1.2.0) (2026-12-18)
 
 
