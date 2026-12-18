@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.1.0...cmd/kernelctl/v1.2.0) (2026-12-18)
+
+
+### Features
+
+* admin workflows for features-process engines; kernel-held locks for exclusive runners ([d0538d0](https://github.com/gopcorn/kernel/commit/d0538d03cbb976170289e928421ddf63a51c9923))
+
+
+### Bug Fixes
+
+* **kernelctl:** require kernel 1.3.0 ([f95bdf1](https://github.com/gopcorn/kernel/commit/f95bdf1d78501953ae947e17e1f7bc64e3cc7e27))
+
 ## [1.1.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.0.1...cmd/kernelctl/v1.1.0) (2026-12-18)
 
 
