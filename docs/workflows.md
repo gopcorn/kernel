@@ -106,7 +106,12 @@ signal; a signal for a workflow that is gone is dropped.
   client.Run(ctx, client.Config{ /* ... */ Workflows: engine}, features...)
   ```
 
-  Its worker is a runner of that process. Without an engine of its own, a features
+  Its worker is a runner of that process. **Give it its own task queue** (`TEMPORAL_TASK_QUEUE`
+  or `Config.TaskQueue`). If the kernel also has `temporal.enabled` on the same task queue, its worker
+  would receive tasks for workflows it does not have. The features process has no `/metrics` of its
+  own, so the engine's `temporal_*` metrics are only exposed for the kernel's engine; the runner state
+  of the engine (`kernel_runner_*{feature="workflows"}`) is reported to the kernel either way. Its
+  go.mod needs `github.com/gopcorn/kernel/adapters`. Without an engine of its own, a features
   process can still start, signal and describe the workflows of the kernel's
   engine (`h.Workflows()` goes over the socket); a process that declares a
   workflow and has no engine does not start.
