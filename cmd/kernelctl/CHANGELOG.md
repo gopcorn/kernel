@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.0.1...cmd/kernelctl/v1.1.0) (2026-12-18)
+
+
+### Features
+
+* config file, logs, metrics, runners, workflows, exclusive runners, leaner builds ([b783db5](https://github.com/gopcorn/kernel/commit/b783db50e2779ff704bcea4d640aad277ba04073))
+* layered config, per-feature config and config compiled into the binary ([2e12995](https://github.com/gopcorn/kernel/commit/2e129952ae41890c4dcd2f7885c582d2cd75e43f))
+* leave batteries out of the kernel binary (kernelctl build --without), temporal config in its own package ([9b9528c](https://github.com/gopcorn/kernel/commit/9b9528c0f1ad15fb0d17dacdc2f05ec0945a4b2a))
+* Runner, the supervised background work of a feature ([93a60f4](https://github.com/gopcorn/kernel/commit/93a60f436e80ee5f4ea0e7129806b423cfd26e15))
+* Temporal workflows managed by the kernel ([96c0238](https://github.com/gopcorn/kernel/commit/96c023850cea6983a5370952bf1823da9144a848))
+
 ## [1.0.1](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.0.0...cmd/kernelctl/v1.0.1) (2026-12-16)
 
 
