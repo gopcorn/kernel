@@ -153,6 +153,17 @@ and a test like this one.
 - Child workflows, schedules, search attributes, versioning (`workflow.GetVersion`)
   and continue-as-new are not exposed. A workflow that runs for ever should be
   split by hand.
-- Tracing through the Temporal interceptor (OpenTelemetry) is not wired in; the
-  steps are traced as ordinary calls through `Dispatch`.
 - One engine for each kernel: there is no choice of several namespaces.
+
+## Tracing
+
+When the kernel has tracing on (`OTEL_EXPORTER_OTLP_ENDPOINT`), the Temporal
+engine uses the same provider (`engine.Trace(tracer)`; the ready-made kernel does
+it for you). A workflow that starts inside a traced request joins that trace. The
+spans are `StartWorkflow:<name>`, `RunWorkflow:<name>` and
+`RunActivity:kernel.step`, and each step's operation is a child of the activity,
+so a request, its workflow and the operations of its steps are one trace. A
+signal sent through the admin API or `Host.Workflows().Signal` is traced the same
+way. This was checked against a real Temporal server
+(`TestWorkflowIsTracedIntoTheRequestsTrace`). A workflow engine in a features
+process has no tracer unless you call `Trace` yourself with the provider.

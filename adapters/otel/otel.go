@@ -25,16 +25,21 @@ import (
 
 // Tracer implements kernel.Tracer.
 type Tracer struct {
+	tp     trace.TracerProvider
 	tracer trace.Tracer
 	prop   propagation.TextMapPropagator
 }
+
+// Provider returns the provider that the tracer was built from. The Temporal
+// adapter uses it to trace workflows into the same traces.
+func (t *Tracer) Provider() trace.TracerProvider { return t.tp }
 
 // New builds a tracer from a provider. A nil propagator means W3C trace context.
 func New(tp trace.TracerProvider, prop propagation.TextMapPropagator) *Tracer {
 	if prop == nil {
 		prop = propagation.TraceContext{}
 	}
-	return &Tracer{tracer: tp.Tracer("github.com/gopcorn/kernel"), prop: prop}
+	return &Tracer{tp: tp, tracer: tp.Tracer("github.com/gopcorn/kernel"), prop: prop}
 }
 
 func (t *Tracer) Extract(ctx context.Context, h http.Header) context.Context {

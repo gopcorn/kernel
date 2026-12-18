@@ -22,6 +22,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.temporal.io/api v1.64.4
 	go.temporal.io/sdk v1.53.0
+	go.temporal.io/sdk/contrib/opentelemetry v0.9.0
 	modernc.org/sqlite v1.64.0
 )
 

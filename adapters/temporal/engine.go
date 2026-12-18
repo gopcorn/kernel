@@ -20,6 +20,8 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/gopcorn/kernel/sdk"
+	"go.opentelemetry.io/otel/trace"
+	otelcontrib "go.temporal.io/sdk/contrib/opentelemetry"
 )
 
 // stepActivity is the name of the one activity that runs every step.
@@ -45,6 +47,24 @@ type Engine struct {
 	decls   map[string]sdk.WorkflowDecl
 	step    sdk.StepFunc
 	started bool // Run was called once; Declare after that is refused
+	tp      trace.TracerProvider
+}
+
+// TracerSource is anything that has a trace provider: adapters/otel's Tracer.
+type TracerSource interface{ Provider() trace.TracerProvider }
+
+// Trace makes the engine trace workflows and steps with the provider of src.
+// A workflow that starts inside a traced request joins the request's trace, and
+// each step is a child of the workflow run, so a request, its workflow and the
+// operations that the steps call show as one trace. Call it before Run. A nil
+// src, or one without a provider, leaves tracing off.
+func (e *Engine) Trace(src TracerSource) *Engine {
+	if src != nil {
+		e.mu.Lock()
+		e.tp = src.Provider()
+		e.mu.Unlock()
+	}
+	return e
 }
 
 // New returns an engine. It does not connect: Run does. log may be nil.
@@ -87,6 +107,16 @@ func (e *Engine) dial() (tclient.Client, error) {
 	}
 	if tlsCfg != nil {
 		opts.ConnectionOptions.TLS = tlsCfg
+	}
+	e.mu.RLock()
+	tp := e.tp
+	e.mu.RUnlock()
+	if tp != nil {
+		ti, err := otelcontrib.NewTracingInterceptor(otelcontrib.TracerOptions{Tracer: tp.Tracer("github.com/gopcorn/kernel/temporal")})
+		if err != nil {
+			return nil, sdk.Fatal(err)
+		}
+		opts.Interceptors = append(opts.Interceptors, ti)
 	}
 	if cfg.APIKeyFile != "" {
 		if _, err := cfg.apiKey(); err != nil {

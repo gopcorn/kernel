@@ -385,6 +385,9 @@ func run(args []string) error {
 	}
 	if temporalCfg.Enabled {
 		engine := temporal.New(temporalCfg, log)
+		if tracing != nil {
+			engine.Trace(tracing)
+		}
 		opts = append(opts, kernel.WithWorkflows(engine), kernel.WithMetrics(engine))
 		if !temporalCfg.TLS.Enabled { // production mode refuses this (see configProblems)
 			log.Warn("the connection to Temporal is not encrypted: set temporal.tls.enabled")

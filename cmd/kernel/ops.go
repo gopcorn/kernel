@@ -139,6 +139,10 @@ func (a *fileAudit) Record(ctx context.Context, e kernel.AuditEvent) {
 }
 
 // operations reads every operational setting from the environment.
+// tracing is the tracer that operations set up when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+// The Temporal engine traces with the same provider.
+var tracing *otel.Tracer
+
 func operations(ctx context.Context, log *slog.Logger, adminToken string, audit io.Writer) (opts []kernel.Option, shutdown func(), err error) {
 	var closers []func()
 	shutdown = func() {
@@ -230,6 +234,7 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string, audit 
 			}
 		})
 		opts = append(opts, kernel.WithTracer(tr))
+		tracing = tr
 		log.Info("tracing on", "endpoint", endpoint)
 	}
 	return opts, shutdown, nil

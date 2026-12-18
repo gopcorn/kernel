@@ -13,6 +13,9 @@ import (
 	"time"
 
 	"github.com/gopcorn/kernel/sdk"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // These tests need a Temporal server: TEMPORAL_TEST_ADDRESS=127.0.0.1:7233 (for
@@ -201,5 +204,64 @@ func TestRunFailsWhenTemporalIsNotThere(t *testing.T) {
 	err := e.Run(ctx)
 	if err == nil {
 		t.Fatal("connecting to nothing must fail so that the supervisor tries again")
+	}
+}
+
+type provider struct{ tp trace.TracerProvider }
+
+func (p provider) Provider() trace.TracerProvider { return p.tp }
+
+// A workflow started inside a traced request is in the request's trace, and its
+// step runs under it, so request, workflow and step are one trace.
+func TestWorkflowIsTracedIntoTheRequestsTrace(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp))
+	t.Cleanup(func() { tp.Shutdown(context.Background()) })
+
+	var stepTrace atomic.Value
+	step := func(ctx context.Context, from, feature, op, key string, body []byte) sdk.Response {
+		stepTrace.Store(trace.SpanContextFromContext(ctx).TraceID().String())
+		return sdk.Response{Status: 200, Body: []byte("ok")}
+	}
+	cfg := testCfg(t)
+	e := New(cfg, nil).Trace(provider{tp})
+	if err := e.Declare([]sdk.WorkflowDecl{{Feature: "f", Workflow: sdk.Workflow{Name: "t.flow", Run: func(w sdk.WorkflowContext, in []byte) ([]byte, error) {
+		return w.Call("f", "op", in)
+	}}}}, step); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ready := make(chan struct{})
+	var once sync.Once
+	go e.Run(sdk.WithReady(ctx, func() { once.Do(func() { close(ready) }) }))
+	select {
+	case <-ready:
+	case <-time.After(20 * time.Second):
+		t.Fatal("not connected")
+	}
+
+	reqCtx, span := tp.Tracer("test").Start(context.Background(), "request")
+	want := span.SpanContext().TraceID().String()
+	id := uniq("traced")
+	if started, err := e.Start(reqCtx, "t.flow", id, []byte("x")); err != nil || !started {
+		t.Fatalf("%v %v", started, err)
+	}
+	span.End()
+	waitStatus(t, e, id, sdk.WorkflowCompleted)
+
+	if got, _ := stepTrace.Load().(string); got != want {
+		t.Fatalf("the step ran in trace %q, want the request's %q", got, want)
+	}
+	names := map[string]bool{}
+	for _, s := range exp.GetSpans() {
+		if s.SpanContext.TraceID().String() == want {
+			names[s.Name] = true
+		}
+	}
+	for _, n := range []string{"StartWorkflow:t.flow", "RunWorkflow:t.flow", "RunActivity:kernel.step"} {
+		if !names[n] {
+			t.Errorf("no span %q in the request's trace; have %v", n, names)
+		}
 	}
 }
