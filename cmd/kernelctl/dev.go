@@ -176,8 +176,8 @@ loop:
 // change. Changes that come close together make one value.
 func watchSources(ctx context.Context, root string, every time.Duration) <-chan struct{} {
 	out := make(chan struct{}, 1)
+	last := sourceStamp(root) // before the goroutine starts, so no change is missed
 	go func() {
-		last := sourceStamp(root)
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
