@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.0](https://github.com/gopcorn/kernel/compare/proto/v1.1.0...proto/v1.2.0) (2026-12-18)
+
+
+### Features
+
+* config file, logs, metrics, runners, workflows, exclusive runners, leaner builds ([b783db5](https://github.com/gopcorn/kernel/commit/b783db50e2779ff704bcea4d640aad277ba04073))
+* exclusive runners, one kernel instance at a time through a Postgres, Redis or in-process lock ([aacad92](https://github.com/gopcorn/kernel/commit/aacad92c90b5d0f8b386bb730f69f87d67a9147a))
+* Runner, the supervised background work of a feature ([93a60f4](https://github.com/gopcorn/kernel/commit/93a60f436e80ee5f4ea0e7129806b423cfd26e15))
+* workflows in the sdk, the kernel and the features process ([6be1724](https://github.com/gopcorn/kernel/commit/6be1724dd80c1da513c20957d1313b0b577f1c47))
+
 ## [1.1.0](https://github.com/gopcorn/kernel/compare/proto/v1.0.0...proto/v1.1.0) (2026-12-15)
 
 
