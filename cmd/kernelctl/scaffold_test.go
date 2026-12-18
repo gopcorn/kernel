@@ -131,6 +131,47 @@ func TestNewFeatureIsWiredIntoMainAndBuilds(t *testing.T) {
 	}
 }
 
+func TestNewWorkflowBuildsAndItsTestPasses(t *testing.T) {
+	dir := newProject(t)
+	var out bytes.Buffer
+	cwd, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(cwd)
+	if err := run([]string{"new", "feature", "payment"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := run([]string{"new", "workflow", "payment", "collect_money"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "declareCollectMoney(h)") {
+		t.Fatalf("the user must be told the line to add:\n%s", out.String())
+	}
+	// Wire it into Init, as the message says, then build and test.
+	path := filepath.Join(dir, "features/payment/payment.go")
+	src, _ := os.ReadFile(path)
+	i := strings.Index(string(src), "h.Handle(")
+	if i < 0 {
+		t.Fatalf("no h.Handle in the feature template:\n%s", src)
+	}
+	os.WriteFile(path, []byte(string(src[:i])+"declareCollectMoney(h)\n\t"+string(src[i:])), 0o644)
+	goIn(t, dir, "vet", "./...")
+	goIn(t, dir, "test", "-race", "./features/payment/")
+	if out := goIn(t, dir, "fmt", "./..."); strings.TrimSpace(out) != "" {
+		t.Fatalf("gofmt changed generated files:\n%s", out)
+	}
+	if err := run([]string{"new", "workflow", "payment", "collect_money"}, &out); err == nil {
+		t.Fatal("a second scaffold must not overwrite")
+	}
+	for _, args := range [][]string{{"new", "workflow", "nope", "x"}, {"new", "workflow", "payment", "Bad"}, {"new", "workflow", "payment"}} {
+		if err := run(args, &out); err == nil {
+			t.Errorf("%v must fail", args)
+		}
+	}
+}
+
 func TestNewProjectRefusesBadInput(t *testing.T) {
 	var out bytes.Buffer
 	root := repoRoot(t)

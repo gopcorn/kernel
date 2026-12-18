@@ -401,3 +401,79 @@ func (c *adminClient) runners(out io.Writer) error {
 	}
 	return w.Flush()
 }
+
+type workflowRow struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Error  string `json:"error"`
+	Result string `json:"result"`
+	Start  string `json:"start"`
+	End    string `json:"end"`
+}
+
+func (c *adminClient) workflowsList(out io.Writer) error {
+	var list []workflowRow
+	if err := c.do("GET", "/admin/workflows", nil, &list); err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(out, "no workflows")
+		return nil
+	}
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tWORKFLOW\tSTATUS\tSTARTED\tENDED")
+	for _, r := range list {
+		end := r.End
+		if end == "" {
+			end = "-"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, r.Status, r.Start, end)
+	}
+	return w.Flush()
+}
+
+func (c *adminClient) workflowShow(out io.Writer, id string) error {
+	var r workflowRow
+	if err := c.do("GET", "/admin/workflows/"+url.PathEscape(id), nil, &r); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "id:      %s\nname:    %s\nstatus:  %s\nstarted: %s\n", r.ID, r.Name, r.Status, r.Start)
+	if r.End != "" {
+		fmt.Fprintf(out, "ended:   %s\n", r.End)
+	}
+	if r.Error != "" {
+		fmt.Fprintf(out, "error:   %s\n", r.Error)
+	}
+	if r.Result != "" {
+		fmt.Fprintf(out, "result:  %s\n", r.Result)
+	}
+	return nil
+}
+
+func (c *adminClient) workflowSignal(out io.Writer, id, signal, body string) error {
+	var raw any
+	if body != "" {
+		if !json.Valid([]byte(body)) {
+			return errors.New("the signal body must be JSON")
+		}
+		raw = json.RawMessage(body)
+	}
+	if err := c.do("POST", "/admin/workflows/"+url.PathEscape(id)+"/signal/"+url.PathEscape(signal), raw, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "sent %s to %s\n", signal, id)
+	return nil
+}
+
+func (c *adminClient) workflowTerminate(out io.Writer, id, reason string) error {
+	var body any
+	if reason != "" {
+		body = map[string]string{"reason": reason}
+	}
+	if err := c.do("POST", "/admin/workflows/"+url.PathEscape(id)+"/terminate", body, nil); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "terminated %s\n", id)
+	return nil
+}

@@ -242,3 +242,38 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	fmt.Fprintf(out, "  go test ./features/%s\n", name)
 	return nil
 }
+
+// scaffoldWorkflow writes features/<feature>/<name>_workflow.go and its test.
+// It does not edit the feature's Init: it tells the user the one line to add.
+func scaffoldWorkflow(root, feature, name string, out io.Writer) error {
+	if err := checkFeatureName(feature); err != nil {
+		return err
+	}
+	if !featureRE.MatchString(name) {
+		return fmt.Errorf("workflow name %q must be lowercase letters, digits and _, starting with a letter", name)
+	}
+	if _, err := os.Stat(filepath.Join(root, "features", feature)); err != nil {
+		return fmt.Errorf("feature %s does not exist; create it with `kernelctl new feature %s`", feature, feature)
+	}
+	camel := func(s string) string {
+		var b strings.Builder
+		for _, p := range strings.Split(s, "_") {
+			if p != "" {
+				b.WriteString(strings.ToUpper(p[:1]) + p[1:])
+			}
+		}
+		return b.String()
+	}
+	data := struct{ Feature, Workflow, WfTitle string }{feature, name, camel(name)}
+	files := map[string]string{
+		"features/" + feature + "/" + name + "_workflow.go":      workflowGo,
+		"features/" + feature + "/" + name + "_workflow_test.go": workflowTestGo,
+	}
+	if err := writeFiles(root, files, data); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "created features/%s/%s_workflow.go and its test\n\nAdd this line to Init in features/%s/%s.go:\n\n\tdeclare%s(h)\n\n"+
+		"Workflows run on Temporal. Turn it on with `temporal: {enabled: true}` in the kernel config (see docs/workflows.md).\n",
+		feature, name, feature, feature, data.WfTitle)
+	return nil
+}

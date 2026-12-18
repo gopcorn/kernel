@@ -11,6 +11,7 @@ import (
 
 	"github.com/gopcorn/kernel/adapters/logging"
 	"github.com/gopcorn/kernel/adapters/prometheus"
+	"github.com/gopcorn/kernel/adapters/temporal"
 	"github.com/gopcorn/kernel/kernel/config"
 	"github.com/gopcorn/kernel/sdk/runner"
 )
@@ -149,6 +150,10 @@ func validateConfig(c *config.Config) error {
 	}
 	var mc prometheus.Config
 	if err := c.Section("metrics", &mc); err != nil {
+		return err
+	}
+	var tc temporal.Config
+	if err := c.Section("temporal", &tc); err != nil {
 		return err
 	}
 	var rc runner.Config

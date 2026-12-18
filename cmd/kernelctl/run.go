@@ -43,6 +43,8 @@ func run(args []string, out io.Writer) error {
 			return c.policyShow(out)
 		}
 		return c.policyReload(out)
+	case "workflows":
+		return runWorkflows(args[1:], out)
 	case "runners":
 		if len(args) != 2 || args[1] != "list" {
 			return errors.New("usage: kernelctl runners list")
@@ -97,8 +99,49 @@ func runNew(args []string, out io.Writer) error {
 			return errors.New("usage: kernelctl new feature <name>")
 		}
 		return scaffoldFeature(".", args[1], out)
+	case "workflow":
+		if len(args) != 3 {
+			return errors.New("usage: kernelctl new workflow <feature> <name>")
+		}
+		return scaffoldWorkflow(".", args[1], args[2], out)
 	}
-	return fmt.Errorf(`unknown "new %s": use "project" or "feature"`, args[0])
+	return fmt.Errorf(`unknown "new %s": use "project", "feature" or "workflow"`, args[0])
+}
+
+func runWorkflows(args []string, out io.Writer) error {
+	c, err := newAdminClient()
+	if err != nil {
+		return err
+	}
+	if len(args) == 0 || args[0] == "list" {
+		return c.workflowsList(out)
+	}
+	switch args[0] {
+	case "show":
+		if len(args) != 2 {
+			return errors.New("usage: kernelctl workflows show <id>")
+		}
+		return c.workflowShow(out, args[1])
+	case "signal":
+		if len(args) < 3 || len(args) > 4 {
+			return errors.New("usage: kernelctl workflows signal <id> <signal> [json-body]")
+		}
+		body := ""
+		if len(args) == 4 {
+			body = args[3]
+		}
+		return c.workflowSignal(out, args[1], args[2], body)
+	case "terminate":
+		if len(args) < 2 || len(args) > 3 {
+			return errors.New("usage: kernelctl workflows terminate <id> [reason]")
+		}
+		reason := ""
+		if len(args) == 3 {
+			reason = args[2]
+		}
+		return c.workflowTerminate(out, args[1], reason)
+	}
+	return fmt.Errorf("unknown workflows command %q", args[0])
 }
 
 func runFeatures(args []string, out io.Writer) error {

@@ -129,3 +129,24 @@ func TestRunnersSectionValidated(t *testing.T) {
 		t.Fatalf("a bad restart policy must be refused, got %v", err)
 	}
 }
+
+func TestTemporalSectionValidated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "k.yaml")
+	for body, wantErr := range map[string]string{
+		"temporal:\n  enabled: true\n  address: t:7233\n  tls: { enabled: true }\n": "",
+		"temporal:\n  api_key_file: /k\n":                                           "tls.enabled",
+		"temporal:\n  tls: { cert_file: c }\n":                                      "tls",
+		"temporal:\n  nope: 1\n":                                                    "nope",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c, err := loadConfig(path, nil)
+		if err == nil {
+			err = validateConfig(c)
+		}
+		if (wantErr == "") != (err == nil) || (wantErr != "" && !strings.Contains(err.Error(), wantErr)) {
+			t.Errorf("%q: got %v, want %q", body, err, wantErr)
+		}
+	}
+}

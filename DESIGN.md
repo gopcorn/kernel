@@ -62,3 +62,17 @@ A feature that implements `Run(ctx) error` (`sdk.Runner`) is supervised by the k
 - **Several kernels run several copies.** There is no leader election. Work that must run once needs a lock of its own; an exclusive-runner helper is a possible later addition.
 - **Events have no id**, so a runner that consumes from an outside queue must make its own work idempotent (`sdk.Once`).
 - **State reaches the kernel by report, not by stream.** A features process sends its runner states every 2 seconds (`ReportRunners`). The kernel marks a silent process `unknown` after 15 seconds and does not fail readiness for it, because the kernel cannot tell a restart from a crash.
+
+
+## Workflows
+
+Features declare workflows with `h.Workflow` and the kernel runs them on a workflow engine, Temporal for the ready-made kernel. The choices:
+
+- **The sdk knows no Temporal.** `sdk.WorkflowContext` is an interface (`Call`, `Sleep`, `WaitSignal`, `Now`, `ID`); `adapters/temporal` implements it with `workflow.ExecuteActivity`, `workflow.Sleep` and signal channels. Feature tests use `sdktest`'s in-memory engine. The price is a small surface: no queries, child workflows or versioning. They can be added later without breaking features.
+- **Workflow code runs where it is declared.** Temporal replays workflow code, so it has to be in a process that has the functions. A feature in the kernel runs on the kernel's worker, a feature in a features process on a worker of that process (`client.Config.Workflows`). Starting, signalling and describing are different: they work from any process, over the socket (`WorkflowStart`, `WorkflowSignal`, `WorkflowDescribe`) when the process has no engine. The hello reply lists `workflows` so that a process can tell whether the kernel has an engine.
+- **One activity runs every step.** A step is `kernel.step` with the declaring feature, the target feature, the operation and the body. The activity calls the kernel's `StepFunc`, which is `Dispatch` as an internal call from the declaring feature. So the timeout, limits, breaker, metrics, tracing and the feature switch all apply, and nothing in the workflow path can bypass them. A step skips `Requires`, as every call between features does; a feature that acts for a user checks the scope itself.
+- **Retry by status.** 5xx, 408 and 429 are retried with backoff (10 attempts by default); other 4xx are refusals and fail at once. A feature that is switched off answers 503, so a workflow waits for it to come back instead of failing.
+- **Steps are at least once, so they get a key.** `Request.Key` is `wf:<workflow id>:<activity id>`, the same for every attempt of one step.
+- **Event triggers cannot invent ids.** Events have no id (see above). `IDFrom` reads the id from the payload; Temporal's `REJECT_DUPLICATE` reuse policy then makes a repeated event harmless, also after the workflow finished. Without `IDFrom` the id is a hash of the payload.
+- **The engine is a runner.** It connects in `Run`; a failed connection is an ordinary runner failure and is retried with backoff, and a missing TLS file is `Fatal`. `/readyz` includes the engine's connection (`workflows`), so a kernel without Temporal is not ready, which is right when workflows are part of what the kernel does.
+- **Production needs TLS to Temporal** because workflow input and output cross the connection.

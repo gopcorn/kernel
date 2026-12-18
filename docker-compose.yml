@@ -6,7 +6,7 @@
 #   make dev-env                         print the environment variables that point the kernel at them
 #   make dev-down                        stop and delete everything (including data)
 #
-# Profiles: kafka, rabbitmq, nats, mariadb, mongo, prometheus (Prometheus on 127.0.0.1:9091 with the kernel's alert rules).
+# Profiles: kafka, rabbitmq, nats, mariadb, mongo, temporal (dev server and UI on 127.0.0.1:7233 and :8233), prometheus (Prometheus on 127.0.0.1:9091 with the kernel's alert rules).
 
 name: gopcorn-kernel-dev
 
@@ -94,3 +94,15 @@ services:
       - ./deploy/prometheus:/etc/prometheus:ro
     ports: ["127.0.0.1:9091:9090"]
     extra_hosts: ["host.docker.internal:host-gateway"]
+
+  temporal:
+    profiles: ["temporal"]
+    image: temporalio/temporal:latest
+    # The dev server keeps everything in memory: workflows are lost when it stops.
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--ui-ip", "0.0.0.0"]
+    ports: ["127.0.0.1:7233:7233", "127.0.0.1:8233:8233"]
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

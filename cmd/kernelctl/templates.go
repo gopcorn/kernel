@@ -532,3 +532,90 @@ features:
   <<.Feature>>:
     # greeting: <<.Title>>
 `
+
+const workflowGo = `// features/<<.Feature>>/<<.Workflow>>_workflow.go
+
+package <<.Feature>>
+
+import (
+	"time"
+
+	"github.com/gopcorn/kernel/sdk"
+)
+
+// declare<<.WfTitle>> declares the workflow "<<.Feature>>.<<.Workflow>>". Call it from Init:
+//
+//	declare<<.WfTitle>>(h)
+//
+// Workflow code is replayed after a restart, so use only w for time, waiting and
+// calls: no time.Now, random numbers, goroutines, or direct database and network
+// calls. Put such work in an operation of a feature and call it with w.Call; the
+// step then runs once and its result is remembered.
+func declare<<.WfTitle>>(h sdk.Host) {
+	h.Workflow(sdk.Workflow{
+		Name: "<<.Feature>>.<<.Workflow>>",
+		// Start it from an event: the id of the workflow is the field order_id of the payload.
+		// Events arrive at least once; a second start with the same id does nothing.
+		// Triggers: []sdk.Trigger{{Topic: "<<.Feature>>.requested", IDFrom: "order_id"}},
+		//
+		// Or start it from an operation: h.Workflows().Start(ctx, "<<.Feature>>.<<.Workflow>>", id, input)
+		Run: func(w sdk.WorkflowContext, in []byte) ([]byte, error) {
+			// A step: an operation of any feature. A 5xx answer is retried, a 4xx comes back as an *sdk.Error.
+			// out, err := w.Call("other", "do_something", in)
+
+			// Wait for a signal for at most an hour. ok is false when the time ran out.
+			if _, ok := w.WaitSignal("<<.Workflow>>.confirmed", time.Hour); !ok {
+				return nil, sdk.Err(408, "timeout", "not confirmed in time")
+			}
+			return in, nil
+		},
+	})
+}
+`
+
+const workflowTestGo = `// features/<<.Feature>>/<<.Workflow>>_workflow_test.go
+
+package <<.Feature>>
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/sdk/sdktest"
+)
+
+// declareForTest declares the workflow on a feature that has nothing else to do.
+type declareForTest struct{}
+
+func (declareForTest) Name() string { return "<<.Feature>>" }
+func (declareForTest) Init(h sdk.Host) error {
+	declare<<.WfTitle>>(h)
+	return nil
+}
+
+func Test<<.WfTitle>>CompletesOnSignal(t *testing.T) {
+	h := sdktest.New(t, declareForTest{})
+	if started, err := h.Workflows().Start(context.Background(), "<<.Feature>>.<<.Workflow>>", "w1", []byte("in")); err != nil || !started {
+		t.Fatalf("started=%v err=%v", started, err)
+	}
+	h.Engine().WaitWaiting(t, "w1", "<<.Workflow>>.confirmed")
+	if err := h.Workflows().Signal(context.Background(), "w1", "<<.Workflow>>.confirmed", nil); err != nil {
+		t.Fatal(err)
+	}
+	if info := h.Engine().Wait(t, "w1"); info.Status != sdk.WorkflowCompleted {
+		t.Fatalf("%+v", info)
+	}
+}
+
+func Test<<.WfTitle>>FailsWhenNotConfirmed(t *testing.T) {
+	h := sdktest.New(t, declareForTest{})
+	h.Workflows().Start(context.Background(), "<<.Feature>>.<<.Workflow>>", "w2", nil)
+	h.Engine().WaitWaiting(t, "w2", "<<.Workflow>>.confirmed")
+	h.Advance(2 * time.Hour) // the fake clock: the wait runs out
+	if info := h.Engine().Wait(t, "w2"); info.Status != sdk.WorkflowFailed {
+		t.Fatalf("%+v", info)
+	}
+}
+`

@@ -58,3 +58,25 @@ func TestPolicyConformance(t *testing.T) {
 		return k.Handler(), nil
 	})
 }
+
+// TestWorkflowConformance runs the workflow cases against this kernel.
+func TestWorkflowConformance(t *testing.T) {
+	conformance.RunWorkflows(t, func(t *testing.T, engine sdk.WorkflowEngine, features ...sdk.Feature) http.Handler {
+		k := kernel.New(
+			kernel.WithTimeout(conformance.Timeout),
+			kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: conformance.AdminToken, Scopes: []string{"*"}}),
+			kernel.WithAuthenticate(conformance.Authenticate),
+			kernel.WithWorkflows(engine),
+		)
+		for _, f := range features {
+			if err := k.Use(f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := k.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { k.Drain(); _ = k.StopRunners(context.Background()) })
+		return k.Handler()
+	})
+}

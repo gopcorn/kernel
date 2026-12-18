@@ -19,7 +19,17 @@ type bookKeeper struct{ booked chan sdk.Request }
 func (bookKeeper) Name() string { return "books" }
 func (b bookKeeper) Init(h sdk.Host) error {
 	h.Handle(sdk.Op{Name: "emit", Access: sdk.Public, Handle: func(ctx context.Context, r sdk.Request) sdk.Response {
-		if err := h.Bus().Publish(ctx, sdk.Event{Topic: "order.created", Payload: r.Body}); err != nil {
+		topic := "order.created"
+		if strings.Contains(string(r.Body), "order_id") {
+			topic = "deposit.requested"
+		}
+		if err := h.Bus().Publish(ctx, sdk.Event{Topic: topic, Payload: r.Body}); err != nil {
+			return sdk.Fail(500, "internal", err.Error())
+		}
+		return sdk.Response{Status: 200}
+	}})
+	h.Handle(sdk.Op{Name: "emit-confirmed", Access: sdk.Public, Handle: func(ctx context.Context, r sdk.Request) sdk.Response {
+		if err := h.Bus().Publish(ctx, sdk.Event{Topic: "deposit.confirmed", Payload: r.Body}); err != nil {
 			return sdk.Fail(500, "internal", err.Error())
 		}
 		return sdk.Response{Status: 200}

@@ -173,3 +173,38 @@ func TestRunnersListPrintsATable(t *testing.T) {
 		t.Fatalf("%+v", (*got)[0])
 	}
 }
+
+func TestWorkflowsCommands(t *testing.T) {
+	_, got := fakeKernel(t, func(r *http.Request) (int, string) {
+		switch {
+		case r.URL.Path == "/admin/workflows":
+			return 200, `[{"id":"o1","name":"pay.collect","status":"running","start":"2026-01-01T00:00:00Z"}]`
+		case strings.HasSuffix(r.URL.Path, "/o1") && r.Method == "GET":
+			return 200, `{"id":"o1","name":"pay.collect","status":"failed","error":"boom","start":"2026-01-01T00:00:00Z","end":"2026-01-01T00:01:00Z"}`
+		}
+		return 200, `{"status":"ok"}`
+	})
+	var out bytes.Buffer
+	for _, args := range [][]string{{"workflows"}, {"workflows", "show", "o1"}, {"workflows", "signal", "o1", "confirmed", `{"a":1}`}, {"workflows", "terminate", "o1", "stuck"}} {
+		if err := run(args, &out); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	for _, want := range []string{"pay.collect", "running", "error:   boom", "sent confirmed to o1", "terminated o1"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	paths := ""
+	for _, r := range *got {
+		paths += r.path + " "
+	}
+	for _, want := range []string{"/admin/workflows ", "/admin/workflows/o1 ", "/admin/workflows/o1/signal/confirmed ", "/admin/workflows/o1/terminate "} {
+		if !strings.Contains(paths, want) {
+			t.Errorf("no request to %s: %s", want, paths)
+		}
+	}
+	if err := run([]string{"workflows", "signal", "o1", "x", "not json"}, &out); err == nil {
+		t.Fatal("a signal body that is not JSON must be refused")
+	}
+}

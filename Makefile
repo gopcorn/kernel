@@ -37,7 +37,7 @@ dev-up:
 	@$(MAKE) --no-print-directory dev-env PROFILES="$(PROFILES)"
 
 dev-down:
-	docker compose --profile kafka --profile rabbitmq --profile nats --profile mariadb --profile mongo down -v
+	docker compose --profile kafka --profile rabbitmq --profile nats --profile mariadb --profile mongo --profile temporal --profile prometheus down -v
 
 # The environment variables that point the kernel binary at the dev stack.
 dev-env:
@@ -49,5 +49,6 @@ dev-env:
 	  rabbitmq) echo "export RABBITMQ_URL='amqp://guest:guest@127.0.0.1:5672/'" ;; \
 	  nats)     echo "export NATS_URL='nats://127.0.0.1:4222'" ;; \
 	  mariadb)  echo "# MariaDB instead of Postgres: unset DATABASE_URL, then"; echo "export MARIADB_DSN='root:dev@tcp(127.0.0.1:3306)/'" ;; \
+	  temporal) echo "export TEMPORAL_ENABLED=true"; echo "export TEMPORAL_ADDRESS='127.0.0.1:7233'" ;; \
 	  mongo)    echo "# MongoDB instead of Postgres: unset DATABASE_URL, then"; echo "export MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'" ;; \
 	esac; done

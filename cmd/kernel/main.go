@@ -24,6 +24,7 @@ import (
 	"github.com/gopcorn/kernel/adapters/postgres"
 	"github.com/gopcorn/kernel/adapters/prometheus"
 	"github.com/gopcorn/kernel/adapters/redis"
+	"github.com/gopcorn/kernel/adapters/temporal"
 	"github.com/gopcorn/kernel/kernel"
 	"github.com/gopcorn/kernel/sdk/runner"
 )
@@ -367,6 +368,24 @@ func run(args []string) error {
 		return err
 	}
 	opts = append(opts, kernel.WithRunners(runnersCfg))
+	// Temporal: when enabled, the kernel runs the workflows that features declare.
+	var temporalCfg temporal.Config
+	if err := cfg.Section("temporal", &temporalCfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := temporalCfg.ApplyEnv(os.Getenv); err != nil {
+		return err
+	}
+	if temporalCfg.Enabled {
+		engine := temporal.New(temporalCfg, log)
+		opts = append(opts, kernel.WithWorkflows(engine), kernel.WithMetrics(engine))
+		if production && !temporalCfg.TLS.Enabled {
+			return errors.New("KERNEL_ENV=production: temporal.tls.enabled must be true, because workflow input and output cross that connection")
+		}
+		if !temporalCfg.TLS.Enabled {
+			log.Warn("the connection to Temporal is not encrypted: set temporal.tls.enabled in production")
+		}
+	}
 	if !metricsCfg.On() {
 		opts = append(opts, kernel.WithoutMetrics())
 	} else {
