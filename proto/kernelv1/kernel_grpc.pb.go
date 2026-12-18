@@ -21,18 +21,21 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Kernel_Hello_FullMethodName          = "/kernel.v1.Kernel/Hello"
-	Kernel_Call_FullMethodName           = "/kernel.v1.Kernel/Call"
-	Kernel_StoreGet_FullMethodName       = "/kernel.v1.Kernel/StoreGet"
-	Kernel_StorePut_FullMethodName       = "/kernel.v1.Kernel/StorePut"
-	Kernel_StoreDelete_FullMethodName    = "/kernel.v1.Kernel/StoreDelete"
-	Kernel_StoreTx_FullMethodName        = "/kernel.v1.Kernel/StoreTx"
-	Kernel_CacheGet_FullMethodName       = "/kernel.v1.Kernel/CacheGet"
-	Kernel_CacheSet_FullMethodName       = "/kernel.v1.Kernel/CacheSet"
-	Kernel_CacheDelete_FullMethodName    = "/kernel.v1.Kernel/CacheDelete"
-	Kernel_Publish_FullMethodName        = "/kernel.v1.Kernel/Publish"
-	Kernel_FeatureEnabled_FullMethodName = "/kernel.v1.Kernel/FeatureEnabled"
-	Kernel_ReportRunners_FullMethodName  = "/kernel.v1.Kernel/ReportRunners"
+	Kernel_Hello_FullMethodName            = "/kernel.v1.Kernel/Hello"
+	Kernel_Call_FullMethodName             = "/kernel.v1.Kernel/Call"
+	Kernel_StoreGet_FullMethodName         = "/kernel.v1.Kernel/StoreGet"
+	Kernel_StorePut_FullMethodName         = "/kernel.v1.Kernel/StorePut"
+	Kernel_StoreDelete_FullMethodName      = "/kernel.v1.Kernel/StoreDelete"
+	Kernel_StoreTx_FullMethodName          = "/kernel.v1.Kernel/StoreTx"
+	Kernel_CacheGet_FullMethodName         = "/kernel.v1.Kernel/CacheGet"
+	Kernel_CacheSet_FullMethodName         = "/kernel.v1.Kernel/CacheSet"
+	Kernel_CacheDelete_FullMethodName      = "/kernel.v1.Kernel/CacheDelete"
+	Kernel_Publish_FullMethodName          = "/kernel.v1.Kernel/Publish"
+	Kernel_FeatureEnabled_FullMethodName   = "/kernel.v1.Kernel/FeatureEnabled"
+	Kernel_ReportRunners_FullMethodName    = "/kernel.v1.Kernel/ReportRunners"
+	Kernel_WorkflowStart_FullMethodName    = "/kernel.v1.Kernel/WorkflowStart"
+	Kernel_WorkflowSignal_FullMethodName   = "/kernel.v1.Kernel/WorkflowSignal"
+	Kernel_WorkflowDescribe_FullMethodName = "/kernel.v1.Kernel/WorkflowDescribe"
 )
 
 // KernelClient is the client API for Kernel service.
@@ -63,6 +66,12 @@ type KernelClient interface {
 	// the admin API, /metrics and /readyz. A kernel that does not have this
 	// method answers Unimplemented and the process stops sending.
 	ReportRunners(ctx context.Context, in *RunnersReport, opts ...grpc.CallOption) (*Empty, error)
+	// Workflows of the kernel's workflow engine, for a features process that has
+	// none of its own. A kernel without an engine answers FailedPrecondition.
+	// The hello reply lists "workflows" in enforces when the kernel has one.
+	WorkflowStart(ctx context.Context, in *WorkflowStartRequest, opts ...grpc.CallOption) (*WorkflowStartReply, error)
+	WorkflowSignal(ctx context.Context, in *WorkflowSignalRequest, opts ...grpc.CallOption) (*Empty, error)
+	WorkflowDescribe(ctx context.Context, in *WorkflowRef, opts ...grpc.CallOption) (*WorkflowDescription, error)
 }
 
 type kernelClient struct {
@@ -196,6 +205,36 @@ func (c *kernelClient) ReportRunners(ctx context.Context, in *RunnersReport, opt
 	return out, nil
 }
 
+func (c *kernelClient) WorkflowStart(ctx context.Context, in *WorkflowStartRequest, opts ...grpc.CallOption) (*WorkflowStartReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkflowStartReply)
+	err := c.cc.Invoke(ctx, Kernel_WorkflowStart_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) WorkflowSignal(ctx context.Context, in *WorkflowSignalRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Kernel_WorkflowSignal_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) WorkflowDescribe(ctx context.Context, in *WorkflowRef, opts ...grpc.CallOption) (*WorkflowDescription, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkflowDescription)
+	err := c.cc.Invoke(ctx, Kernel_WorkflowDescribe_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // KernelServer is the server API for Kernel service.
 // All implementations must embed UnimplementedKernelServer
 // for forward compatibility.
@@ -224,6 +263,12 @@ type KernelServer interface {
 	// the admin API, /metrics and /readyz. A kernel that does not have this
 	// method answers Unimplemented and the process stops sending.
 	ReportRunners(context.Context, *RunnersReport) (*Empty, error)
+	// Workflows of the kernel's workflow engine, for a features process that has
+	// none of its own. A kernel without an engine answers FailedPrecondition.
+	// The hello reply lists "workflows" in enforces when the kernel has one.
+	WorkflowStart(context.Context, *WorkflowStartRequest) (*WorkflowStartReply, error)
+	WorkflowSignal(context.Context, *WorkflowSignalRequest) (*Empty, error)
+	WorkflowDescribe(context.Context, *WorkflowRef) (*WorkflowDescription, error)
 	mustEmbedUnimplementedKernelServer()
 }
 
@@ -269,6 +314,15 @@ func (UnimplementedKernelServer) FeatureEnabled(context.Context, *FeatureRef) (*
 }
 func (UnimplementedKernelServer) ReportRunners(context.Context, *RunnersReport) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportRunners not implemented")
+}
+func (UnimplementedKernelServer) WorkflowStart(context.Context, *WorkflowStartRequest) (*WorkflowStartReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method WorkflowStart not implemented")
+}
+func (UnimplementedKernelServer) WorkflowSignal(context.Context, *WorkflowSignalRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method WorkflowSignal not implemented")
+}
+func (UnimplementedKernelServer) WorkflowDescribe(context.Context, *WorkflowRef) (*WorkflowDescription, error) {
+	return nil, status.Error(codes.Unimplemented, "method WorkflowDescribe not implemented")
 }
 func (UnimplementedKernelServer) mustEmbedUnimplementedKernelServer() {}
 func (UnimplementedKernelServer) testEmbeddedByValue()                {}
@@ -496,6 +550,60 @@ func _Kernel_ReportRunners_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Kernel_WorkflowStart_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkflowStartRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).WorkflowStart(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_WorkflowStart_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).WorkflowStart(ctx, req.(*WorkflowStartRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_WorkflowSignal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkflowSignalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).WorkflowSignal(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_WorkflowSignal_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).WorkflowSignal(ctx, req.(*WorkflowSignalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_WorkflowDescribe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkflowRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).WorkflowDescribe(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_WorkflowDescribe_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).WorkflowDescribe(ctx, req.(*WorkflowRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Kernel_ServiceDesc is the grpc.ServiceDesc for Kernel service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -546,6 +654,18 @@ var Kernel_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportRunners",
 			Handler:    _Kernel_ReportRunners_Handler,
+		},
+		{
+			MethodName: "WorkflowStart",
+			Handler:    _Kernel_WorkflowStart_Handler,
+		},
+		{
+			MethodName: "WorkflowSignal",
+			Handler:    _Kernel_WorkflowSignal_Handler,
+		},
+		{
+			MethodName: "WorkflowDescribe",
+			Handler:    _Kernel_WorkflowDescribe_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

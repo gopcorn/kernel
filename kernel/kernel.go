@@ -102,6 +102,9 @@ type Kernel struct {
 	runnerFeat []sdk.Runner  // features that are Runners, collected by load
 	runnerName []string
 	runners    *runner.Supervisor // set by Start
+	workflows  sdk.WorkflowEngine // WithWorkflows
+	wfMu       sync.Mutex
+	wfDecls    []sdk.WorkflowDecl // declared by features in Init
 	remoteMu   sync.Mutex
 	remote     map[string]remoteReport // runner reports of features processes, by process
 	logLevel   *slog.LevelVar          // WithLogLevel; nil means the level cannot be changed while running
@@ -318,6 +321,10 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/limits", k.adminOnly("read", k.showLimits))
 	k.route(adm, "PUT /admin/limits", k.adminOnly("limits:write", k.setLimits))
 	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
+	k.route(adm, "GET /admin/workflows", k.adminOnly("workflows:read", k.listWorkflows))
+	k.route(adm, "GET /admin/workflows/{id}", k.adminOnly("workflows:read", k.describeWorkflow))
+	k.route(adm, "POST /admin/workflows/{id}/signal/{name}", k.adminOnly("workflows:write", k.signalWorkflow))
+	k.route(adm, "POST /admin/workflows/{id}/terminate", k.adminOnly("workflows:write", k.terminateWorkflow))
 	k.route(adm, "GET /admin/runners", k.adminOnly("runners:read", k.listRunners))
 	k.route(adm, "GET /admin/log-level", k.adminOnly("read", k.showLogLevel))
 	k.route(adm, "PUT /admin/log-level", k.adminOnly("log:write", k.setLogLevel))
@@ -359,6 +366,9 @@ func (k *Kernel) Start() error {
 		return err
 	}
 	k.sealed = true
+	if err := k.startWorkflows(); err != nil {
+		return err
+	}
 	k.startRunners()
 	k.ready.Store(true)
 	return nil

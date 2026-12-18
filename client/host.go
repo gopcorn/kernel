@@ -28,6 +28,11 @@ type host struct {
 	declared   map[string]bool
 	migrations []*kernelv1.MigrationFile
 	subs       map[string][]sdk.EventHandler
+
+	engine sdk.WorkflowEngine // client.Config.Workflows, shared by the features of this process; may be nil
+	wfs    []sdk.Workflow     // declared in Init; they run on engine
+	// kernelWorkflows says whether the kernel has a workflow engine (the hello reply lists "workflows"). Set after hello.
+	kernelWorkflows *atomic.Bool
 }
 
 func (h *host) Handle(op sdk.Op) {

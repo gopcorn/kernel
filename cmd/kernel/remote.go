@@ -197,6 +197,56 @@ func (s *socketServer) ReportRunners(ctx context.Context, in *kernelv1.RunnersRe
 	return &kernelv1.Empty{}, nil
 }
 
+// wfStatus turns an error of the workflow port into a gRPC status.
+func wfStatus(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, sdk.ErrWorkflowNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	case errors.Is(err, sdk.ErrNoWorkflowEngine):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	}
+	return toStatus(err)
+}
+
+// WorkflowStart starts a workflow on the kernel's engine, for a feature of the caller's process.
+func (s *socketServer) WorkflowStart(ctx context.Context, in *kernelv1.WorkflowStartRequest) (*kernelv1.WorkflowStartReply, error) {
+	if err := s.authorize(ctx, in.GetFromFeature()); err != nil {
+		return nil, err
+	}
+	started, err := s.k.Workflows().Start(ctx, in.GetName(), in.GetId(), in.GetInput())
+	if err != nil {
+		return nil, wfStatus(err)
+	}
+	return &kernelv1.WorkflowStartReply{Started: started}, nil
+}
+
+func (s *socketServer) WorkflowSignal(ctx context.Context, in *kernelv1.WorkflowSignalRequest) (*kernelv1.Empty, error) {
+	if err := s.authorize(ctx, in.GetFromFeature()); err != nil {
+		return nil, err
+	}
+	return &kernelv1.Empty{}, wfStatus(s.k.Workflows().Signal(ctx, in.GetId(), in.GetSignal(), in.GetBody()))
+}
+
+func (s *socketServer) WorkflowDescribe(ctx context.Context, in *kernelv1.WorkflowRef) (*kernelv1.WorkflowDescription, error) {
+	if err := s.authorize(ctx, in.GetFromFeature()); err != nil {
+		return nil, err
+	}
+	i, err := s.k.Workflows().Describe(ctx, in.GetId())
+	if err != nil {
+		return nil, wfStatus(err)
+	}
+	d := &kernelv1.WorkflowDescription{Id: i.ID, Name: i.Name, Status: string(i.Status), Result: i.Result, Error: i.Error}
+	if !i.Start.IsZero() {
+		d.StartUnixNanos = i.Start.UnixNano()
+	}
+	if !i.End.IsZero() {
+		d.EndUnixNanos = i.End.UnixNano()
+	}
+	return d, nil
+}
+
 func (s *socketServer) CacheGet(ctx context.Context, in *kernelv1.CacheKey) (*kernelv1.CacheValue, error) {
 	k, err := s.keyHandle(ctx, in.GetFeature(), in.GetSpace())
 	if err != nil {

@@ -44,6 +44,11 @@ type Host interface {
 	// Validator), it is called last. Call it from Init. A secret field has the
 	// type SecretString. A feature never sees another feature's section.
 	Config(into any) error
+
+	// Workflow declares a workflow. Call it from Init. See Workflow.
+	Workflow(w Workflow)
+	// Workflows starts and controls workflows (Start, Signal, Describe).
+	Workflows() Workflows
 }
 
 // Versioned is an optional interface a Feature can implement to report its

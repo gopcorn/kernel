@@ -57,6 +57,7 @@ func (k *Kernel) forget(name string) {
 	delete(k.features, name)
 	k.featMu.Unlock()
 	delete(k.edges, name)
+	k.forgetWorkflows(name)
 	for t, p := range k.providers {
 		if p.feature == name {
 			delete(k.providers, t)

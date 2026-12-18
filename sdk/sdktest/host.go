@@ -37,6 +37,7 @@ type Host struct {
 	clock time.Time
 
 	config any // WithConfig
+	engine *Engine
 
 	// Migrations is what the feature passed to Schema, so a test can look at it.
 	Migrations fs.FS
@@ -66,6 +67,7 @@ func New(t testing.TB, f sdk.Feature, opts ...Option) *Host {
 		log:    slog.New(slog.NewTextHandler(testWriter{t}, nil)),
 	}
 	h.cache = memory.NewCache(func() time.Time { return h.clock })
+	h.engine = newEngine(h)
 	for _, o := range opts {
 		o(h)
 	}
@@ -158,8 +160,11 @@ func (f fakeKeys) Set(ctx context.Context, k string, v []byte) error {
 }
 func (f fakeKeys) Delete(ctx context.Context, k string) error { return f.c.Delete(ctx, f.space, k) }
 
-// Advance moves the fake clock that the cache uses.
-func (h *Host) Advance(d time.Duration) { h.clock = h.clock.Add(d) }
+// Advance moves the fake clock that the cache and the workflow engine use.
+func (h *Host) Advance(d time.Duration) {
+	h.clock = h.clock.Add(d)
+	h.engine.advance(d) // workflow waits that run out
+}
 
 func (h *Host) Store() sdk.Store  { return h.store }
 func (h *Host) Cache() sdk.Cache  { return h.cache }

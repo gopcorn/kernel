@@ -20,7 +20,7 @@ import (
 // while its feature is switched on in the kernel. If the kernel cannot be
 // asked, the last answer stands: a kernel that restarts must not stop the
 // workers of its features process.
-func startRunners(ctx context.Context, cfg Config, kernel kernelv1.KernelClient, features []sdk.Feature) *runner.Supervisor {
+func startRunners(ctx context.Context, cfg Config, kernel kernelv1.KernelClient, features []sdk.Feature, workflows bool) *runner.Supervisor {
 	var sup *runner.Supervisor
 	for _, f := range features {
 		r, ok := f.(sdk.Runner)
@@ -31,6 +31,12 @@ func startRunners(ctx context.Context, cfg Config, kernel kernelv1.KernelClient,
 			sup = runner.New(cfg.Runners, cfg.Log)
 		}
 		sup.Add(f.Name(), r, enabledFunc(ctx, kernel, f.Name()))
+	}
+	if workflows {
+		if sup == nil {
+			sup = runner.New(cfg.Runners, cfg.Log)
+		}
+		sup.Add("workflows", cfg.Workflows, nil)
 	}
 	if sup == nil {
 		return nil
