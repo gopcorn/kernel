@@ -119,7 +119,7 @@ func init() { sdk.Register(Feature{}) } // lets k.Start() load it with a blank i
 
 Handler conventions:
 
-- Return `sdk.Err(status, "snake_code", "message")` for refusals the caller should see. Any other error becomes a logged 500 `internal`.
+- Return `sdk.Err(status, "snake_code", "message")` for refusals the caller should see. Any other error becomes a logged 500 `internal`. To skip the code, use `sdk.StatusError(http.StatusNotFound, "no such order")` (or pass `""` as the code): it is filled from the status text in snake_case, e.g. `not_found`, `too_many_requests`.
 - A response type may implement `HTTPStatus() int` to return something other than 200.
 - Pass `ctx` to everything that blocks; it is cancelled at the timeout (504).
 - `r.Caller` has `Kind` (`Anonymous`, `EndUser`, `Operator`, `FromFeature`), `Subject` and `Tenant`. In a multi-tenant feature, prefix every storage key with `r.Caller.Tenant` so tenants never see each other's data. `r.Key` is the idempotency key. Implement `Version() string` on the feature to report a version (`sdk.Versioned`).
