@@ -91,6 +91,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	typed := newTypedRegistry(kernel)
 	pipe := &atomic.Bool{}
 	kernelWF := &atomic.Bool{}
+	kernelLocks := &atomic.Bool{}
 	for _, f := range features {
 		h := &host{name: f.Name(), cfg: cfg.FeatureConfig, kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed, pipe: pipe,
 			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}, engine: cfg.Workflows, kernelWorkflows: kernelWF}
@@ -128,7 +129,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		return err
 	}
 	gs := grpc.NewServer(grpc.Creds(peercred.New()), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
-	inv := &invoker{hosts: hosts}
+	inv := &invoker{hosts: hosts, engine: cfg.Workflows}
 	kernelv1.RegisterFeaturesServer(gs, inv)
 	go gs.Serve(lis)
 	defer func() {
@@ -147,7 +148,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		for _, h := range hosts {
 			req := &kernelv1.HelloRequest{
 				Feature: h.name, FeaturesSocket: cfg.OwnSocket, Process: cfg.Name,
-				KeySpaces: h.spaces, Migrations: h.migrations, ProcessFeatures: int32(len(hosts)),
+				KeySpaces: h.spaces, Migrations: h.migrations, ProcessFeatures: int32(len(hosts)), WorkflowEngine: cfg.Workflows != nil,
 			}
 			setHelloVersion(req, h.version)
 			for topic := range h.subs {
@@ -164,6 +165,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 			sess.set(reply.GetSession()) // the next hello and every later call carry it
 			pipe.Store(slices.Contains(reply.GetEnforces(), "txpipe"))
 			kernelWF.Store(slices.Contains(reply.GetEnforces(), "workflows"))
+			kernelLocks.Store(slices.Contains(reply.GetEnforces(), "locks"))
 			if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
 				return err
 			}
@@ -231,7 +233,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	// 5. Start the runners of the features, now that every feature has joined.
 	// They run in this process and stop when ctx is cancelled. The kernel shows
 	// their state (see ReportRunners).
-	sup := startRunners(ctx, cfg, kernel, features, wfUsed)
+	sup := startRunners(ctx, cfg, kernel, features, wfUsed, kernelLocks.Load())
 	<-ctx.Done()
 	if sup != nil {
 		stopCtx, stop := context.WithTimeout(context.Background(), 2*cfg.Runners.Defaults().StopTimeout)
@@ -258,7 +260,8 @@ func initFeature(f sdk.Feature, h *host) (err error) {
 type invoker struct {
 	kernelv1.UnimplementedFeaturesServer
 	hosts    map[string]*host
-	inflight atomic.Int64 // calls that run now, so a stop can wait for them
+	inflight atomic.Int64       // calls that run now, so a stop can wait for them
+	engine   sdk.WorkflowEngine // the workflow engine of this process, or nil
 }
 
 func (s *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*kernelv1.Reply, error) {

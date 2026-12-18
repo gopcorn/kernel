@@ -165,10 +165,14 @@ runners:
   lock_retry: 3s    # how often a standby instance tries to take over
 ```
 
-A features process sets `client.Config.Locker` (`postgres.NewLocker(pool)` or
-`redis.NewLocker(rdb)`). Without it an exclusive runner there fails at start and
-says why. Several instances of the same features process are several holders'
-candidates; the lock decides.
+A features process needs no lock of its own. The kernel takes the lock for it with
+its own locker (the table above) and the process keeps it alive over the socket. If
+the process stops or dies, the kernel frees the lock after `lock_ttl` and another
+instance takes over. A process can lock only runners of its own features. To use a
+lock of your own instead, set `client.Config.Locker` (`postgres.NewLocker(pool)` or
+`redis.NewLocker(rdb)`). A kernel older than 1.3 has no lock calls; then
+`client.Config.Locker` is needed, and without it the runner fails at start.
+Several instances of the same features process are several candidates; the lock decides.
 
 A lock is a lease, not a fence. After a network failure the old holder can
 still run for up to `lock_ttl` while a new one has started. Make the work safe to

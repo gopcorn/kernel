@@ -36,6 +36,9 @@ const (
 	Kernel_WorkflowStart_FullMethodName    = "/kernel.v1.Kernel/WorkflowStart"
 	Kernel_WorkflowSignal_FullMethodName   = "/kernel.v1.Kernel/WorkflowSignal"
 	Kernel_WorkflowDescribe_FullMethodName = "/kernel.v1.Kernel/WorkflowDescribe"
+	Kernel_TryLock_FullMethodName          = "/kernel.v1.Kernel/TryLock"
+	Kernel_KeepLock_FullMethodName         = "/kernel.v1.Kernel/KeepLock"
+	Kernel_Unlock_FullMethodName           = "/kernel.v1.Kernel/Unlock"
 )
 
 // KernelClient is the client API for Kernel service.
@@ -72,6 +75,14 @@ type KernelClient interface {
 	WorkflowStart(ctx context.Context, in *WorkflowStartRequest, opts ...grpc.CallOption) (*WorkflowStartReply, error)
 	WorkflowSignal(ctx context.Context, in *WorkflowSignalRequest, opts ...grpc.CallOption) (*Empty, error)
 	WorkflowDescribe(ctx context.Context, in *WorkflowRef, opts ...grpc.CallOption) (*WorkflowDescription, error)
+	// Locks for the exclusive runners of a features process (RunnerSpec.Exclusive).
+	// The kernel takes the lock with its own Locker (Postgres, Redis or in memory)
+	// and frees it when the process stops calling KeepLock for its ttl. The hello
+	// reply lists "locks" in enforces when the kernel has these methods. A process
+	// may lock only names that start with "runner:<one of its features>/".
+	TryLock(ctx context.Context, in *TryLockRequest, opts ...grpc.CallOption) (*TryLockReply, error)
+	KeepLock(ctx context.Context, in *LockRef, opts ...grpc.CallOption) (*KeepLockReply, error)
+	Unlock(ctx context.Context, in *LockRef, opts ...grpc.CallOption) (*Empty, error)
 }
 
 type kernelClient struct {
@@ -235,6 +246,36 @@ func (c *kernelClient) WorkflowDescribe(ctx context.Context, in *WorkflowRef, op
 	return out, nil
 }
 
+func (c *kernelClient) TryLock(ctx context.Context, in *TryLockRequest, opts ...grpc.CallOption) (*TryLockReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TryLockReply)
+	err := c.cc.Invoke(ctx, Kernel_TryLock_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) KeepLock(ctx context.Context, in *LockRef, opts ...grpc.CallOption) (*KeepLockReply, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(KeepLockReply)
+	err := c.cc.Invoke(ctx, Kernel_KeepLock_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *kernelClient) Unlock(ctx context.Context, in *LockRef, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Kernel_Unlock_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // KernelServer is the server API for Kernel service.
 // All implementations must embed UnimplementedKernelServer
 // for forward compatibility.
@@ -269,6 +310,14 @@ type KernelServer interface {
 	WorkflowStart(context.Context, *WorkflowStartRequest) (*WorkflowStartReply, error)
 	WorkflowSignal(context.Context, *WorkflowSignalRequest) (*Empty, error)
 	WorkflowDescribe(context.Context, *WorkflowRef) (*WorkflowDescription, error)
+	// Locks for the exclusive runners of a features process (RunnerSpec.Exclusive).
+	// The kernel takes the lock with its own Locker (Postgres, Redis or in memory)
+	// and frees it when the process stops calling KeepLock for its ttl. The hello
+	// reply lists "locks" in enforces when the kernel has these methods. A process
+	// may lock only names that start with "runner:<one of its features>/".
+	TryLock(context.Context, *TryLockRequest) (*TryLockReply, error)
+	KeepLock(context.Context, *LockRef) (*KeepLockReply, error)
+	Unlock(context.Context, *LockRef) (*Empty, error)
 	mustEmbedUnimplementedKernelServer()
 }
 
@@ -323,6 +372,15 @@ func (UnimplementedKernelServer) WorkflowSignal(context.Context, *WorkflowSignal
 }
 func (UnimplementedKernelServer) WorkflowDescribe(context.Context, *WorkflowRef) (*WorkflowDescription, error) {
 	return nil, status.Error(codes.Unimplemented, "method WorkflowDescribe not implemented")
+}
+func (UnimplementedKernelServer) TryLock(context.Context, *TryLockRequest) (*TryLockReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method TryLock not implemented")
+}
+func (UnimplementedKernelServer) KeepLock(context.Context, *LockRef) (*KeepLockReply, error) {
+	return nil, status.Error(codes.Unimplemented, "method KeepLock not implemented")
+}
+func (UnimplementedKernelServer) Unlock(context.Context, *LockRef) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method Unlock not implemented")
 }
 func (UnimplementedKernelServer) mustEmbedUnimplementedKernelServer() {}
 func (UnimplementedKernelServer) testEmbeddedByValue()                {}
@@ -604,6 +662,60 @@ func _Kernel_WorkflowDescribe_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Kernel_TryLock_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TryLockRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).TryLock(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_TryLock_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).TryLock(ctx, req.(*TryLockRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_KeepLock_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LockRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).KeepLock(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_KeepLock_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).KeepLock(ctx, req.(*LockRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Kernel_Unlock_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(LockRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(KernelServer).Unlock(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Kernel_Unlock_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(KernelServer).Unlock(ctx, req.(*LockRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Kernel_ServiceDesc is the grpc.ServiceDesc for Kernel service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -667,6 +779,18 @@ var Kernel_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "WorkflowDescribe",
 			Handler:    _Kernel_WorkflowDescribe_Handler,
 		},
+		{
+			MethodName: "TryLock",
+			Handler:    _Kernel_TryLock_Handler,
+		},
+		{
+			MethodName: "KeepLock",
+			Handler:    _Kernel_KeepLock_Handler,
+		},
+		{
+			MethodName: "Unlock",
+			Handler:    _Kernel_Unlock_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -680,9 +804,13 @@ var Kernel_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	Features_Invoke_FullMethodName       = "/kernel.v1.Features/Invoke"
-	Features_InvokeStream_FullMethodName = "/kernel.v1.Features/InvokeStream"
-	Features_Event_FullMethodName        = "/kernel.v1.Features/Event"
+	Features_Invoke_FullMethodName          = "/kernel.v1.Features/Invoke"
+	Features_InvokeStream_FullMethodName    = "/kernel.v1.Features/InvokeStream"
+	Features_Event_FullMethodName           = "/kernel.v1.Features/Event"
+	Features_EngineList_FullMethodName      = "/kernel.v1.Features/EngineList"
+	Features_EngineDescribe_FullMethodName  = "/kernel.v1.Features/EngineDescribe"
+	Features_EngineSignal_FullMethodName    = "/kernel.v1.Features/EngineSignal"
+	Features_EngineTerminate_FullMethodName = "/kernel.v1.Features/EngineTerminate"
 )
 
 // FeaturesClient is the client API for Features service.
@@ -700,6 +828,13 @@ type FeaturesClient interface {
 	// Event delivers one event to a topic the feature subscribed to. An error
 	// asks the kernel's bus to retry.
 	Event(ctx context.Context, in *EventRequest, opts ...grpc.CallOption) (*Empty, error)
+	// The workflow engine of this process, for the admin API of the kernel. A
+	// process that says "workflow_engine" in its hello serves them. NOT_FOUND
+	// means that there is no workflow with this id.
+	EngineList(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*WorkflowList, error)
+	EngineDescribe(ctx context.Context, in *WorkflowRef, opts ...grpc.CallOption) (*WorkflowDescription, error)
+	EngineSignal(ctx context.Context, in *WorkflowSignalRequest, opts ...grpc.CallOption) (*Empty, error)
+	EngineTerminate(ctx context.Context, in *WorkflowTerminateRequest, opts ...grpc.CallOption) (*Empty, error)
 }
 
 type featuresClient struct {
@@ -743,6 +878,46 @@ func (c *featuresClient) Event(ctx context.Context, in *EventRequest, opts ...gr
 	return out, nil
 }
 
+func (c *featuresClient) EngineList(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*WorkflowList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkflowList)
+	err := c.cc.Invoke(ctx, Features_EngineList_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *featuresClient) EngineDescribe(ctx context.Context, in *WorkflowRef, opts ...grpc.CallOption) (*WorkflowDescription, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkflowDescription)
+	err := c.cc.Invoke(ctx, Features_EngineDescribe_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *featuresClient) EngineSignal(ctx context.Context, in *WorkflowSignalRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Features_EngineSignal_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *featuresClient) EngineTerminate(ctx context.Context, in *WorkflowTerminateRequest, opts ...grpc.CallOption) (*Empty, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Empty)
+	err := c.cc.Invoke(ctx, Features_EngineTerminate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // FeaturesServer is the server API for Features service.
 // All implementations must embed UnimplementedFeaturesServer
 // for forward compatibility.
@@ -758,6 +933,13 @@ type FeaturesServer interface {
 	// Event delivers one event to a topic the feature subscribed to. An error
 	// asks the kernel's bus to retry.
 	Event(context.Context, *EventRequest) (*Empty, error)
+	// The workflow engine of this process, for the admin API of the kernel. A
+	// process that says "workflow_engine" in its hello serves them. NOT_FOUND
+	// means that there is no workflow with this id.
+	EngineList(context.Context, *Empty) (*WorkflowList, error)
+	EngineDescribe(context.Context, *WorkflowRef) (*WorkflowDescription, error)
+	EngineSignal(context.Context, *WorkflowSignalRequest) (*Empty, error)
+	EngineTerminate(context.Context, *WorkflowTerminateRequest) (*Empty, error)
 	mustEmbedUnimplementedFeaturesServer()
 }
 
@@ -776,6 +958,18 @@ func (UnimplementedFeaturesServer) InvokeStream(grpc.BidiStreamingServer[InvokeS
 }
 func (UnimplementedFeaturesServer) Event(context.Context, *EventRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method Event not implemented")
+}
+func (UnimplementedFeaturesServer) EngineList(context.Context, *Empty) (*WorkflowList, error) {
+	return nil, status.Error(codes.Unimplemented, "method EngineList not implemented")
+}
+func (UnimplementedFeaturesServer) EngineDescribe(context.Context, *WorkflowRef) (*WorkflowDescription, error) {
+	return nil, status.Error(codes.Unimplemented, "method EngineDescribe not implemented")
+}
+func (UnimplementedFeaturesServer) EngineSignal(context.Context, *WorkflowSignalRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method EngineSignal not implemented")
+}
+func (UnimplementedFeaturesServer) EngineTerminate(context.Context, *WorkflowTerminateRequest) (*Empty, error) {
+	return nil, status.Error(codes.Unimplemented, "method EngineTerminate not implemented")
 }
 func (UnimplementedFeaturesServer) mustEmbedUnimplementedFeaturesServer() {}
 func (UnimplementedFeaturesServer) testEmbeddedByValue()                  {}
@@ -841,6 +1035,78 @@ func _Features_Event_Handler(srv interface{}, ctx context.Context, dec func(inte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Features_EngineList_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FeaturesServer).EngineList(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Features_EngineList_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FeaturesServer).EngineList(ctx, req.(*Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Features_EngineDescribe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkflowRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FeaturesServer).EngineDescribe(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Features_EngineDescribe_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FeaturesServer).EngineDescribe(ctx, req.(*WorkflowRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Features_EngineSignal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkflowSignalRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FeaturesServer).EngineSignal(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Features_EngineSignal_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FeaturesServer).EngineSignal(ctx, req.(*WorkflowSignalRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Features_EngineTerminate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkflowTerminateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(FeaturesServer).EngineTerminate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Features_EngineTerminate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(FeaturesServer).EngineTerminate(ctx, req.(*WorkflowTerminateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Features_ServiceDesc is the grpc.ServiceDesc for Features service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -855,6 +1121,22 @@ var Features_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Event",
 			Handler:    _Features_Event_Handler,
+		},
+		{
+			MethodName: "EngineList",
+			Handler:    _Features_EngineList_Handler,
+		},
+		{
+			MethodName: "EngineDescribe",
+			Handler:    _Features_EngineDescribe_Handler,
+		},
+		{
+			MethodName: "EngineSignal",
+			Handler:    _Features_EngineSignal_Handler,
+		},
+		{
+			MethodName: "EngineTerminate",
+			Handler:    _Features_EngineTerminate_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

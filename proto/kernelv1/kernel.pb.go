@@ -220,6 +220,7 @@ type HelloRequest struct {
 	Version         string                 `protobuf:"bytes,7,opt,name=version,proto3" json:"version,omitempty"`                                         // from sdk.Versioned, or "" when the feature has no version
 	ProcessFeatures int32                  `protobuf:"varint,8,opt,name=process_features,json=processFeatures,proto3" json:"process_features,omitempty"` // how many features this process says hello for, so the kernel knows when all have joined
 	Process         string                 `protobuf:"bytes,9,opt,name=process,proto3" json:"process,omitempty"`                                         // a name for the features process, for example "host:1234", shown by the admin API
+	WorkflowEngine  bool                   `protobuf:"varint,10,opt,name=workflow_engine,json=workflowEngine,proto3" json:"workflow_engine,omitempty"`   // this process runs a workflow engine and serves the Engine* methods of Features
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -315,6 +316,13 @@ func (x *HelloRequest) GetProcess() string {
 		return x.Process
 	}
 	return ""
+}
+
+func (x *HelloRequest) GetWorkflowEngine() bool {
+	if x != nil {
+		return x.WorkflowEngine
+	}
+	return false
 }
 
 type KeySpaceInfo struct {
@@ -1703,6 +1711,318 @@ func (x *WorkflowDescription) GetEndUnixNanos() int64 {
 	return 0
 }
 
+type WorkflowList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Workflows     []*WorkflowDescription `protobuf:"bytes,1,rep,name=workflows,proto3" json:"workflows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkflowList) Reset() {
+	*x = WorkflowList{}
+	mi := &file_kernel_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkflowList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkflowList) ProtoMessage() {}
+
+func (x *WorkflowList) ProtoReflect() protoreflect.Message {
+	mi := &file_kernel_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkflowList.ProtoReflect.Descriptor instead.
+func (*WorkflowList) Descriptor() ([]byte, []int) {
+	return file_kernel_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *WorkflowList) GetWorkflows() []*WorkflowDescription {
+	if x != nil {
+		return x.Workflows
+	}
+	return nil
+}
+
+type WorkflowTerminateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WorkflowTerminateRequest) Reset() {
+	*x = WorkflowTerminateRequest{}
+	mi := &file_kernel_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WorkflowTerminateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WorkflowTerminateRequest) ProtoMessage() {}
+
+func (x *WorkflowTerminateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kernel_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WorkflowTerminateRequest.ProtoReflect.Descriptor instead.
+func (*WorkflowTerminateRequest) Descriptor() ([]byte, []int) {
+	return file_kernel_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *WorkflowTerminateRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *WorkflowTerminateRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type TryLockRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FromFeature   string                 `protobuf:"bytes,1,opt,name=from_feature,json=fromFeature,proto3" json:"from_feature,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	TtlNanos      int64                  `protobuf:"varint,3,opt,name=ttl_nanos,json=ttlNanos,proto3" json:"ttl_nanos,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TryLockRequest) Reset() {
+	*x = TryLockRequest{}
+	mi := &file_kernel_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TryLockRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TryLockRequest) ProtoMessage() {}
+
+func (x *TryLockRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kernel_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TryLockRequest.ProtoReflect.Descriptor instead.
+func (*TryLockRequest) Descriptor() ([]byte, []int) {
+	return file_kernel_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *TryLockRequest) GetFromFeature() string {
+	if x != nil {
+		return x.FromFeature
+	}
+	return ""
+}
+
+func (x *TryLockRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TryLockRequest) GetTtlNanos() int64 {
+	if x != nil {
+		return x.TtlNanos
+	}
+	return 0
+}
+
+type TryLockReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`      // false: another holder has it
+	Token         string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"` // names the lease in KeepLock and Unlock
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TryLockReply) Reset() {
+	*x = TryLockReply{}
+	mi := &file_kernel_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TryLockReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TryLockReply) ProtoMessage() {}
+
+func (x *TryLockReply) ProtoReflect() protoreflect.Message {
+	mi := &file_kernel_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TryLockReply.ProtoReflect.Descriptor instead.
+func (*TryLockReply) Descriptor() ([]byte, []int) {
+	return file_kernel_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *TryLockReply) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *TryLockReply) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type LockRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FromFeature   string                 `protobuf:"bytes,1,opt,name=from_feature,json=fromFeature,proto3" json:"from_feature,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Token         string                 `protobuf:"bytes,3,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LockRef) Reset() {
+	*x = LockRef{}
+	mi := &file_kernel_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LockRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LockRef) ProtoMessage() {}
+
+func (x *LockRef) ProtoReflect() protoreflect.Message {
+	mi := &file_kernel_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LockRef.ProtoReflect.Descriptor instead.
+func (*LockRef) Descriptor() ([]byte, []int) {
+	return file_kernel_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *LockRef) GetFromFeature() string {
+	if x != nil {
+		return x.FromFeature
+	}
+	return ""
+}
+
+func (x *LockRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *LockRef) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+type KeepLockReply struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Held          bool                   `protobuf:"varint,1,opt,name=held,proto3" json:"held,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KeepLockReply) Reset() {
+	*x = KeepLockReply{}
+	mi := &file_kernel_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KeepLockReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KeepLockReply) ProtoMessage() {}
+
+func (x *KeepLockReply) ProtoReflect() protoreflect.Message {
+	mi := &file_kernel_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KeepLockReply.ProtoReflect.Descriptor instead.
+func (*KeepLockReply) Descriptor() ([]byte, []int) {
+	return file_kernel_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *KeepLockReply) GetHeld() bool {
+	if x != nil {
+		return x.Held
+	}
+	return false
+}
+
 type FeatureRef struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Feature       string                 `protobuf:"bytes,1,opt,name=feature,proto3" json:"feature,omitempty"`
@@ -1712,7 +2032,7 @@ type FeatureRef struct {
 
 func (x *FeatureRef) Reset() {
 	*x = FeatureRef{}
-	mi := &file_kernel_proto_msgTypes[22]
+	mi := &file_kernel_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1724,7 +2044,7 @@ func (x *FeatureRef) String() string {
 func (*FeatureRef) ProtoMessage() {}
 
 func (x *FeatureRef) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[22]
+	mi := &file_kernel_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1737,7 +2057,7 @@ func (x *FeatureRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeatureRef.ProtoReflect.Descriptor instead.
 func (*FeatureRef) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{22}
+	return file_kernel_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *FeatureRef) GetFeature() string {
@@ -1756,7 +2076,7 @@ type Enabled struct {
 
 func (x *Enabled) Reset() {
 	*x = Enabled{}
-	mi := &file_kernel_proto_msgTypes[23]
+	mi := &file_kernel_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1768,7 +2088,7 @@ func (x *Enabled) String() string {
 func (*Enabled) ProtoMessage() {}
 
 func (x *Enabled) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[23]
+	mi := &file_kernel_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1781,7 +2101,7 @@ func (x *Enabled) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Enabled.ProtoReflect.Descriptor instead.
 func (*Enabled) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{23}
+	return file_kernel_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Enabled) GetEnabled() bool {
@@ -1802,7 +2122,7 @@ type CacheKey struct {
 
 func (x *CacheKey) Reset() {
 	*x = CacheKey{}
-	mi := &file_kernel_proto_msgTypes[24]
+	mi := &file_kernel_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1814,7 +2134,7 @@ func (x *CacheKey) String() string {
 func (*CacheKey) ProtoMessage() {}
 
 func (x *CacheKey) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[24]
+	mi := &file_kernel_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1827,7 +2147,7 @@ func (x *CacheKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CacheKey.ProtoReflect.Descriptor instead.
 func (*CacheKey) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{24}
+	return file_kernel_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CacheKey) GetFeature() string {
@@ -1861,7 +2181,7 @@ type CacheValue struct {
 
 func (x *CacheValue) Reset() {
 	*x = CacheValue{}
-	mi := &file_kernel_proto_msgTypes[25]
+	mi := &file_kernel_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1873,7 +2193,7 @@ func (x *CacheValue) String() string {
 func (*CacheValue) ProtoMessage() {}
 
 func (x *CacheValue) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[25]
+	mi := &file_kernel_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1886,7 +2206,7 @@ func (x *CacheValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CacheValue.ProtoReflect.Descriptor instead.
 func (*CacheValue) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{25}
+	return file_kernel_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CacheValue) GetValue() []byte {
@@ -1915,7 +2235,7 @@ type CacheSetRequest struct {
 
 func (x *CacheSetRequest) Reset() {
 	*x = CacheSetRequest{}
-	mi := &file_kernel_proto_msgTypes[26]
+	mi := &file_kernel_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1927,7 +2247,7 @@ func (x *CacheSetRequest) String() string {
 func (*CacheSetRequest) ProtoMessage() {}
 
 func (x *CacheSetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[26]
+	mi := &file_kernel_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1940,7 +2260,7 @@ func (x *CacheSetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CacheSetRequest.ProtoReflect.Descriptor instead.
 func (*CacheSetRequest) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{26}
+	return file_kernel_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CacheSetRequest) GetFeature() string {
@@ -1982,7 +2302,7 @@ type PublishRequest struct {
 
 func (x *PublishRequest) Reset() {
 	*x = PublishRequest{}
-	mi := &file_kernel_proto_msgTypes[27]
+	mi := &file_kernel_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1994,7 +2314,7 @@ func (x *PublishRequest) String() string {
 func (*PublishRequest) ProtoMessage() {}
 
 func (x *PublishRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[27]
+	mi := &file_kernel_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2007,7 +2327,7 @@ func (x *PublishRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublishRequest.ProtoReflect.Descriptor instead.
 func (*PublishRequest) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{27}
+	return file_kernel_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *PublishRequest) GetFeature() string {
@@ -2042,7 +2362,7 @@ type EventRequest struct {
 
 func (x *EventRequest) Reset() {
 	*x = EventRequest{}
-	mi := &file_kernel_proto_msgTypes[28]
+	mi := &file_kernel_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2054,7 +2374,7 @@ func (x *EventRequest) String() string {
 func (*EventRequest) ProtoMessage() {}
 
 func (x *EventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[28]
+	mi := &file_kernel_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2067,7 +2387,7 @@ func (x *EventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventRequest.ProtoReflect.Descriptor instead.
 func (*EventRequest) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{28}
+	return file_kernel_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *EventRequest) GetFeature() string {
@@ -2108,7 +2428,7 @@ type HelloReply struct {
 
 func (x *HelloReply) Reset() {
 	*x = HelloReply{}
-	mi := &file_kernel_proto_msgTypes[29]
+	mi := &file_kernel_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2120,7 +2440,7 @@ func (x *HelloReply) String() string {
 func (*HelloReply) ProtoMessage() {}
 
 func (x *HelloReply) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[29]
+	mi := &file_kernel_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2133,7 +2453,7 @@ func (x *HelloReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HelloReply.ProtoReflect.Descriptor instead.
 func (*HelloReply) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{29}
+	return file_kernel_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *HelloReply) GetEnforces() []string {
@@ -2165,7 +2485,7 @@ type CallRequest struct {
 
 func (x *CallRequest) Reset() {
 	*x = CallRequest{}
-	mi := &file_kernel_proto_msgTypes[30]
+	mi := &file_kernel_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2177,7 +2497,7 @@ func (x *CallRequest) String() string {
 func (*CallRequest) ProtoMessage() {}
 
 func (x *CallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[30]
+	mi := &file_kernel_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2190,7 +2510,7 @@ func (x *CallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CallRequest.ProtoReflect.Descriptor instead.
 func (*CallRequest) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{30}
+	return file_kernel_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *CallRequest) GetFromFeature() string {
@@ -2263,7 +2583,7 @@ type InvokeRequest struct {
 
 func (x *InvokeRequest) Reset() {
 	*x = InvokeRequest{}
-	mi := &file_kernel_proto_msgTypes[31]
+	mi := &file_kernel_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2275,7 +2595,7 @@ func (x *InvokeRequest) String() string {
 func (*InvokeRequest) ProtoMessage() {}
 
 func (x *InvokeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[31]
+	mi := &file_kernel_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2288,7 +2608,7 @@ func (x *InvokeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeRequest.ProtoReflect.Descriptor instead.
 func (*InvokeRequest) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{31}
+	return file_kernel_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *InvokeRequest) GetFeature() string {
@@ -2392,7 +2712,7 @@ type Reply struct {
 
 func (x *Reply) Reset() {
 	*x = Reply{}
-	mi := &file_kernel_proto_msgTypes[32]
+	mi := &file_kernel_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2404,7 +2724,7 @@ func (x *Reply) String() string {
 func (*Reply) ProtoMessage() {}
 
 func (x *Reply) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[32]
+	mi := &file_kernel_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2417,7 +2737,7 @@ func (x *Reply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reply.ProtoReflect.Descriptor instead.
 func (*Reply) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{32}
+	return file_kernel_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *Reply) GetStatus() int32 {
@@ -2445,7 +2765,7 @@ type InvokeStreamRequest struct {
 
 func (x *InvokeStreamRequest) Reset() {
 	*x = InvokeStreamRequest{}
-	mi := &file_kernel_proto_msgTypes[33]
+	mi := &file_kernel_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2457,7 +2777,7 @@ func (x *InvokeStreamRequest) String() string {
 func (*InvokeStreamRequest) ProtoMessage() {}
 
 func (x *InvokeStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[33]
+	mi := &file_kernel_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2470,7 +2790,7 @@ func (x *InvokeStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeStreamRequest.ProtoReflect.Descriptor instead.
 func (*InvokeStreamRequest) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{33}
+	return file_kernel_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *InvokeStreamRequest) GetId() uint64 {
@@ -2506,7 +2826,7 @@ type InvokeStreamReply struct {
 
 func (x *InvokeStreamReply) Reset() {
 	*x = InvokeStreamReply{}
-	mi := &file_kernel_proto_msgTypes[34]
+	mi := &file_kernel_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2518,7 +2838,7 @@ func (x *InvokeStreamReply) String() string {
 func (*InvokeStreamReply) ProtoMessage() {}
 
 func (x *InvokeStreamReply) ProtoReflect() protoreflect.Message {
-	mi := &file_kernel_proto_msgTypes[34]
+	mi := &file_kernel_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2531,7 +2851,7 @@ func (x *InvokeStreamReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeStreamReply.ProtoReflect.Descriptor instead.
 func (*InvokeStreamReply) Descriptor() ([]byte, []int) {
-	return file_kernel_proto_rawDescGZIP(), []int{34}
+	return file_kernel_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *InvokeStreamReply) GetId() uint64 {
@@ -2582,7 +2902,7 @@ const file_kernel_proto_rawDesc = "" +
 	"\x06prefix\x18\x06 \x01(\tR\x06prefix\x12\x1a\n" +
 	"\bencoding\x18\a \x01(\tR\bencoding\x12\x14\n" +
 	"\x05cidrs\x18\b \x03(\tR\x05cidrs\x12\x18\n" +
-	"\aheaders\x18\t \x03(\tR\aheaders\"\xed\x02\n" +
+	"\aheaders\x18\t \x03(\tR\aheaders\"\x96\x03\n" +
 	"\fHelloRequest\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12'\n" +
 	"\x0ffeatures_socket\x18\x02 \x01(\tR\x0efeaturesSocket\x12#\n" +
@@ -2595,7 +2915,9 @@ const file_kernel_proto_rawDesc = "" +
 	"\rsubscriptions\x18\x06 \x03(\tR\rsubscriptions\x12\x18\n" +
 	"\aversion\x18\a \x01(\tR\aversion\x12)\n" +
 	"\x10process_features\x18\b \x01(\x05R\x0fprocessFeatures\x12\x18\n" +
-	"\aprocess\x18\t \x01(\tR\aprocess\"_\n" +
+	"\aprocess\x18\t \x01(\tR\aprocess\x12'\n" +
+	"\x0fworkflow_engine\x18\n" +
+	" \x01(\bR\x0eworkflowEngine\"_\n" +
 	"\fKeySpaceInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tttl_nanos\x18\x02 \x01(\x03R\bttlNanos\x12\x1e\n" +
@@ -2692,7 +3014,25 @@ const file_kernel_proto_rawDesc = "" +
 	"\x06result\x18\x04 \x01(\fR\x06result\x12\x14\n" +
 	"\x05error\x18\x05 \x01(\tR\x05error\x12(\n" +
 	"\x10start_unix_nanos\x18\x06 \x01(\x03R\x0estartUnixNanos\x12$\n" +
-	"\x0eend_unix_nanos\x18\a \x01(\x03R\fendUnixNanos\"&\n" +
+	"\x0eend_unix_nanos\x18\a \x01(\x03R\fendUnixNanos\"L\n" +
+	"\fWorkflowList\x12<\n" +
+	"\tworkflows\x18\x01 \x03(\v2\x1e.kernel.v1.WorkflowDescriptionR\tworkflows\"B\n" +
+	"\x18WorkflowTerminateRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"d\n" +
+	"\x0eTryLockRequest\x12!\n" +
+	"\ffrom_feature\x18\x01 \x01(\tR\vfromFeature\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
+	"\tttl_nanos\x18\x03 \x01(\x03R\bttlNanos\"4\n" +
+	"\fTryLockReply\x12\x0e\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\"V\n" +
+	"\aLockRef\x12!\n" +
+	"\ffrom_feature\x18\x01 \x01(\tR\vfromFeature\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
+	"\x05token\x18\x03 \x01(\tR\x05token\"#\n" +
+	"\rKeepLockReply\x12\x12\n" +
+	"\x04held\x18\x01 \x01(\bR\x04held\"&\n" +
 	"\n" +
 	"FeatureRef\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\"#\n" +
@@ -2767,7 +3107,7 @@ const file_kernel_proto_rawDesc = "" +
 	"\x05reply\x18\x02 \x01(\v2\x10.kernel.v1.ReplyR\x05reply\x12\x1d\n" +
 	"\n" +
 	"error_code\x18\x03 \x01(\x05R\terrorCode\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error2\x91\a\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error2\xba\b\n" +
 	"\x06Kernel\x127\n" +
 	"\x05Hello\x12\x17.kernel.v1.HelloRequest\x1a\x15.kernel.v1.HelloReply\x120\n" +
 	"\x04Call\x12\x16.kernel.v1.CallRequest\x1a\x10.kernel.v1.Reply\x126\n" +
@@ -2783,11 +3123,19 @@ const file_kernel_proto_rawDesc = "" +
 	"\rReportRunners\x12\x18.kernel.v1.RunnersReport\x1a\x10.kernel.v1.Empty\x12O\n" +
 	"\rWorkflowStart\x12\x1f.kernel.v1.WorkflowStartRequest\x1a\x1d.kernel.v1.WorkflowStartReply\x12D\n" +
 	"\x0eWorkflowSignal\x12 .kernel.v1.WorkflowSignalRequest\x1a\x10.kernel.v1.Empty\x12J\n" +
-	"\x10WorkflowDescribe\x12\x16.kernel.v1.WorkflowRef\x1a\x1e.kernel.v1.WorkflowDescription2\xc6\x01\n" +
+	"\x10WorkflowDescribe\x12\x16.kernel.v1.WorkflowRef\x1a\x1e.kernel.v1.WorkflowDescription\x12=\n" +
+	"\aTryLock\x12\x19.kernel.v1.TryLockRequest\x1a\x17.kernel.v1.TryLockReply\x128\n" +
+	"\bKeepLock\x12\x12.kernel.v1.LockRef\x1a\x18.kernel.v1.KeepLockReply\x12.\n" +
+	"\x06Unlock\x12\x12.kernel.v1.LockRef\x1a\x10.kernel.v1.Empty2\xd7\x03\n" +
 	"\bFeatures\x124\n" +
 	"\x06Invoke\x12\x18.kernel.v1.InvokeRequest\x1a\x10.kernel.v1.Reply\x12P\n" +
 	"\fInvokeStream\x12\x1e.kernel.v1.InvokeStreamRequest\x1a\x1c.kernel.v1.InvokeStreamReply(\x010\x01\x122\n" +
-	"\x05Event\x12\x17.kernel.v1.EventRequest\x1a\x10.kernel.v1.EmptyB*Z(github.com/gopcorn/kernel/proto/kernelv1b\x06proto3"
+	"\x05Event\x12\x17.kernel.v1.EventRequest\x1a\x10.kernel.v1.Empty\x127\n" +
+	"\n" +
+	"EngineList\x12\x10.kernel.v1.Empty\x1a\x17.kernel.v1.WorkflowList\x12H\n" +
+	"\x0eEngineDescribe\x12\x16.kernel.v1.WorkflowRef\x1a\x1e.kernel.v1.WorkflowDescription\x12B\n" +
+	"\fEngineSignal\x12 .kernel.v1.WorkflowSignalRequest\x1a\x10.kernel.v1.Empty\x12H\n" +
+	"\x0fEngineTerminate\x12#.kernel.v1.WorkflowTerminateRequest\x1a\x10.kernel.v1.EmptyB*Z(github.com/gopcorn/kernel/proto/kernelv1b\x06proto3"
 
 var (
 	file_kernel_proto_rawDescOnce sync.Once
@@ -2801,44 +3149,50 @@ func file_kernel_proto_rawDescGZIP() []byte {
 	return file_kernel_proto_rawDescData
 }
 
-var file_kernel_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_kernel_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_kernel_proto_goTypes = []any{
-	(*OpInfo)(nil),                // 0: kernel.v1.OpInfo
-	(*GuardSpec)(nil),             // 1: kernel.v1.GuardSpec
-	(*HelloRequest)(nil),          // 2: kernel.v1.HelloRequest
-	(*KeySpaceInfo)(nil),          // 3: kernel.v1.KeySpaceInfo
-	(*MigrationFile)(nil),         // 4: kernel.v1.MigrationFile
-	(*Empty)(nil),                 // 5: kernel.v1.Empty
-	(*StoreKey)(nil),              // 6: kernel.v1.StoreKey
-	(*StoreValue)(nil),            // 7: kernel.v1.StoreValue
-	(*StorePutRequest)(nil),       // 8: kernel.v1.StorePutRequest
-	(*TxRequest)(nil),             // 9: kernel.v1.TxRequest
-	(*SqlStatement)(nil),          // 10: kernel.v1.SqlStatement
-	(*SqlValue)(nil),              // 11: kernel.v1.SqlValue
-	(*SqlRow)(nil),                // 12: kernel.v1.SqlRow
-	(*TxPut)(nil),                 // 13: kernel.v1.TxPut
-	(*TxReply)(nil),               // 14: kernel.v1.TxReply
-	(*RunnerState)(nil),           // 15: kernel.v1.RunnerState
-	(*RunnersReport)(nil),         // 16: kernel.v1.RunnersReport
-	(*WorkflowStartRequest)(nil),  // 17: kernel.v1.WorkflowStartRequest
-	(*WorkflowStartReply)(nil),    // 18: kernel.v1.WorkflowStartReply
-	(*WorkflowSignalRequest)(nil), // 19: kernel.v1.WorkflowSignalRequest
-	(*WorkflowRef)(nil),           // 20: kernel.v1.WorkflowRef
-	(*WorkflowDescription)(nil),   // 21: kernel.v1.WorkflowDescription
-	(*FeatureRef)(nil),            // 22: kernel.v1.FeatureRef
-	(*Enabled)(nil),               // 23: kernel.v1.Enabled
-	(*CacheKey)(nil),              // 24: kernel.v1.CacheKey
-	(*CacheValue)(nil),            // 25: kernel.v1.CacheValue
-	(*CacheSetRequest)(nil),       // 26: kernel.v1.CacheSetRequest
-	(*PublishRequest)(nil),        // 27: kernel.v1.PublishRequest
-	(*EventRequest)(nil),          // 28: kernel.v1.EventRequest
-	(*HelloReply)(nil),            // 29: kernel.v1.HelloReply
-	(*CallRequest)(nil),           // 30: kernel.v1.CallRequest
-	(*InvokeRequest)(nil),         // 31: kernel.v1.InvokeRequest
-	(*Reply)(nil),                 // 32: kernel.v1.Reply
-	(*InvokeStreamRequest)(nil),   // 33: kernel.v1.InvokeStreamRequest
-	(*InvokeStreamReply)(nil),     // 34: kernel.v1.InvokeStreamReply
-	nil,                           // 35: kernel.v1.InvokeRequest.HeadersEntry
+	(*OpInfo)(nil),                   // 0: kernel.v1.OpInfo
+	(*GuardSpec)(nil),                // 1: kernel.v1.GuardSpec
+	(*HelloRequest)(nil),             // 2: kernel.v1.HelloRequest
+	(*KeySpaceInfo)(nil),             // 3: kernel.v1.KeySpaceInfo
+	(*MigrationFile)(nil),            // 4: kernel.v1.MigrationFile
+	(*Empty)(nil),                    // 5: kernel.v1.Empty
+	(*StoreKey)(nil),                 // 6: kernel.v1.StoreKey
+	(*StoreValue)(nil),               // 7: kernel.v1.StoreValue
+	(*StorePutRequest)(nil),          // 8: kernel.v1.StorePutRequest
+	(*TxRequest)(nil),                // 9: kernel.v1.TxRequest
+	(*SqlStatement)(nil),             // 10: kernel.v1.SqlStatement
+	(*SqlValue)(nil),                 // 11: kernel.v1.SqlValue
+	(*SqlRow)(nil),                   // 12: kernel.v1.SqlRow
+	(*TxPut)(nil),                    // 13: kernel.v1.TxPut
+	(*TxReply)(nil),                  // 14: kernel.v1.TxReply
+	(*RunnerState)(nil),              // 15: kernel.v1.RunnerState
+	(*RunnersReport)(nil),            // 16: kernel.v1.RunnersReport
+	(*WorkflowStartRequest)(nil),     // 17: kernel.v1.WorkflowStartRequest
+	(*WorkflowStartReply)(nil),       // 18: kernel.v1.WorkflowStartReply
+	(*WorkflowSignalRequest)(nil),    // 19: kernel.v1.WorkflowSignalRequest
+	(*WorkflowRef)(nil),              // 20: kernel.v1.WorkflowRef
+	(*WorkflowDescription)(nil),      // 21: kernel.v1.WorkflowDescription
+	(*WorkflowList)(nil),             // 22: kernel.v1.WorkflowList
+	(*WorkflowTerminateRequest)(nil), // 23: kernel.v1.WorkflowTerminateRequest
+	(*TryLockRequest)(nil),           // 24: kernel.v1.TryLockRequest
+	(*TryLockReply)(nil),             // 25: kernel.v1.TryLockReply
+	(*LockRef)(nil),                  // 26: kernel.v1.LockRef
+	(*KeepLockReply)(nil),            // 27: kernel.v1.KeepLockReply
+	(*FeatureRef)(nil),               // 28: kernel.v1.FeatureRef
+	(*Enabled)(nil),                  // 29: kernel.v1.Enabled
+	(*CacheKey)(nil),                 // 30: kernel.v1.CacheKey
+	(*CacheValue)(nil),               // 31: kernel.v1.CacheValue
+	(*CacheSetRequest)(nil),          // 32: kernel.v1.CacheSetRequest
+	(*PublishRequest)(nil),           // 33: kernel.v1.PublishRequest
+	(*EventRequest)(nil),             // 34: kernel.v1.EventRequest
+	(*HelloReply)(nil),               // 35: kernel.v1.HelloReply
+	(*CallRequest)(nil),              // 36: kernel.v1.CallRequest
+	(*InvokeRequest)(nil),            // 37: kernel.v1.InvokeRequest
+	(*Reply)(nil),                    // 38: kernel.v1.Reply
+	(*InvokeStreamRequest)(nil),      // 39: kernel.v1.InvokeStreamRequest
+	(*InvokeStreamReply)(nil),        // 40: kernel.v1.InvokeStreamReply
+	nil,                              // 41: kernel.v1.InvokeRequest.HeadersEntry
 }
 var file_kernel_proto_depIdxs = []int32{
 	1,  // 0: kernel.v1.OpInfo.guards:type_name -> kernel.v1.GuardSpec
@@ -2852,50 +3206,65 @@ var file_kernel_proto_depIdxs = []int32{
 	11, // 8: kernel.v1.SqlRow.values:type_name -> kernel.v1.SqlValue
 	12, // 9: kernel.v1.TxReply.rows:type_name -> kernel.v1.SqlRow
 	15, // 10: kernel.v1.RunnersReport.runners:type_name -> kernel.v1.RunnerState
-	35, // 11: kernel.v1.InvokeRequest.headers:type_name -> kernel.v1.InvokeRequest.HeadersEntry
-	31, // 12: kernel.v1.InvokeStreamRequest.call:type_name -> kernel.v1.InvokeRequest
-	32, // 13: kernel.v1.InvokeStreamReply.reply:type_name -> kernel.v1.Reply
-	2,  // 14: kernel.v1.Kernel.Hello:input_type -> kernel.v1.HelloRequest
-	30, // 15: kernel.v1.Kernel.Call:input_type -> kernel.v1.CallRequest
-	6,  // 16: kernel.v1.Kernel.StoreGet:input_type -> kernel.v1.StoreKey
-	8,  // 17: kernel.v1.Kernel.StorePut:input_type -> kernel.v1.StorePutRequest
-	6,  // 18: kernel.v1.Kernel.StoreDelete:input_type -> kernel.v1.StoreKey
-	9,  // 19: kernel.v1.Kernel.StoreTx:input_type -> kernel.v1.TxRequest
-	24, // 20: kernel.v1.Kernel.CacheGet:input_type -> kernel.v1.CacheKey
-	26, // 21: kernel.v1.Kernel.CacheSet:input_type -> kernel.v1.CacheSetRequest
-	24, // 22: kernel.v1.Kernel.CacheDelete:input_type -> kernel.v1.CacheKey
-	27, // 23: kernel.v1.Kernel.Publish:input_type -> kernel.v1.PublishRequest
-	22, // 24: kernel.v1.Kernel.FeatureEnabled:input_type -> kernel.v1.FeatureRef
-	16, // 25: kernel.v1.Kernel.ReportRunners:input_type -> kernel.v1.RunnersReport
-	17, // 26: kernel.v1.Kernel.WorkflowStart:input_type -> kernel.v1.WorkflowStartRequest
-	19, // 27: kernel.v1.Kernel.WorkflowSignal:input_type -> kernel.v1.WorkflowSignalRequest
-	20, // 28: kernel.v1.Kernel.WorkflowDescribe:input_type -> kernel.v1.WorkflowRef
-	31, // 29: kernel.v1.Features.Invoke:input_type -> kernel.v1.InvokeRequest
-	33, // 30: kernel.v1.Features.InvokeStream:input_type -> kernel.v1.InvokeStreamRequest
-	28, // 31: kernel.v1.Features.Event:input_type -> kernel.v1.EventRequest
-	29, // 32: kernel.v1.Kernel.Hello:output_type -> kernel.v1.HelloReply
-	32, // 33: kernel.v1.Kernel.Call:output_type -> kernel.v1.Reply
-	7,  // 34: kernel.v1.Kernel.StoreGet:output_type -> kernel.v1.StoreValue
-	5,  // 35: kernel.v1.Kernel.StorePut:output_type -> kernel.v1.Empty
-	5,  // 36: kernel.v1.Kernel.StoreDelete:output_type -> kernel.v1.Empty
-	14, // 37: kernel.v1.Kernel.StoreTx:output_type -> kernel.v1.TxReply
-	25, // 38: kernel.v1.Kernel.CacheGet:output_type -> kernel.v1.CacheValue
-	5,  // 39: kernel.v1.Kernel.CacheSet:output_type -> kernel.v1.Empty
-	5,  // 40: kernel.v1.Kernel.CacheDelete:output_type -> kernel.v1.Empty
-	5,  // 41: kernel.v1.Kernel.Publish:output_type -> kernel.v1.Empty
-	23, // 42: kernel.v1.Kernel.FeatureEnabled:output_type -> kernel.v1.Enabled
-	5,  // 43: kernel.v1.Kernel.ReportRunners:output_type -> kernel.v1.Empty
-	18, // 44: kernel.v1.Kernel.WorkflowStart:output_type -> kernel.v1.WorkflowStartReply
-	5,  // 45: kernel.v1.Kernel.WorkflowSignal:output_type -> kernel.v1.Empty
-	21, // 46: kernel.v1.Kernel.WorkflowDescribe:output_type -> kernel.v1.WorkflowDescription
-	32, // 47: kernel.v1.Features.Invoke:output_type -> kernel.v1.Reply
-	34, // 48: kernel.v1.Features.InvokeStream:output_type -> kernel.v1.InvokeStreamReply
-	5,  // 49: kernel.v1.Features.Event:output_type -> kernel.v1.Empty
-	32, // [32:50] is the sub-list for method output_type
-	14, // [14:32] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	21, // 11: kernel.v1.WorkflowList.workflows:type_name -> kernel.v1.WorkflowDescription
+	41, // 12: kernel.v1.InvokeRequest.headers:type_name -> kernel.v1.InvokeRequest.HeadersEntry
+	37, // 13: kernel.v1.InvokeStreamRequest.call:type_name -> kernel.v1.InvokeRequest
+	38, // 14: kernel.v1.InvokeStreamReply.reply:type_name -> kernel.v1.Reply
+	2,  // 15: kernel.v1.Kernel.Hello:input_type -> kernel.v1.HelloRequest
+	36, // 16: kernel.v1.Kernel.Call:input_type -> kernel.v1.CallRequest
+	6,  // 17: kernel.v1.Kernel.StoreGet:input_type -> kernel.v1.StoreKey
+	8,  // 18: kernel.v1.Kernel.StorePut:input_type -> kernel.v1.StorePutRequest
+	6,  // 19: kernel.v1.Kernel.StoreDelete:input_type -> kernel.v1.StoreKey
+	9,  // 20: kernel.v1.Kernel.StoreTx:input_type -> kernel.v1.TxRequest
+	30, // 21: kernel.v1.Kernel.CacheGet:input_type -> kernel.v1.CacheKey
+	32, // 22: kernel.v1.Kernel.CacheSet:input_type -> kernel.v1.CacheSetRequest
+	30, // 23: kernel.v1.Kernel.CacheDelete:input_type -> kernel.v1.CacheKey
+	33, // 24: kernel.v1.Kernel.Publish:input_type -> kernel.v1.PublishRequest
+	28, // 25: kernel.v1.Kernel.FeatureEnabled:input_type -> kernel.v1.FeatureRef
+	16, // 26: kernel.v1.Kernel.ReportRunners:input_type -> kernel.v1.RunnersReport
+	17, // 27: kernel.v1.Kernel.WorkflowStart:input_type -> kernel.v1.WorkflowStartRequest
+	19, // 28: kernel.v1.Kernel.WorkflowSignal:input_type -> kernel.v1.WorkflowSignalRequest
+	20, // 29: kernel.v1.Kernel.WorkflowDescribe:input_type -> kernel.v1.WorkflowRef
+	24, // 30: kernel.v1.Kernel.TryLock:input_type -> kernel.v1.TryLockRequest
+	26, // 31: kernel.v1.Kernel.KeepLock:input_type -> kernel.v1.LockRef
+	26, // 32: kernel.v1.Kernel.Unlock:input_type -> kernel.v1.LockRef
+	37, // 33: kernel.v1.Features.Invoke:input_type -> kernel.v1.InvokeRequest
+	39, // 34: kernel.v1.Features.InvokeStream:input_type -> kernel.v1.InvokeStreamRequest
+	34, // 35: kernel.v1.Features.Event:input_type -> kernel.v1.EventRequest
+	5,  // 36: kernel.v1.Features.EngineList:input_type -> kernel.v1.Empty
+	20, // 37: kernel.v1.Features.EngineDescribe:input_type -> kernel.v1.WorkflowRef
+	19, // 38: kernel.v1.Features.EngineSignal:input_type -> kernel.v1.WorkflowSignalRequest
+	23, // 39: kernel.v1.Features.EngineTerminate:input_type -> kernel.v1.WorkflowTerminateRequest
+	35, // 40: kernel.v1.Kernel.Hello:output_type -> kernel.v1.HelloReply
+	38, // 41: kernel.v1.Kernel.Call:output_type -> kernel.v1.Reply
+	7,  // 42: kernel.v1.Kernel.StoreGet:output_type -> kernel.v1.StoreValue
+	5,  // 43: kernel.v1.Kernel.StorePut:output_type -> kernel.v1.Empty
+	5,  // 44: kernel.v1.Kernel.StoreDelete:output_type -> kernel.v1.Empty
+	14, // 45: kernel.v1.Kernel.StoreTx:output_type -> kernel.v1.TxReply
+	31, // 46: kernel.v1.Kernel.CacheGet:output_type -> kernel.v1.CacheValue
+	5,  // 47: kernel.v1.Kernel.CacheSet:output_type -> kernel.v1.Empty
+	5,  // 48: kernel.v1.Kernel.CacheDelete:output_type -> kernel.v1.Empty
+	5,  // 49: kernel.v1.Kernel.Publish:output_type -> kernel.v1.Empty
+	29, // 50: kernel.v1.Kernel.FeatureEnabled:output_type -> kernel.v1.Enabled
+	5,  // 51: kernel.v1.Kernel.ReportRunners:output_type -> kernel.v1.Empty
+	18, // 52: kernel.v1.Kernel.WorkflowStart:output_type -> kernel.v1.WorkflowStartReply
+	5,  // 53: kernel.v1.Kernel.WorkflowSignal:output_type -> kernel.v1.Empty
+	21, // 54: kernel.v1.Kernel.WorkflowDescribe:output_type -> kernel.v1.WorkflowDescription
+	25, // 55: kernel.v1.Kernel.TryLock:output_type -> kernel.v1.TryLockReply
+	27, // 56: kernel.v1.Kernel.KeepLock:output_type -> kernel.v1.KeepLockReply
+	5,  // 57: kernel.v1.Kernel.Unlock:output_type -> kernel.v1.Empty
+	38, // 58: kernel.v1.Features.Invoke:output_type -> kernel.v1.Reply
+	40, // 59: kernel.v1.Features.InvokeStream:output_type -> kernel.v1.InvokeStreamReply
+	5,  // 60: kernel.v1.Features.Event:output_type -> kernel.v1.Empty
+	22, // 61: kernel.v1.Features.EngineList:output_type -> kernel.v1.WorkflowList
+	21, // 62: kernel.v1.Features.EngineDescribe:output_type -> kernel.v1.WorkflowDescription
+	5,  // 63: kernel.v1.Features.EngineSignal:output_type -> kernel.v1.Empty
+	5,  // 64: kernel.v1.Features.EngineTerminate:output_type -> kernel.v1.Empty
+	40, // [40:65] is the sub-list for method output_type
+	15, // [15:40] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_kernel_proto_init() }
@@ -2928,7 +3297,7 @@ func file_kernel_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kernel_proto_rawDesc), len(file_kernel_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   36,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

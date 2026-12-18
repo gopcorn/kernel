@@ -39,7 +39,10 @@ type socketServer struct {
 	smu      sync.Mutex
 	sessions map[string]map[string]bool // session -> the features it said hello for
 	owner    map[string]string          // feature -> its session
-	socketOf map[string]string          // feature -> the socket of its process
+
+	locksOnce sync.Once
+	locks     *lockTable        // locks held for the exclusive runners of features processes
+	socketOf  map[string]string // feature -> the socket of its process
 }
 
 // Hello records a feature that wants to join. Start has not run yet, so main
@@ -64,9 +67,18 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 		ops: in.GetOps(), features: newInvoker(conn),
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
 	}
+	register := func() {
+		if in.GetWorkflowEngine() { // the process runs a workflow engine: the admin API reaches it through the socket
+			name := in.GetProcess()
+			if name == "" {
+				name = in.GetFeaturesSocket()
+			}
+			s.k.SetRemoteWorkflows(name, newRemoteEngine(conn))
+		}
+	}
 	// Tell the features process which checks this kernel enforces, so it can
 	// refuse to run its ops unprotected on a kernel that does not.
-	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled", "txpipe", "signed_url"}, Session: session}
+	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled", "txpipe", "signed_url", "locks"}, Session: session}
 	if s.k.HasWorkflows() {
 		reply.Enforces = append(reply.Enforces, "workflows")
 	}
@@ -81,11 +93,13 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 			}
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
+		register()
 		return reply, nil
 	}
 	// Start has not run yet, so main adds it with k.Use after enough hellos have arrived.
 	select {
 	case s.hellos <- rf:
+		register()
 		return reply, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()

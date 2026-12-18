@@ -47,9 +47,10 @@ Config
   kernelctl config check <file>               check a kernel config file as the kernel would at startup
   kernelctl config print <file>               every value and the layer it came from (secrets hidden)
   kernelctl config diff <a> <b>               what differs between two files
-  kernelctl build --config <file> [-o bin] [--kernel-path <dir>] [--seal]
+  kernelctl build --config <file> [-o bin] [--kernel-path <dir>] [--seal] [--without <names>]
                                               build the ready-made kernel with the file compiled into it
         --seal                the file's values win over the environment; no external file is read
+        --without <names>     leave batteries out of the binary: kafka, mongodb, nats, otel, rabbitmq, sqlite, streams, temporal
 
 Sign-in config
   kernelctl auth check [--no-env] <file>      check a KERNEL_AUTH_CONFIG file as the kernel would at startup

@@ -103,8 +103,9 @@ type Kernel struct {
 	runnerCfg  runner.Config // WithRunners
 	runnerFeat []sdk.Runner  // features that are Runners, collected by load
 	runnerName []string
-	runners    *runner.Supervisor // set by Start
-	workflows  sdk.WorkflowEngine // WithWorkflows
+	runners    *runner.Supervisor         // set by Start
+	workflows  sdk.WorkflowEngine         // WithWorkflows
+	remoteWF   map[string]WorkflowControl // engines of features processes, by process
 	wfMu       sync.Mutex
 	wfDecls    []sdk.WorkflowDecl // declared by features in Init
 	remoteMu   sync.Mutex
@@ -275,6 +276,9 @@ func New(opts ...Option) *Kernel {
 	k.log = slog.New(requestIDHandler{k.log.Handler(), k.traceID}) // every log line carries the request ID, and the trace ID when there is one
 	if k.replay == nil {
 		k.replay = newMemoryReplay(k.now)
+	}
+	if k.locker == nil {
+		k.locker, k.localLock = memory.NewLocker(), true
 	}
 	k.metricSources = append(k.metricSources, runnerMetrics{k})
 	k.routes()
