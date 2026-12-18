@@ -26,6 +26,18 @@ service Kernel {
   // FeatureEnabled says whether a feature is switched on. A features process
   // asks it before each typed call to a feature in the same process.
   rpc FeatureEnabled(FeatureRef) returns (Enabled);
+  // ReportRunners tells the kernel the state of the runners of a features
+  // process. The process sends it every few seconds and the kernel shows it in
+  // the admin API, /metrics and /readyz. A kernel that does not have this
+  // method answers Unimplemented and the process stops sending.
+  rpc ReportRunners(RunnersReport) returns (Empty);
+
+  // Workflows of the kernel's workflow engine, for a features process that has
+  // none of its own. A kernel without an engine answers FailedPrecondition.
+  // The hello reply lists "workflows" in enforces when the kernel has one.
+  rpc WorkflowStart(WorkflowStartRequest) returns (WorkflowStartReply);
+  rpc WorkflowSignal(WorkflowSignalRequest) returns (Empty);
+  rpc WorkflowDescribe(WorkflowRef) returns (WorkflowDescription); // NOT_FOUND when there is none
 }
 
 // Features is served by a features process. The kernel calls it.
@@ -149,6 +161,55 @@ message TxReply {
   int64 rows_affected = 6;   // for an Exec
   repeated string columns = 7; // for a Query
   repeated SqlRow rows = 8;    // for a Query
+}
+
+message RunnerState {
+  string feature = 1;
+  string name = 2;
+  string state = 3; // running, backing_off, stopped or failed
+  bool ready = 4;
+  bool require_ready = 5;
+  int64 restarts = 6;
+  string last_error = 7;
+  int64 last_start_unix_nanos = 8;
+  bool switched_off = 9;
+  bool exclusive = 10; // runs on one instance at a time; state "standby" when another holds the lock
+}
+
+message RunnersReport {
+  string process = 1;
+  repeated RunnerState runners = 2;
+}
+
+message WorkflowStartRequest {
+  string from_feature = 1; // the feature that starts it
+  string name = 2;
+  string id = 3;
+  bytes input = 4;
+}
+
+message WorkflowStartReply { bool started = 1; } // false: a workflow with this id exists
+
+message WorkflowSignalRequest {
+  string from_feature = 1;
+  string id = 2;
+  string signal = 3;
+  bytes body = 4;
+}
+
+message WorkflowRef {
+  string from_feature = 1;
+  string id = 2;
+}
+
+message WorkflowDescription {
+  string id = 1;
+  string name = 2;
+  string status = 3; // running, completed, failed, canceled, terminated or timed_out
+  bytes result = 4;
+  string error = 5;
+  int64 start_unix_nanos = 6;
+  int64 end_unix_nanos = 7;
 }
 
 message FeatureRef { string feature = 1; }

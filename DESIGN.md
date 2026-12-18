@@ -48,3 +48,43 @@
 - The new `Callback` mark on an operation is optional, because existing operations must keep starting. Making it required, and refusing any `Public` operation that has no authenticating guard and no mark, is for the next major version.
 - `GuardRequest.Path` and `Query` are set for guards that run in the kernel. A custom guard in a features process behind the socket gets them empty: sending them needs new proto fields, and a signed URL carries a token that a features process does not need to see.
 - `AllowIPs` still ignores `X-Forwarded-For`. Trusting it behind a proxy was left out on purpose (phase 2b, option D): a wrong list lets anyone spoof an address, and the allow-list belongs in the proxy.
+
+
+## Runners
+
+A feature that implements `Run(ctx) error` (`sdk.Runner`) is supervised by the kernel. The choices:
+
+- **Start after every `Init`, before `/readyz` says ready.** A runner may call other features, so all of them must be loaded. A runner that needs to be connected before traffic arrives says so with `RequireReady` and `sdk.Ready`; the default does not hold traffic back, because a slow broker should not take the HTTP side of the feature down.
+- **Cancel, then wait.** `Drain` cancels every context at once. The kernel waits for `Run` to return only after the servers have stopped, each runner for its stop timeout. A runner that does not return is logged and left behind: shutdown never blocks for ever, and the leftover goroutine dies with the process.
+- **The feature switch owns the runner.** The kernel looks at the switch every 250 ms. Off cancels the context and keeps the runner stopped; on starts it again. This makes the switch usable for stopping a bad consumer without a deploy. In a features process the runner asks the kernel (`FeatureEnabled`, at most once a second) and keeps the last answer if the kernel cannot be reached, so a kernel restart does not stop workers.
+- **Return value, not a flag, says what to do.** `nil` is a deliberate stop; an error or panic is a failure; `sdk.Fatal` is a failure that restarting cannot fix. Restart pauses double with jitter, and a run that stayed up for `stable_after` forgets the history, so a runner that fails once a day is not penalised by last week.
+- **A failed runner is not ready.** A `failed` runner means the process cannot do its job, and a load balancer should know. A runner that is only backing off does not fail readiness, since it will try again.
+- **Several kernels run several copies.** There is no leader election. Work that must run once needs a lock of its own; an exclusive-runner helper is a possible later addition.
+- **Events have no id**, so a runner that consumes from an outside queue must make its own work idempotent (`sdk.Once`).
+- **State reaches the kernel by report, not by stream.** A features process sends its runner states every 2 seconds (`ReportRunners`). The kernel marks a silent process `unknown` after 15 seconds and does not fail readiness for it, because the kernel cannot tell a restart from a crash.
+
+
+## Workflows
+
+Features declare workflows with `h.Workflow` and the kernel runs them on a workflow engine, Temporal for the ready-made kernel. The choices:
+
+- **The sdk knows no Temporal.** `sdk.WorkflowContext` is an interface (`Call`, `Sleep`, `WaitSignal`, `Now`, `ID`); `adapters/temporal` implements it with `workflow.ExecuteActivity`, `workflow.Sleep` and signal channels. Feature tests use `sdktest`'s in-memory engine. The price is a small surface: no queries, child workflows or versioning. They can be added later without breaking features.
+- **Workflow code runs where it is declared.** Temporal replays workflow code, so it has to be in a process that has the functions. A feature in the kernel runs on the kernel's worker, a feature in a features process on a worker of that process (`client.Config.Workflows`). Starting, signalling and describing are different: they work from any process, over the socket (`WorkflowStart`, `WorkflowSignal`, `WorkflowDescribe`) when the process has no engine. The hello reply lists `workflows` so that a process can tell whether the kernel has an engine.
+- **One activity runs every step.** A step is `kernel.step` with the declaring feature, the target feature, the operation and the body. The activity calls the kernel's `StepFunc`, which is `Dispatch` as an internal call from the declaring feature. So the timeout, limits, breaker, metrics, tracing and the feature switch all apply, and nothing in the workflow path can bypass them. A step skips `Requires`, as every call between features does; a feature that acts for a user checks the scope itself.
+- **Retry by status.** 5xx, 408 and 429 are retried with backoff (10 attempts by default); other 4xx are refusals and fail at once. A feature that is switched off answers 503, so a workflow waits for it to come back instead of failing.
+- **Steps are at least once, so they get a key.** `Request.Key` is `wf:<workflow id>:<activity id>`, the same for every attempt of one step.
+- **Event triggers cannot invent ids.** Events have no id (see above). `IDFrom` reads the id from the payload; Temporal's `REJECT_DUPLICATE` reuse policy then makes a repeated event harmless, also after the workflow finished. Without `IDFrom` the id is a hash of the payload.
+- **The engine is a runner.** It connects in `Run`; a failed connection is an ordinary runner failure and is retried with backoff, and a missing TLS file is `Fatal`. `/readyz` includes the engine's connection (`workflows`), so a kernel without Temporal is not ready, which is right when workflows are part of what the kernel does.
+- **Production needs TLS to Temporal** because workflow input and output cross the connection.
+
+
+## Config, logging and metrics
+
+- **Layers, lowest first:** the file compiled into the binary, the file named by `-config` or `KERNEL_CONFIG`, environment variables, flags. Every value has a source that `-print-config` shows. The environment stays above files so that an operator can always override a deployed file in an emergency; a *sealed* build (`kernelctl build --seal`) turns that off for the keys it sets, for people who want a binary whose behaviour cannot be changed from outside. Secrets and addresses are exempt from sealing, because a sealed binary still has to be given its database password and its listen address.
+- **YAML, strict.** One format, comments allowed, no surprises with types; an unknown key is an error, so a typo cannot silently turn a setting off. Durations are `30s`.
+- **Secrets never sit in the file.** A key that holds a secret is `X_env: NAME` or `X_file: /path`; a literal value is refused at load time. A key such as `audit_file` keeps its meaning because the rewrite looks at the target struct (is there a field `audit`?) and not at the suffix. `sdk.SecretString` prints as `***` in logs and `-print-config`.
+- **A feature reads only its own section** (`features.<name>`) with `h.Config`, decoded strictly, validated with `Validate()`. It cannot see another feature's section or the kernel's. In the admin catalog the effective values are shown with secrets hidden.
+- **Config compiled into the binary** uses `go build -overlay`, so the repository's file does not change and the build needs no generated source. `kernelctl build` runs the new binary with `-check-config` before it reports success.
+- **Logs are `slog`.** The rotator is our own (size, age, count, gzip, `SIGHUP` reopen) so the kernel has no logging dependency; it is small and has tests for the cases that lose lines. The level is a `slog.LevelVar` that the admin API changes (`PUT /admin/log-level`, audited). Every line carries the request id, and the trace id when there is one. Masking by key name (`redact`) is a safety net, not a licence to log secrets.
+- **Metrics are text we write ourselves**, because the kernel's own ~20 families do not need a client library and the kernel module imports only `sdk`. Anything else joins through `MetricsSource` (`WritePrometheus(io.Writer)`): Go runtime and process metrics come from `adapters/prometheus` (the official client library), pool and outbox numbers from the adapters. A name that two sources both write is dropped from the later one and logged once, because Prometheus rejects a scrape with a repeated `TYPE`. Labels are bounded: unknown operations count under `_unmatched`, so callers cannot grow the series.
+- **Outbox numbers are cached for 5 seconds**: the scrape must not become load on the database that it reports about. A failed read shows as `kernel_outbox_ok 0` and does not fail the scrape.

@@ -18,15 +18,30 @@ type opStats struct {
 	SlowestMicro int64         `json:"slowest_micros"`
 
 	feature, op string
-	buckets     [13]int64 // one per bucketBounds entry, then +Inf; not cumulative
+	buckets     []int64 // one per bound, then +Inf; not cumulative
 }
 
 type metrics struct {
-	mu  sync.Mutex
-	ops map[string]*opStats
+	mu     sync.Mutex
+	ops    map[string]*opStats
+	bounds []float64 // latency bucket bounds, in seconds, ascending
 }
 
-func newMetrics() *metrics { return &metrics{ops: map[string]*opStats{}} }
+func newMetrics(bounds []float64) *metrics {
+	if bounds == nil {
+		bounds = defaultBuckets
+	}
+	return &metrics{ops: map[string]*opStats{}, bounds: bounds}
+}
+
+func (m *metrics) bucketIndex(seconds float64) int {
+	for i, b := range m.bounds {
+		if seconds <= b {
+			return i
+		}
+	}
+	return len(m.bounds) // +Inf
+}
 
 // metricKey names the operation a request is for. A request for something
 // that does not exist is counted as "_unmatched": the name came from the
@@ -45,12 +60,12 @@ func (m *metrics) record(key, feature, op string, status int, took time.Duration
 	defer m.mu.Unlock()
 	s := m.ops[key]
 	if s == nil {
-		s = &opStats{ByStatus: map[int]int64{}, feature: feature, op: op}
+		s = &opStats{ByStatus: map[int]int64{}, feature: feature, op: op, buckets: make([]int64, len(m.bounds)+1)}
 		m.ops[key] = s
 	}
 	us := took.Microseconds()
 	s.Calls++
-	s.buckets[bucketIndex(took.Seconds())]++
+	s.buckets[m.bucketIndex(took.Seconds())]++
 	s.ByStatus[status]++
 	s.TotalMicros += us
 	if us > s.SlowestMicro {
@@ -66,6 +81,7 @@ func (m *metrics) snapshot() map[string]opStats {
 	for key, s := range m.ops {
 		c := *s
 		c.ByStatus = map[int]int64{}
+		c.buckets = append([]int64(nil), s.buckets...)
 		for status, n := range s.ByStatus {
 			c.ByStatus[status] = n
 		}

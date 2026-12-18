@@ -5,7 +5,16 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/gopcorn/kernel/adapters/logging"
+	"github.com/gopcorn/kernel/adapters/prometheus"
+	"github.com/gopcorn/kernel/adapters/temporalcfg"
+	"github.com/gopcorn/kernel/kernel/config"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // minAdminTokenLen is the shortest admin token the kernel accepts, in the
@@ -27,6 +36,50 @@ type facts struct {
 	tls           bool   // KERNEL_TLS_CERT and KERNEL_TLS_KEY are set
 	adminSeparate bool   // the admin API has its own address
 	socket        string // the -socket path; empty means no features process
+	// config holds what production mode found wrong in the config sections (log, metrics,
+	// runners, temporal); see configProblems.
+	config []string
+}
+
+// shutdownWindow is how long the kernel waits for requests and runners to finish
+// when it stops. A runner's stop timeout cannot usefully be longer.
+const shutdownWindow = 15 * time.Second
+
+// configProblems looks at the sections of the config that production mode cares about.
+// getenv is the environment, which wins over the file as it does at startup.
+func configProblems(c *config.Config, getenv func(string) string) []string {
+	var out []string
+	var lc logging.Config
+	if c.Section("log", &lc) == nil && lc.ApplyEnv(getenv) == nil {
+		if m := lc.File.Mode; m != "" {
+			if n, err := strconv.ParseUint(m, 8, 32); err == nil && n&0o007 != 0 {
+				out = append(out, fmt.Sprintf("log.file.mode %s lets every user read the log, which holds request details: use 0640 or tighter", m))
+			}
+		}
+	}
+	var mc prometheus.Config
+	if c.Section("metrics", &mc) == nil && mc.ApplyEnv(getenv) == nil && mc.On() && mc.Address != "" {
+		host, _, err := net.SplitHostPort(mc.Address)
+		if err == nil && (host == "" || host == "0.0.0.0" || host == "::" || host == "[::]") {
+			out = append(out, fmt.Sprintf("metrics.address %q listens on every interface: bind it to a private address (for example 10.0.0.5:9100) or leave it empty to use the admin address", mc.Address))
+		}
+	}
+	var rc runner.Config
+	if c.Section("runners", &rc) == nil && rc.ApplyEnv(getenv) == nil {
+		if rc.StopTimeout > shutdownWindow {
+			out = append(out, fmt.Sprintf("runners.stop_timeout %s is longer than the %s shutdown window: the kernel would stop waiting first; set it to %s or less", rc.StopTimeout, shutdownWindow, shutdownWindow))
+		}
+		for name, o := range rc.PerFeature {
+			if o.StopTimeout > shutdownWindow {
+				out = append(out, fmt.Sprintf("runners.per_feature.%s.stop_timeout %s is longer than the %s shutdown window", name, o.StopTimeout, shutdownWindow))
+			}
+		}
+	}
+	var tc temporalcfg.Config
+	if c.Section("temporal", &tc) == nil && tc.ApplyEnv(getenv) == nil && tc.Enabled && !tc.TLS.Enabled {
+		out = append(out, "temporal.tls.enabled is false: workflow input and output cross that connection, so it must be encrypted")
+	}
+	return out
 }
 
 // checkEnvironment reads KERNEL_ENV. It is "" or "development" (nothing is
@@ -64,6 +117,7 @@ func checkEnvironment(getenv func(string) string, f facts) (production bool, err
 	if getenv("MARIADB_DSN") != "" && getenv("KERNEL_MARIADB_SQL") != "shared" && getenv("KERNEL_MARIADB_SECRET") == "" {
 		problems = append(problems, "the database passwords of the features would be stored in plain text: set KERNEL_MARIADB_SECRET (32 characters or more) or KERNEL_MARIADB_SECRET_FILE")
 	}
+	problems = append(problems, f.config...)
 	if len(problems) > 0 {
 		return true, errors.New("KERNEL_ENV=production refuses to start:\n  - " + strings.Join(problems, "\n  - "))
 	}

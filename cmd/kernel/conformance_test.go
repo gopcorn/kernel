@@ -3,12 +3,15 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/gopcorn/kernel/conformance"
 	"github.com/gopcorn/kernel/kernel"
 	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // TestConformance runs the shared suite against this kernel.
@@ -19,6 +22,7 @@ func TestConformance(t *testing.T) {
 			kernel.WithMaxBody(conformance.MaxBody),
 			kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: conformance.AdminToken, Scopes: []string{"*"}}),
 			kernel.WithAuthenticate(conformance.Authenticate),
+			kernel.WithRunners(runner.Config{BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond}),
 		)
 		for _, f := range features {
 			if err := k.Use(f); err != nil {
@@ -28,6 +32,7 @@ func TestConformance(t *testing.T) {
 		if err := k.Start(); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { k.Drain(); _ = k.StopRunners(context.Background()) })
 		return k.Handler()
 	})
 }
@@ -51,5 +56,27 @@ func TestPolicyConformance(t *testing.T) {
 			return nil, err
 		}
 		return k.Handler(), nil
+	})
+}
+
+// TestWorkflowConformance runs the workflow cases against this kernel.
+func TestWorkflowConformance(t *testing.T) {
+	conformance.RunWorkflows(t, func(t *testing.T, engine sdk.WorkflowEngine, features ...sdk.Feature) http.Handler {
+		k := kernel.New(
+			kernel.WithTimeout(conformance.Timeout),
+			kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: conformance.AdminToken, Scopes: []string{"*"}}),
+			kernel.WithAuthenticate(conformance.Authenticate),
+			kernel.WithWorkflows(engine),
+		)
+		for _, f := range features {
+			if err := k.Use(f); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := k.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { k.Drain(); _ = k.StopRunners(context.Background()) })
+		return k.Handler()
 	})
 }

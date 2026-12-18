@@ -116,3 +116,19 @@ nothing set it lists the TLS and admin-address problems; with TLS and an admin
 address but the old token and a socket without a secret it lists those two; a
 fully safe setup starts. A short `KERNEL_ADMIN_TOKEN` stops startup with or
 without production mode.
+
+With the config sections, production mode also refuses, and lists with the other problems:
+
+- `log.file.mode` (or `KERNEL_LOG_FILE_MODE`) that gives other users read access (`0644`, `0666`). The default is `0640`; the audit log is always `0600`.
+- `metrics.address` that listens on every interface (`:9100`, `0.0.0.0:9100`). Use a private address, or leave it empty so that `/metrics` stays on the admin address with its token.
+- `runners.stop_timeout`, also per feature, longer than the 15 second shutdown window: the kernel would stop waiting before the runner is allowed to. Without a setting the ready-made kernel uses 10 seconds.
+- `temporal.enabled` without `temporal.tls.enabled`: workflow input and output (which can hold payment data) would cross the connection in plain text.
+
+These checks are covered by `TestProductionChecksTheConfigSections`.
+
+## Things the batteries add (runners, workflows, metrics)
+
+- A **runner** runs your code for as long as the process lives, with the rights of the feature. A runner that ignores its context holds up shutdown for its stop timeout, then is left running until the process exits. Review runners as you review operations.
+- A **workflow step** is an internal call from the feature that declared the workflow: it skips `Requires`, like any call between features. A feature that starts a workflow for a user must check the user's scope first, and put what the steps need in the input. Steps carry an idempotency key (`wf:<id>:<step>`), but only an operation that uses it is safe to repeat.
+- `workflows:write` can signal and terminate any workflow. Give it to few tokens; both actions are audited.
+- `/metrics` shows feature names, topic names and operation names, and the outbox backlog. Keep it on the admin address, and keep the scrape token in a file.

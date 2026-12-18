@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/gopcorn/kernel/adapters/otel"
 	"github.com/gopcorn/kernel/kernel"
 )
 
@@ -121,12 +121,8 @@ func loadAdminTokens(path string) ([]kernel.AdminToken, error) {
 // fileAudit writes audit events as JSON lines to an append-only file.
 type fileAudit struct{ log *slog.Logger }
 
-func newFileAudit(path string) (*fileAudit, func(), error) {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return nil, nil, err
-	}
-	return &fileAudit{log: slog.New(slog.NewJSONHandler(f, nil))}, func() { f.Close() }, nil
+func newFileAudit(w io.Writer) *fileAudit {
+	return &fileAudit{log: slog.New(slog.NewJSONHandler(w, nil))}
 }
 
 func (a *fileAudit) Record(ctx context.Context, e kernel.AuditEvent) {
@@ -142,7 +138,7 @@ func (a *fileAudit) Record(ctx context.Context, e kernel.AuditEvent) {
 }
 
 // operations reads every operational setting from the environment.
-func operations(ctx context.Context, log *slog.Logger, adminToken string) (opts []kernel.Option, shutdown func(), err error) {
+func operations(ctx context.Context, log *slog.Logger, adminToken string, audit io.Writer) (opts []kernel.Option, shutdown func(), err error) {
 	var closers []func()
 	shutdown = func() {
 		for _, c := range closers {
@@ -192,13 +188,8 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string) (opts 
 		}
 		opts = append(opts, kernel.WithAdminTokens(tokens...))
 	}
-	if path := os.Getenv("KERNEL_AUDIT_LOG"); path != "" {
-		a, closeFn, err := newFileAudit(path)
-		if err != nil {
-			return nil, shutdown, fmt.Errorf("audit log: %w", err)
-		}
-		closers = append(closers, closeFn)
-		opts = append(opts, kernel.WithAuditSink(a))
+	if audit != nil { // KERNEL_AUDIT_LOG or log.audit_file; opened, rotated and closed with the logger
+		opts = append(opts, kernel.WithAuditSink(newFileAudit(audit)))
 	}
 
 	rl, err := parseRateLimits(os.Getenv("KERNEL_RATE_LIMIT"), os.Getenv("KERNEL_RATE_LIMIT_OPS"))
@@ -226,7 +217,7 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string) (opts 
 	if endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); endpoint != "" {
 		endpoint = strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
 		insecure := os.Getenv("OTEL_EXPORTER_OTLP_INSECURE") == "true" || strings.HasPrefix(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), "http://")
-		tr, flush, err := otel.Setup(ctx, envOr("OTEL_SERVICE_NAME", "kernel"), endpoint, insecure)
+		flush, err := setupTracing(ctx, endpoint, insecure, &opts)
 		if err != nil {
 			return nil, shutdown, fmt.Errorf("tracing: %w", err)
 		}
@@ -237,7 +228,6 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string) (opts 
 				log.Warn("could not flush traces", "err", err)
 			}
 		})
-		opts = append(opts, kernel.WithTracer(tr))
 		log.Info("tracing on", "endpoint", endpoint)
 	}
 	return opts, shutdown, nil

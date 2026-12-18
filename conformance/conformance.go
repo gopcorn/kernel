@@ -46,7 +46,7 @@ func Authenticate(r *http.Request) sdk.Caller {
 func all() []sdk.Feature {
 	return []sdk.Feature{
 		testfeatures.Echo(), testfeatures.Panic(), testfeatures.Slow(),
-		testfeatures.Secret(), testfeatures.Relay(), testfeatures.Counter(), testfeatures.Hook(), testfeatures.Callback(),
+		testfeatures.Secret(), testfeatures.Relay(), testfeatures.Counter(), testfeatures.Hook(), testfeatures.Callback(), testfeatures.Ticker(),
 	}
 }
 
@@ -81,6 +81,7 @@ func Run(t *testing.T, newKernel Factory) {
 		{"a feature switched off is 503 and on again works", flagging},
 		{"admin API needs the token", adminToken},
 		{"state survives between calls", stateful},
+		{"a runner starts, restarts after an error and follows the feature switch", runnerLifecycle},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

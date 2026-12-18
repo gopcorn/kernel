@@ -181,6 +181,26 @@ func authenticate(r *http.Request) sdk.Caller {
 
 Calling a running kernel: `POST /v1/{feature}/{op}` with optional `Authorization`, `Idempotency-Key`, `X-Request-ID` headers. Admin (bearer admin token): `GET /admin/features`, `PUT /admin/features/{name}` with `{"enabled":false}`, `GET /admin/catalog`, `GET /admin/metrics`.
 
+## Config for features
+
+A feature reads its own settings with `h.Config(&cfg)` in `Init` (section `features.<name>` of the config file). Use `yaml` tags, defaults set before the call, a `Validate() error` method if needed, and `sdk.SecretString` for secrets (the file names the source with `_env` or `_file`; never write a secret in the file). Unknown keys stop startup. Test with `sdktest.New(t, f, sdktest.WithConfig(Config{...}))`. The kernel's own settings can also come from a YAML file (`-config`, `KERNEL_CONFIG`, a `settings:` section of environment variable names) and a file can be compiled into the binary: `kernelctl config check f.yaml`, `kernelctl build --config f.yaml -o bin/kernel` (add `--without kafka,mongodb,sqlite,nats,rabbitmq,streams,temporal,otel` to leave batteries out, up to 30 MB smaller), `kernel -print-config`. Details: docs/config.md.
+
+## Logging
+
+Default: JSON lines on stderr at info. The `log:` section of the config file or `KERNEL_LOG_LEVEL`, `_FORMAT`, `_OUTPUT` (stderr, stdout, file, both), `KERNEL_LOG_FILE`, `_MAX_SIZE_MB`, `_MAX_AGE_DAYS`, `_MAX_BACKUPS`, `_COMPRESS`, `KERNEL_AUDIT_LOG` change it. Rotation is by size, age and count with gzip; SIGHUP reopens files. `PUT /admin/log-level` (scope `log:write`) changes the level while running. Lines carry `request_id` and `trace_id`; secrets-looking attribute names are masked. In a feature, log with `h.Log().InfoContext(ctx, ...)` and never log secrets. Details: docs/logging.md.
+
+## Metrics
+
+`GET /metrics` (admin address, token scope `metrics`) serves Prometheus text: `kernel_requests_total`, `kernel_request_duration_seconds`, feature on/off, circuit state, database pool, outbox backlog, event counts, `kernel_build_info`, and `go_*` / `process_*`. The `metrics:` section (or `KERNEL_METRICS_*`) sets the path, a listener of its own (`address`), latency `buckets`, and switches the runtime metrics or the endpoint off. Add a source with `kernel.WithMetrics(src)` (anything with `WritePrometheus(io.Writer)`). Alert rules and a Grafana dashboard are in `deploy/prometheus/`. Details: docs/metrics.md.
+
+## Runners (work that runs for the life of the process)
+
+A feature with `Run(ctx context.Context) error` (`sdk.Runner`) gets a goroutine: started after every `Init`, cancelled on shutdown and while the feature is switched off, started again after an error or panic (pause 1 s doubling to 1 m with jitter; `runners:` section or `KERNEL_RUNNERS_*`). `return nil` is a deliberate stop, `return sdk.Fatal(err)` is never restarted and makes `/readyz` 503. Call `sdk.Ready(ctx)` once connected; `RunnerSpec()` (`sdk.Specer`) sets name, restart policy, stop timeout and `RequireReady`. Rules: return soon after `ctx` is cancelled, make the work safe to repeat, every kernel instance runs its own copy. `sdk.Every(d, fn, onError)` is an interval runner. `RunnerSpec{Exclusive: true}` runs it on one kernel instance at a time (an `sdk.Locker`: Postgres advisory lock, Redis/Valkey key, or in-process; others show state `standby`; `runners.lock_ttl`, `lock_retry`; in a features process set `client.Config.Locker`). Test with `sdktest.StartRunner`. Runners also work in a features process (`client.Run`; `client.Config.Runners`). `kernelctl runners list`, `GET /admin/runners` (scope `runners:read`), `kernel_runner_*` metrics. Details: docs/runners.md.
+
+## Workflows (Temporal)
+
+`h.Workflow(sdk.Workflow{Name, Triggers, Run})` in `Init` declares a long-running, restart-safe process; `Run(w sdk.WorkflowContext, in []byte)` uses only `w.Call(feature, op, body)` (a step, retried on 5xx, 4xx comes back as `*sdk.Error`), `w.Sleep`, `w.WaitSignal(name, timeout) ([]byte, ok)`, `w.Now`, `w.ID`. **Determinism rules:** no `time.Now`, random numbers, goroutines, database or network calls inside `Run`; put them in an operation and call it. A step can run more than once: use `Request.Key` (`wf:<id>:<step>`) for idempotency. `Trigger{Topic, IDFrom, Signal}` starts a workflow (or signals one) from an event; the id must come from the payload (`IDFrom`), because events have no id. `h.Workflows().Start/Signal/Describe` start and control them. The kernel needs `temporal: {enabled: true, ...}` (or `TEMPORAL_*`), otherwise features that declare workflows do not start; production needs `temporal.tls.enabled`. A features process that declares workflows needs `client.Config.Workflows` (an `adapters/temporal` engine). Test with `sdktest.New` and `h.Engine()`. With tracing on, workflows join the request's trace. `kernelctl new workflow <feature> <name>`, `kernelctl workflows ...`, admin scopes `workflows:read|write`. Details: docs/workflows.md.
+
 ## Status codes
 
 401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`/`circuit_open`, 429 `rate_limited`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.

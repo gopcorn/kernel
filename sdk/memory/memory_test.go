@@ -75,3 +75,24 @@ func TestBusDeliversInOrder(t *testing.T) {
 		t.Fatalf("order = %q, want ab", got)
 	}
 }
+
+func TestLocker(t *testing.T) {
+	var _ sdk.Locker = (*memory.Locker)(nil)
+	l := memory.NewLocker()
+	a, ok, _ := l.TryLock(context.Background(), "x", time.Second)
+	if !ok {
+		t.Fatal("free lock")
+	}
+	if _, ok, _ := l.TryLock(context.Background(), "x", time.Second); ok {
+		t.Fatal("held lock was taken")
+	}
+	l.Break("x")
+	select {
+	case <-a.Lost():
+	default:
+		t.Fatal("Break must close Lost")
+	}
+	if _, ok, _ := l.TryLock(context.Background(), "x", time.Second); !ok {
+		t.Fatal("a broken lock must be free")
+	}
+}

@@ -19,6 +19,11 @@ test:
 	@for m in $(MODULES); do echo "== $$m"; (cd $$m && go test -race ./...) || exit 1; done
 
 # Rule 1: sdk imports nothing else from this repository
+# The kernel builds with any set of batteries left out (kernelctl build --without ...).
+lean:
+	cd cmd/kernel && go vet -tags without_mongodb,without_sqlite,without_kafka,without_rabbitmq,without_nats,without_streams,without_temporal,without_otel . \
+	  && go build -tags without_mongodb,without_sqlite,without_kafka,without_rabbitmq,without_nats,without_streams,without_temporal,without_otel -o /dev/null .
+
 # Rule 2: kernel only imports sdk (and itself)
 isolation:
 	@bad=$$(cd sdk && go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./... \
@@ -37,7 +42,7 @@ dev-up:
 	@$(MAKE) --no-print-directory dev-env PROFILES="$(PROFILES)"
 
 dev-down:
-	docker compose --profile kafka --profile rabbitmq --profile nats --profile mariadb --profile mongo down -v
+	docker compose --profile kafka --profile rabbitmq --profile nats --profile mariadb --profile mongo --profile temporal --profile prometheus down -v
 
 # The environment variables that point the kernel binary at the dev stack.
 dev-env:
@@ -49,5 +54,6 @@ dev-env:
 	  rabbitmq) echo "export RABBITMQ_URL='amqp://guest:guest@127.0.0.1:5672/'" ;; \
 	  nats)     echo "export NATS_URL='nats://127.0.0.1:4222'" ;; \
 	  mariadb)  echo "# MariaDB instead of Postgres: unset DATABASE_URL, then"; echo "export MARIADB_DSN='root:dev@tcp(127.0.0.1:3306)/'" ;; \
+	  temporal) echo "export TEMPORAL_ENABLED=true"; echo "export TEMPORAL_ADDRESS='127.0.0.1:7233'" ;; \
 	  mongo)    echo "# MongoDB instead of Postgres: unset DATABASE_URL, then"; echo "export MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0&directConnection=true'" ;; \
 	esac; done

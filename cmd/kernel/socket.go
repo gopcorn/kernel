@@ -67,6 +67,9 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 	// Tell the features process which checks this kernel enforces, so it can
 	// refuse to run its ops unprotected on a kernel that does not.
 	reply := &kernelv1.HelloReply{Enforces: []string{"requires", "headers", "guards", "sql", "enabled", "txpipe", "signed_url"}, Session: session}
+	if s.k.HasWorkflows() {
+		reply.Enforces = append(reply.Enforces, "workflows")
+	}
 
 	if started {
 		// The kernel runs already: the feature joins it in place of the one of the same name.

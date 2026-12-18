@@ -1,0 +1,19 @@
+# A scrape config for the kernel. The admin token needs the scope "metrics" (see
+# deploy/admin-tokens.example.json). Put the token in a file; never in this file.
+global:
+  scrape_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: kernel
+    metrics_path: /metrics            # or the path set in the metrics: section
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/kernel-metrics-token
+    # The admin address, or metrics.address when the kernel serves the metrics on their own port.
+    static_configs:
+      - targets: ["host.docker.internal:9090"]
+    # scheme: https
+    # tls_config: { ca_file: /etc/prometheus/ca.crt }

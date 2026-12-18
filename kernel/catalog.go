@@ -5,6 +5,7 @@ package kernel
 import (
 	"net/http"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -41,6 +42,9 @@ type featureCatalog struct {
 	Enabled   bool        `json:"enabled"`
 	Ops       []opInfo    `json:"ops"`
 	KeySpaces []spaceInfo `json:"key_spaces,omitempty"`
+	// Config is the effective value of every key in the feature's config section
+	// (features.<name>), with secrets shown as ***.
+	Config map[string]string `json:"config,omitempty"`
 }
 
 // GET /admin/catalog: every feature and operation, with the fields each accepts.
@@ -70,6 +74,7 @@ func (k *Kernel) catalog(w http.ResponseWriter, r *http.Request) {
 		for _, sp := range e.spaces {
 			fc.KeySpaces = append(fc.KeySpaces, spaceInfo{Name: sp.Name, TTLSeconds: int64(sp.TTL.Seconds()), Persistent: sp.Persistent})
 		}
+		fc.Config = k.featureConfigValues(name)
 		sort.Slice(fc.KeySpaces, func(i, j int) bool { return fc.KeySpaces[i].Name < fc.KeySpaces[j].Name })
 		sort.Slice(fc.Ops, func(i, j int) bool { return fc.Ops[i].Name < fc.Ops[j].Name })
 		out = append(out, fc)
@@ -119,4 +124,31 @@ func guardKinds(gs []sdk.Guard) []string {
 		out = append(out, g.Spec().Kind)
 	}
 	return out
+}
+
+// featureConfigValues lists the effective values of features.<name>, secrets hidden.
+func (k *Kernel) featureConfigValues(name string) map[string]string {
+	if k.cfg == nil {
+		return nil
+	}
+	prefix := "features." + name + "."
+	var out map[string]string
+	for _, l := range k.cfg.Leaves() {
+		if rest, ok := strings.CutPrefix(l.Path, prefix); ok {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[rest] = l.Value
+		}
+	}
+	return out
+}
+
+// GET /admin/info: which build and which config this kernel runs.
+func (k *Kernel) info(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{"version": k.build.version, "config_hash": k.build.config, "go_version": runtime.Version()}
+	if k.cfg != nil {
+		out["config_sources"] = k.cfg.Sources()
+	}
+	writeJSON(w, http.StatusOK, out)
 }

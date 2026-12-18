@@ -35,12 +35,21 @@ Scaffolding
                               (instead of downloading released versions)
         --no-get              do not run "go get" / "go mod tidy"
   kernelctl new feature <name>                add features/<name> to the project in the current directory
+  kernelctl new workflow <feature> <name>     add a workflow (and its test) to a feature
 
 Run
   kernelctl dev [--kernel <path>] [--addr :8080] [--admin-addr 127.0.0.1:9090]
                                               start the ready-made kernel and the features process of the
                                               project in the current directory; Ctrl-C stops both.
                                               Settings come from kernel.env (see kernel.env.example)
+
+Config
+  kernelctl config check <file>               check a kernel config file as the kernel would at startup
+  kernelctl config print <file>               every value and the layer it came from (secrets hidden)
+  kernelctl config diff <a> <b>               what differs between two files
+  kernelctl build --config <file> [-o bin] [--kernel-path <dir>] [--seal]
+                                              build the ready-made kernel with the file compiled into it
+        --seal                the file's values win over the environment; no external file is read
 
 Sign-in config
   kernelctl auth check [--no-env] <file>      check a KERNEL_AUTH_CONFIG file as the kernel would at startup
@@ -54,6 +63,12 @@ A running kernel (set KERNEL_URL, default http://127.0.0.1:8080, and KERNEL_ADMI
   kernelctl features tenant <name> <tenant> on|off|clear
                                               give one tenant its own switch (clear removes it)
   kernelctl ops [feature]                     list operations with their access level, required scopes and guards
+  kernelctl workflows [list]                  workflows of the kernel's engine: id, name, status
+  kernelctl workflows show <id>               one workflow with its result or error
+  kernelctl workflows signal <id> <signal> [json]
+                                              send a signal to a running workflow
+  kernelctl workflows terminate <id> [reason] stop a workflow (an audited admin change)
+  kernelctl runners list                      the runners of features: state, ready, restarts, last error
   kernelctl policy show                       the policy file in force (KERNEL_POLICY_FILE)
   kernelctl policy reload                     read the policy file again; a file with a mistake is refused
   kernelctl version

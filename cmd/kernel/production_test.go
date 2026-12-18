@@ -148,3 +148,38 @@ func TestProductionMariaDBEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionChecksTheConfigSections(t *testing.T) {
+	cases := map[string]struct {
+		file string
+		env  map[string]string
+		want string // "" means no problem
+	}{
+		"fine":                 {"log: {file: {mode: '0640'}}\nmetrics: {address: '10.0.0.5:9100'}\n", nil, ""},
+		"log readable by all":  {"log: {file: {mode: '0644'}}\n", nil, "log.file.mode 0644"},
+		"log mode from env":    {"", map[string]string{"KERNEL_LOG_FILE_MODE": "0666"}, "log.file.mode 0666"},
+		"metrics on every nic": {"metrics: {address: ':9100'}\n", nil, "metrics.address"},
+		"metrics 0.0.0.0":      {"metrics: {address: '0.0.0.0:9100'}\n", nil, "metrics.address"},
+		"metrics loopback":     {"metrics: {address: '127.0.0.1:9100'}\n", nil, ""},
+		"stop timeout":         {"runners: {stop_timeout: 45s}\n", nil, "runners.stop_timeout"},
+		"stop timeout env":     {"", map[string]string{"KERNEL_RUNNERS_STOP_TIMEOUT": "1m"}, "runners.stop_timeout"},
+		"per feature timeout":  {"runners: {per_feature: {orders: {stop_timeout: 2m}}}\n", nil, "per_feature.orders"},
+		"temporal without tls": {"temporal: {enabled: true}\n", nil, "temporal.tls.enabled"},
+		"temporal with tls":    {"temporal: {enabled: true, tls: {enabled: true}}\n", nil, ""},
+		"temporal off":         {"temporal: {enabled: false}\n", nil, ""},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := configProblems(load(t, c.file), envOf(c.env))
+			joined := strings.Join(got, "\n")
+			if (c.want == "") != (len(got) == 0) || (c.want != "" && !strings.Contains(joined, c.want)) {
+				t.Fatalf("problems = %q, want %q", joined, c.want)
+			}
+		})
+	}
+	// They reach the production refusal and are listed with the other problems.
+	_, err := checkEnvironment(envOf(safeEnv), facts{tls: true, adminSeparate: true, socket: safe.socket, config: []string{"metrics.address \":9100\" listens on every interface"}})
+	if err == nil || !strings.Contains(err.Error(), "metrics.address") {
+		t.Fatalf("got %v", err)
+	}
+}

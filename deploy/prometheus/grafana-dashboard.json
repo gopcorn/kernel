@@ -1,0 +1,31 @@
+{
+  "title": "gopcorn kernel",
+  "schemaVersion": 39,
+  "uid": "gopcorn-kernel",
+  "tags": ["kernel"],
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": { "list": [ { "name": "DS", "type": "datasource", "query": "prometheus" } ] },
+  "panels": [
+    { "id": 1, "type": "timeseries", "title": "Requests per second by status", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [ { "expr": "sum by (status) (rate(kernel_requests_total[5m]))", "legendFormat": "{{status}}" } ] },
+    { "id": 2, "type": "timeseries", "title": "p99 latency by operation", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 }, "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [ { "expr": "histogram_quantile(0.99, sum by (le, feature, op) (rate(kernel_request_duration_seconds_bucket[5m])))", "legendFormat": "{{feature}}.{{op}}" } ] },
+    { "id": 3, "type": "timeseries", "title": "In flight", "gridPos": { "h": 6, "w": 8, "x": 0, "y": 8 },
+      "targets": [ { "expr": "kernel_in_flight" } ] },
+    { "id": 4, "type": "timeseries", "title": "Outbox: unsent events", "gridPos": { "h": 6, "w": 8, "x": 8, "y": 8 },
+      "targets": [ { "expr": "sum by (topic) (kernel_outbox_unsent_events)", "legendFormat": "{{topic}}" } ] },
+    { "id": 5, "type": "timeseries", "title": "Outbox: oldest unsent", "gridPos": { "h": 6, "w": 8, "x": 16, "y": 8 }, "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [ { "expr": "max by (topic) (kernel_outbox_oldest_unsent_seconds)", "legendFormat": "{{topic}}" } ] },
+    { "id": 6, "type": "timeseries", "title": "Events handled, retried, dead-lettered", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "targets": [
+        { "expr": "sum(rate(kernel_events_handled_total[5m]))", "legendFormat": "handled" },
+        { "expr": "sum(rate(kernel_event_retries_total[5m]))", "legendFormat": "retries" },
+        { "expr": "sum(rate(kernel_event_dead_letters_total[5m]))", "legendFormat": "dead letters" } ] },
+    { "id": 7, "type": "timeseries", "title": "Database pool", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "targets": [ { "expr": "kernel_db_pool_connections", "legendFormat": "{{state}}" } ] },
+    { "id": 8, "type": "stat", "title": "Circuits open", "gridPos": { "h": 4, "w": 6, "x": 0, "y": 22 },
+      "targets": [ { "expr": "count(kernel_circuit_state == 1) or vector(0)" } ] },
+    { "id": 9, "type": "timeseries", "title": "Goroutines and memory", "gridPos": { "h": 8, "w": 18, "x": 6, "y": 22 },
+      "targets": [ { "expr": "go_goroutines", "legendFormat": "goroutines" }, { "expr": "go_memstats_alloc_bytes", "legendFormat": "heap bytes" } ] }
+  ]
+}

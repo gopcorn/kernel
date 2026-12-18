@@ -27,6 +27,7 @@ import (
 	"github.com/gopcorn/kernel/proto/limits"
 	"github.com/gopcorn/kernel/proto/peercred"
 	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // Config says where the two sockets are.
@@ -38,6 +39,23 @@ type Config struct {
 	// (KERNEL_SOCKET_TOKEN_FILE on the kernel). Empty means no secret.
 	SocketSecretFile string
 	Log              *slog.Logger
+	// FeatureConfig decodes a feature's own config section into into. Pass
+	// cfg.Feature from kernel/config.Config (it takes the feature's name and
+	// returns this function's shape), or nil when no feature reads config.
+	FeatureConfig func(feature string) func(into any) error
+	// Runners says how the features' Runners are restarted and stopped. The
+	// zero value uses the defaults (restart on failure, 1s to 1m pause, 30s stop timeout).
+	Runners runner.Config
+	// Locker is the lock that exclusive runners (RunnerSpec.Exclusive) use across
+	// several features processes: adapters/postgres.NewLocker or adapters/redis.NewLocker.
+	// Nil means an exclusive runner fails at start, unless every instance is one process.
+	Locker sdk.Locker
+	// Workflows is the engine that runs the workflows that the features of
+	// this process declare (adapters/temporal). Workflow code runs in the
+	// process that declares it, so a process whose features call Host.Workflow
+	// needs one. Without it, the features can still start and signal the
+	// workflows of the kernel's own engine through Host.Workflows.
+	Workflows sdk.WorkflowEngine
 }
 
 // Run starts the features, serves Invoke, says hello for each feature, and
@@ -72,9 +90,10 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	hosts := map[string]*host{}
 	typed := newTypedRegistry(kernel)
 	pipe := &atomic.Bool{}
+	kernelWF := &atomic.Bool{}
 	for _, f := range features {
-		h := &host{name: f.Name(), kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed, pipe: pipe,
-			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}}
+		h := &host{name: f.Name(), cfg: cfg.FeatureConfig, kernel: kernel, log: cfg.Log, ops: map[string]sdk.Op{}, typed: typed, pipe: pipe,
+			declared: map[string]bool{}, subs: map[string][]sdk.EventHandler{}, engine: cfg.Workflows, kernelWorkflows: kernelWF}
 		if v, ok := f.(sdk.Versioned); ok {
 			h.version = v.Version()
 		}
@@ -91,6 +110,10 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	}
 	typed.sealed = true
 	if err := typed.checkCycles(); err != nil {
+		return err
+	}
+	wfUsed, err := declareWorkflows(cfg, features, hosts)
+	if err != nil {
 		return err
 	}
 
@@ -140,6 +163,7 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 			}
 			sess.set(reply.GetSession()) // the next hello and every later call carry it
 			pipe.Store(slices.Contains(reply.GetEnforces(), "txpipe"))
+			kernelWF.Store(slices.Contains(reply.GetEnforces(), "workflows"))
 			if err := checkEnforced(h.name, h.ops, reply.GetEnforces()); err != nil {
 				return err
 			}
@@ -204,7 +228,18 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		return err
 	}
 
+	// 5. Start the runners of the features, now that every feature has joined.
+	// They run in this process and stop when ctx is cancelled. The kernel shows
+	// their state (see ReportRunners).
+	sup := startRunners(ctx, cfg, kernel, features, wfUsed)
 	<-ctx.Done()
+	if sup != nil {
+		stopCtx, stop := context.WithTimeout(context.Background(), 2*cfg.Runners.Defaults().StopTimeout)
+		defer stop()
+		if err := sup.Stop(stopCtx); err != nil {
+			cfg.Log.Error("shutdown", "err", err)
+		}
+	}
 	return nil
 }
 

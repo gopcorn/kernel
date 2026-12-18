@@ -9,18 +9,26 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
+	"sort"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/gopcorn/kernel/adapters/logging"
 	"github.com/gopcorn/kernel/adapters/mariadb"
 	"github.com/gopcorn/kernel/adapters/postgres"
+	"github.com/gopcorn/kernel/adapters/prometheus"
 	"github.com/gopcorn/kernel/adapters/redis"
+	"github.com/gopcorn/kernel/adapters/temporalcfg"
 	"github.com/gopcorn/kernel/kernel"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v1.2.3".
@@ -34,9 +42,20 @@ func main() {
 }
 
 func run(args []string) error {
+	// The config comes first: the settings in it supply the defaults of the flags below.
+	cfgPath := configPathFromArgs(args)
+	cfg, cfgErr := loadConfig(cfgPath, os.Environ())
+	if cfgErr == nil {
+		if _, err := applySettings(cfg, os.LookupEnv, func(k, v string) error { return os.Setenv(k, v) }, sealedBuild()); err != nil {
+			cfgErr = fmt.Errorf("config: %w", err)
+		}
+	}
 	fs := flag.NewFlagSet("kernel", flag.ContinueOnError)
 	addr := fs.String("addr", envOr("KERNEL_ADDR", ":8080"), "address to listen on (default: $KERNEL_ADDR or :8080)")
-	showVersion := fs.Bool("version", false, "print the version and exit")
+	showVersion := fs.Bool("version", false, "print the version and the hash of the config, and exit")
+	fs.String("config", cfgPath, "YAML file with settings, on top of the one compiled into the binary (default: $KERNEL_CONFIG)")
+	checkConfig := fs.Bool("check-config", false, "check the config as the kernel would at startup, print ok, and exit")
+	printConfig := fs.Bool("print-config", false, "print every config value and the layer it came from (secrets hidden), and exit")
 	adminAddr := fs.String("admin-addr", os.Getenv("KERNEL_ADMIN_ADDR"), "address for the admin API, the dashboard and /metrics (default: $KERNEL_ADMIN_ADDR; empty = on the main address)")
 	socket := fs.String("socket", os.Getenv("KERNEL_SOCKET"), "Unix socket for a features process (default: $KERNEL_SOCKET; empty = no features process)")
 	expect := fs.Int("expect", 0, "how many features must say hello on the socket before the kernel starts (0 = all features of the first features process)")
@@ -45,7 +64,26 @@ func run(args []string) error {
 		return err
 	}
 	if *showVersion {
-		fmt.Println(version)
+		if cfgErr != nil {
+			fmt.Println(version)
+		} else {
+			fmt.Printf("%s (config %s)%s\n", version, cfg.Hash(), withoutBatteries())
+		}
+		return nil
+	}
+	if cfgErr != nil {
+		return cfgErr
+	}
+	if err := validateConfig(cfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if *checkConfig {
+		fmt.Printf("config ok (%s)\n", cfg.Hash())
+		return nil
+	}
+	if *printConfig {
+		fmt.Printf("# layers, lowest first: %s\n", strings.Join(cfg.Sources(), ", "))
+		cfg.Print(os.Stdout, fileSettings...)
 		return nil
 	}
 
@@ -57,11 +95,39 @@ func run(args []string) error {
 		return err
 	}
 	// KERNEL_ENV=production refuses an unsafe setup; any other value leaves things as they were.
-	production, err := checkEnvironment(os.Getenv, facts{tls: cert != nil, adminSeparate: *adminAddr != "", socket: *socket})
+	production, err := checkEnvironment(os.Getenv, facts{tls: cert != nil, adminSeparate: *adminAddr != "", socket: *socket, config: configProblems(cfg, os.Getenv)})
 	if err != nil {
 		return err
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	// The logger comes from the log: section and KERNEL_LOG_* variables. With neither it is
+	// JSON on stderr at level info, as it always was.
+	var logCfg logging.Config
+	if err := cfg.Section("log", &logCfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := logCfg.ApplyEnv(os.Getenv); err != nil {
+		return err
+	}
+	lg, err := logging.New(logCfg, os.Stdout, os.Stderr)
+	if err != nil {
+		return err
+	}
+	defer lg.Close()
+	log := lg.Logger
+	slog.SetDefault(log) // so that the adapters, which log with slog.Default(), follow the same settings
+	var audit io.Writer
+	if lg.Audit != nil {
+		audit = lg.Audit
+	}
+	hupLogs := make(chan os.Signal, 1) // logrotate moves the file, then sends SIGHUP: write to the new one
+	signal.Notify(hupLogs, syscall.SIGHUP)
+	go func() {
+		for range hupLogs {
+			if err := lg.Reopen(); err != nil {
+				log.Error("log files were not reopened", "err", err)
+			}
+		}
+	}()
 	adminToken := os.Getenv("KERNEL_ADMIN_TOKEN")
 	if err := checkAdminToken(adminToken); err != nil {
 		return err
@@ -90,6 +156,8 @@ func run(args []string) error {
 	}
 	opts := []kernel.Option{
 		kernel.WithLogger(log),
+		kernel.WithConfig(cfg),
+		kernel.WithLogLevel(lg.Level),
 		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: adminToken, Scopes: []string{"*"}}),
 		kernel.WithAuthenticate(chain.Authenticate),
 		kernel.WithMetrics(chain),
@@ -99,7 +167,7 @@ func run(args []string) error {
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
 		opts = append(opts, kernel.WithPolicyFile(path))
 	}
-	opsOpts, closeOps, err := operations(ctx, log, adminToken)
+	opsOpts, closeOps, err := operations(ctx, log, adminToken, audit)
 	if err != nil {
 		return err
 	}
@@ -138,6 +206,7 @@ func run(args []string) error {
 		}
 		defer db.Close()
 		store := mariadb.New(db)
+		var maOutbox *mariadb.Outbox // set when KERNEL_MARIADB_OUTBOX=on, for the metrics
 		info.maria, info.mariaPng, isolation = store, func(c context.Context) error { return db.PingContext(c) }, "shared"
 		// Each feature gets its own database user for its SQL, so one feature cannot
 		// read the tables of another. The account in MARIADB_DSN needs CREATE USER
@@ -183,6 +252,7 @@ func run(args []string) error {
 				return err
 			}
 			mo := mariadb.NewOutbox(store, slog.Default())
+			maOutbox = mo
 			outbox = mariaOutbox{mo}
 			opts = append(opts, kernel.WithBus(outbox))
 		case "", "off":
@@ -190,6 +260,7 @@ func run(args []string) error {
 		default:
 			return errors.New("KERNEL_MARIADB_OUTBOX must be on or off")
 		}
+		opts = append(opts, kernel.WithMetrics(mariadb.NewMetrics(db, maOutbox)))
 	}
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		pool, err := postgres.Open(ctx, url, 10)
@@ -202,7 +273,10 @@ func run(args []string) error {
 		if err := store.SetupOutbox(ctx); err != nil {
 			return err
 		}
-		outbox = pgOutbox{postgres.NewOutbox(store, slog.Default())}
+		pgo := postgres.NewOutbox(store, slog.Default())
+		outbox = pgOutbox{pgo}
+		opts = append(opts, kernel.WithMetrics(postgres.NewMetrics(pool, pgo)))
+		opts = append(opts, kernel.WithLocker(postgres.NewLocker(pool))) // exclusive runners
 		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox),
 			kernel.WithReadinessCheck("postgres", func(ctx context.Context) error { return pool.Ping(ctx) }))
 		if flagsFile == "" { // shared, durable flags are the default with a database
@@ -243,7 +317,10 @@ func run(args []string) error {
 		if v := os.Getenv("KERNEL_CALLBACK_REPLAY"); v == "shared" { // one record of used callback URLs for all kernels
 			opts = append(opts, kernel.WithReplayStore(redis.NewReplayStore(rdb)))
 		}
-		opts = append(opts, kernel.WithCache(redis.New(rdb)))
+		opts = append(opts, kernel.WithCache(redis.New(rdb)), kernel.WithMetrics(redis.NewMetrics(rdb)))
+		if os.Getenv("DATABASE_URL") == "" { // Postgres is the first choice for the lock of an exclusive runner
+			opts = append(opts, kernel.WithLocker(redis.NewLocker(rdb)))
+		}
 		info.cache, info.cacheKind = func(c context.Context) error { return rdb.Ping(c).Err() }, "redis"
 		switch scope := os.Getenv("KERNEL_RATE_LIMIT_SCOPE"); scope {
 		case "shared":
@@ -264,6 +341,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if bus != nil {
+		opts = append(opts, kernel.WithMetrics(bus))
+	}
 	if bus != nil || outbox != nil {
 		opts = append(opts, kernel.WithEventSource(eventSource{outbox: outbox, bus: bus}))
 	}
@@ -276,6 +356,56 @@ func run(args []string) error {
 				SocketPrivate: *socket != "" && runtime.GOOS == "linux", SignIn: os.Getenv("KERNEL_AUTH_CONFIG") != "",
 				StorageIsolation: isolation}
 		}))
+	// Metrics: /metrics is on the admin address; the metrics: section can change its path, add a
+	// listener of its own, set the latency buckets, and switch the go_* and process_* metrics.
+	var metricsCfg prometheus.Config
+	if err := cfg.Section("metrics", &metricsCfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := metricsCfg.ApplyEnv(os.Getenv); err != nil {
+		return err
+	}
+	opts = append(opts, kernel.WithBuildInfo(version, cfg.Hash()))
+	var runnersCfg runner.Config
+	if err := cfg.Section("runners", &runnersCfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := runnersCfg.ApplyEnv(os.Getenv); err != nil {
+		return err
+	}
+	if runnersCfg.StopTimeout == 0 {
+		runnersCfg.StopTimeout = 10 * time.Second // inside the shutdown window (the library default is 30s)
+	}
+	opts = append(opts, kernel.WithRunners(runnersCfg))
+	// Temporal: when enabled, the kernel runs the workflows that features declare.
+	var temporalCfg temporalcfg.Config
+	if err := cfg.Section("temporal", &temporalCfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := temporalCfg.ApplyEnv(os.Getenv); err != nil {
+		return err
+	}
+	if temporalCfg.Enabled {
+		if err := setupTemporal(temporalCfg, log, &opts); err != nil {
+			return err
+		}
+		if !temporalCfg.TLS.Enabled { // production mode refuses this (see configProblems)
+			log.Warn("the connection to Temporal is not encrypted: set temporal.tls.enabled")
+		}
+	}
+	if !metricsCfg.On() {
+		opts = append(opts, kernel.WithoutMetrics())
+	} else {
+		if metricsCfg.Path != "" {
+			opts = append(opts, kernel.WithMetricsPath(metricsCfg.Path))
+		}
+		if len(metricsCfg.Buckets) > 0 {
+			opts = append(opts, kernel.WithLatencyBuckets(metricsCfg.Buckets...))
+		}
+		if metricsCfg.RuntimeOn() {
+			opts = append(opts, kernel.WithMetrics(prometheus.New(prometheus.Options{Runtime: true})))
+		}
+	}
 	k := kernel.New(opts...)
 	kref = k
 	// SIGHUP reads the secrets of the guards again (NAME_FILE variables), so that a
@@ -324,6 +454,9 @@ func run(args []string) error {
 		servers = append(servers, k.PublicServer(*addr), k.AdminServer(*adminAddr))
 	} else {
 		servers = append(servers, k.Server(*addr))
+	}
+	if metricsCfg.On() && metricsCfg.Address != "" {
+		servers = append(servers, k.MetricsServer(metricsCfg.Address))
 	}
 	if cert != nil {
 		for n, srv := range servers {
@@ -383,6 +516,35 @@ func run(args []string) error {
 			return fmt.Errorf("shutdown: %w", err)
 		}
 	}
+	// Runners were asked to stop when the drain began; wait for them.
+	if err := k.StopRunners(ctx); err != nil {
+		log.Error("shutdown", "err", err)
+	}
 	log.Info("stopped")
 	return nil
+}
+
+// withoutBatteries says which batteries were left out of this binary with
+// -tags without_NAME, as " without: kafka, otel", or "" when none were.
+func withoutBatteries() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	var out []string
+	for _, st := range bi.Settings {
+		if st.Key != "-tags" {
+			continue
+		}
+		for _, tag := range strings.Split(st.Value, ",") {
+			if name, ok := strings.CutPrefix(strings.TrimSpace(tag), "without_"); ok {
+				out = append(out, name)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	sort.Strings(out)
+	return " without: " + strings.Join(out, ", ")
 }

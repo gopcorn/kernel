@@ -362,3 +362,79 @@ func expect(t *testing.T, s sdk.Store, key, want string) {
 		t.Fatalf("Get(%q) = %q, %v; want %q", key, got, err, want)
 	}
 }
+
+// Locker checks an sdk.Locker. newLockers returns two lockers over one backend,
+// as two kernel instances would have: what one holds, the other cannot take.
+func Locker(t *testing.T, newLockers func(t *testing.T) (a, b sdk.Locker)) {
+	ctx := context.Background()
+	name := func(s string) string { return fmt.Sprintf("contract-%s-%d", s, time.Now().UnixNano()) }
+	take := func(t *testing.T, l sdk.Locker, n string) (sdk.Lease, bool) {
+		t.Helper()
+		ls, ok, err := l.TryLock(ctx, n, 3*time.Second)
+		if err != nil {
+			t.Fatalf("TryLock(%s): %v", n, err)
+		}
+		if ok {
+			t.Cleanup(func() { ls.Unlock(context.Background()) })
+		}
+		return ls, ok
+	}
+
+	t.Run("one holder at a time", func(t *testing.T) {
+		a, b := newLockers(t)
+		n := name("one")
+		if _, ok := take(t, a, n); !ok {
+			t.Fatal("a could not take a free lock")
+		}
+		if _, ok := take(t, b, n); ok {
+			t.Fatal("b took a lock that a holds")
+		}
+		if _, ok := take(t, a, n); ok {
+			t.Fatal("a took its own lock twice")
+		}
+	})
+	t.Run("unlock frees it", func(t *testing.T) {
+		a, b := newLockers(t)
+		n := name("free")
+		ls, ok := take(t, a, n)
+		if !ok {
+			t.Fatal("a could not take a free lock")
+		}
+		must(t, ls.Unlock(ctx))
+		must(t, ls.Unlock(ctx)) // twice is fine
+		if _, ok := take(t, b, n); !ok {
+			t.Fatal("b could not take the lock after a unlocked it")
+		}
+	})
+	t.Run("unlock by a stale lease does not free the new holder's lock", func(t *testing.T) {
+		a, b := newLockers(t)
+		n := name("stale")
+		old, _ := take(t, a, n)
+		must(t, old.Unlock(ctx))
+		if _, ok := take(t, b, n); !ok {
+			t.Fatal("b could not take the lock")
+		}
+		must(t, old.Unlock(ctx))
+		if _, ok := take(t, a, n); ok {
+			t.Fatal("an old lease released the lock of the new holder")
+		}
+	})
+	t.Run("names are independent", func(t *testing.T) {
+		a, b := newLockers(t)
+		if _, ok := take(t, a, name("x")); !ok {
+			t.Fatal("x")
+		}
+		if _, ok := take(t, b, name("y")); !ok {
+			t.Fatal("y")
+		}
+	})
+	t.Run("a held lease is not lost", func(t *testing.T) {
+		a, _ := newLockers(t)
+		ls, _ := take(t, a, name("held"))
+		select {
+		case <-ls.Lost():
+			t.Fatal("the lease was reported lost while held")
+		case <-time.After(1500 * time.Millisecond):
+		}
+	})
+}

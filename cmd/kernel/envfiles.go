@@ -6,15 +6,13 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/gopcorn/kernel/kernel/config"
 )
 
 // fileSettings are the settings that hold a secret. For each, NAME_FILE can name a file in place
 // of NAME, so that a secret manager can mount the value and it never shows in the environment.
-var fileSettings = []string{
-	"DATABASE_URL", "MARIADB_DSN", "MONGODB_URI", "REDIS_URL", "VALKEY_URL",
-	"RABBITMQ_URL", "NATS_URL", "STREAMS_URL",
-	"KERNEL_ADMIN_TOKEN", "KERNEL_JWT_SECRET", "KERNEL_USER_TOKEN", "KERNEL_MARIADB_SECRET",
-}
+var fileSettings = config.SecretSettings
 
 // applyFileSettings sets NAME from the file that NAME_FILE names, when NAME is not
 // set. A file that cannot be read stops the kernel. Secrets of guards are not

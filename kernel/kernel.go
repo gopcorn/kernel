@@ -15,8 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/gopcorn/kernel/kernel/config"
 	"github.com/gopcorn/kernel/sdk"
 	"github.com/gopcorn/kernel/sdk/memory"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // entry is what the kernel keeps about one feature.
@@ -86,10 +88,29 @@ type Kernel struct {
 
 	metrics       *metrics        // call counts, see metrics.go
 	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
+	metricsPath   string          // where /metrics is served; WithMetricsPath
+	metricsOff    bool            // WithoutMetrics
+	build         buildInfo       // WithBuildInfo
+	dupMu         sync.Mutex
+	dupWarned     map[string]bool // metric names already reported as repeated
 	inFlight      atomic.Int64    // requests running now
 	maxInFlight   atomic.Int64    // 0 means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
+
+	locker     sdk.Locker    // WithLocker
+	localLock  bool          // no WithLocker: the lock is in this process
+	runnerCfg  runner.Config // WithRunners
+	runnerFeat []sdk.Runner  // features that are Runners, collected by load
+	runnerName []string
+	runners    *runner.Supervisor // set by Start
+	workflows  sdk.WorkflowEngine // WithWorkflows
+	wfMu       sync.Mutex
+	wfDecls    []sdk.WorkflowDecl // declared by features in Init
+	remoteMu   sync.Mutex
+	remote     map[string]remoteReport // runner reports of features processes, by process
+	logLevel   *slog.LevelVar          // WithLogLevel; nil means the level cannot be changed while running
+	cfg        *config.Config          // WithConfig; nil means every feature gets the zero value of its config
 
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
@@ -137,6 +158,82 @@ func WithMetrics(sources ...MetricsSource) Option {
 	return func(k *Kernel) { k.metricSources = append(k.metricSources, sources...) }
 }
 
+// WithLocker sets the lock that exclusive runners use to run on one kernel
+// instance at a time: adapters/postgres.NewLocker or adapters/redis.NewLocker.
+// Without it the kernel uses an in-process lock, which only keeps one runner
+// per process.
+func WithLocker(l sdk.Locker) Option { return func(k *Kernel) { k.locker = l } }
+
+// WithRunners sets how the kernel restarts the Runners of features: the
+// restart policy, the pauses between starts and the stop timeout. See the
+// runners: section of the config.
+func WithRunners(c runner.Config) Option { return func(k *Kernel) { k.runnerCfg = c } }
+
+// WithConfig gives the kernel the loaded config. Each feature reads its own
+// part with Host.Config (the section features.<name>).
+func WithConfig(c *config.Config) Option { return func(k *Kernel) { k.cfg = c } }
+
+// WithLatencyBuckets sets the bounds, in seconds, of the histogram
+// kernel_request_duration_seconds. They must be positive and ascending. Call it
+// before any request is served.
+func WithLatencyBuckets(bounds ...float64) Option {
+	return func(k *Kernel) {
+		if len(bounds) > 0 {
+			k.metrics = newMetrics(append([]float64(nil), bounds...))
+		}
+	}
+}
+
+// ValidBuckets checks bounds for WithLatencyBuckets: at least one, all positive, ascending.
+func ValidBuckets(bounds []float64) error {
+	if len(bounds) == 0 {
+		return fmt.Errorf("buckets: give at least one bound")
+	}
+	prev := 0.0
+	for _, b := range bounds {
+		if b <= prev {
+			return fmt.Errorf("buckets: bounds must be positive and ascending, got %g after %g", b, prev)
+		}
+		prev = b
+	}
+	return nil
+}
+
+// WithMetricsPath serves /metrics at another path, for example "/-/metrics".
+func WithMetricsPath(path string) Option { return func(k *Kernel) { k.metricsPath = path } }
+
+// WithoutMetrics turns the metrics endpoint off.
+func WithoutMetrics() Option { return func(k *Kernel) { k.metricsOff = true } }
+
+type buildInfo struct{ version, config string }
+
+// WithBuildInfo adds kernel_build_info, so that a dashboard shows which version
+// and which config hash each kernel runs.
+func WithBuildInfo(version, configHash string) Option {
+	return func(k *Kernel) { k.build = buildInfo{version, configHash} }
+}
+
+// MetricsHandler serves only the metrics, with the same admin token check
+// (scope metrics) as /metrics on the admin address. Put it on its own listener
+// when the scraper should not reach the rest of the admin API.
+func (k *Kernel) MetricsHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+k.metricsRoute(), k.adminOnly("metrics", k.prometheus))
+	return mux
+}
+
+// MetricsServer is like AdminServer, but it serves only the metrics.
+func (k *Kernel) MetricsServer(addr string) *http.Server {
+	return k.serverFor(addr, k.MetricsHandler())
+}
+
+func (k *Kernel) metricsRoute() string {
+	if k.metricsPath == "" {
+		return "/metrics"
+	}
+	return k.metricsPath
+}
+
 // WithMaxInFlight limits how many HTTP requests run at once. Beyond that the
 // kernel answers 503 straight away instead of queueing without end.
 func WithMaxInFlight(n int) Option {
@@ -148,7 +245,7 @@ func New(opts ...Option) *Kernel {
 	k := &Kernel{
 		features:  map[string]*entry{},
 		subs:      map[string]*subscription{},
-		metrics:   newMetrics(),
+		metrics:   newMetrics(nil),
 		providers: map[reflect.Type]provider{},
 		edges:     map[string]map[string]bool{},
 		maxBody:   1 << 20,
@@ -175,10 +272,11 @@ func New(opts ...Option) *Kernel {
 	for _, opt := range opts {
 		opt(k)
 	}
-	k.log = slog.New(requestIDHandler{k.log.Handler()}) // every log line carries the request ID
+	k.log = slog.New(requestIDHandler{k.log.Handler(), k.traceID}) // every log line carries the request ID, and the trace ID when there is one
 	if k.replay == nil {
 		k.replay = newMemoryReplay(k.now)
 	}
+	k.metricSources = append(k.metricSources, runnerMetrics{k})
 	k.routes()
 	return k
 }
@@ -208,6 +306,7 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/features", k.adminOnly("read", k.listFeatures))
 	k.route(adm, "PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
 	k.route(adm, "PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
+	k.route(adm, "GET /admin/info", k.adminOnly("read", k.info))
 	k.route(adm, "GET /admin/catalog", k.adminOnly("read", k.catalog))
 	k.route(adm, "GET /admin/policy", k.adminOnly("read", k.showPolicy))
 	k.route(adm, "GET /admin/whoami", k.whoami)
@@ -215,7 +314,9 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
 	k.route(adm, "GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
 	k.route(adm, "GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
-	k.route(adm, "GET /metrics", k.adminOnly("metrics", k.prometheus))
+	if !k.metricsOff {
+		k.route(adm, "GET "+k.metricsRoute(), k.adminOnly("metrics", k.prometheus))
+	}
 	k.route(adm, "GET /admin/processes", k.adminOnly("read", k.listProcesses))
 	k.route(adm, "GET /admin/audit", k.adminOnly("read", k.showAudit))
 	k.route(adm, "GET /admin/events", k.adminOnly("read", k.showEvents))
@@ -229,6 +330,13 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/limits", k.adminOnly("read", k.showLimits))
 	k.route(adm, "PUT /admin/limits", k.adminOnly("limits:write", k.setLimits))
 	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
+	k.route(adm, "GET /admin/workflows", k.adminOnly("workflows:read", k.listWorkflows))
+	k.route(adm, "GET /admin/workflows/{id}", k.adminOnly("workflows:read", k.describeWorkflow))
+	k.route(adm, "POST /admin/workflows/{id}/signal/{name}", k.adminOnly("workflows:write", k.signalWorkflow))
+	k.route(adm, "POST /admin/workflows/{id}/terminate", k.adminOnly("workflows:write", k.terminateWorkflow))
+	k.route(adm, "GET /admin/runners", k.adminOnly("runners:read", k.listRunners))
+	k.route(adm, "GET /admin/log-level", k.adminOnly("read", k.showLogLevel))
+	k.route(adm, "PUT /admin/log-level", k.adminOnly("log:write", k.setLogLevel))
 	k.route(pub, "POST /v1/{feature}/{op}", k.serveOp)
 	// Health checks are on both: a load balancer uses the public port, and an
 	// operator who reaches only the admin port still sees them.
@@ -267,6 +375,10 @@ func (k *Kernel) Start() error {
 		return err
 	}
 	k.sealed = true
+	if err := k.startWorkflows(); err != nil {
+		return err
+	}
+	k.startRunners()
 	k.ready.Store(true)
 	return nil
 }
@@ -312,7 +424,16 @@ func (k *Kernel) load(fs ...sdk.Feature) (err error) {
 			return err
 		}
 	}
-	return k.checkCycles()
+	if err := k.checkCycles(); err != nil {
+		return err
+	}
+	for _, f := range fs {
+		if r, ok := f.(sdk.Runner); ok {
+			k.runnerFeat = append(k.runnerFeat, r)
+			k.runnerName = append(k.runnerName, f.Name())
+		}
+	}
+	return nil
 }
 
 // guarded runs fn. A panic (a duplicate operation, a Require nobody

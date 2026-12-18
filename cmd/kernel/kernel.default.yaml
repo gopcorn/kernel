@@ -1,0 +1,68 @@
+# The config that is compiled into the kernel binary.
+#
+# Everything is commented out, so a kernel built from this file behaves as it
+# always did. To compile your own settings in, copy this file, edit it, and run
+#
+#     kernelctl build --config my.yaml -o ./kernel
+#
+# Layers, lowest first: this file, a file named by -config or KERNEL_CONFIG,
+# environment variables, flags. A higher layer wins, key by key.
+#
+# A file never holds a secret. For a secret use the key with _env or _file added
+# (password_env: NAME, token_file: /path), or the NAME_FILE setting below.
+# `kernel -print-config` shows every value and the layer it came from.
+
+# settings:                       # any variable the kernel reads from the environment
+#   KERNEL_ADDR: ":8080"
+#   KERNEL_ADMIN_ADDR: "127.0.0.1:9090"
+#   KERNEL_RATE_LIMIT: "100:200"
+#   DATABASE_URL_FILE: /run/secrets/database-url
+
+# log:                            # see docs/logging.md
+#   level: info                   # debug | info | warn | error
+#   format: json                  # json | text
+#   output: stderr                # stderr | stdout | file | both
+#   file:
+#     path: /var/log/kernel/kernel.log
+#     max_size_mb: 100
+#     max_age_days: 14
+#     max_backups: 10
+#     compress: true
+#   audit_file: /var/log/kernel/audit.log
+
+# metrics:                        # see docs/metrics.md
+#   enabled: true
+#   path: /metrics
+#   address: ""                   # also serve only the metrics on their own listener
+#   runtime: true                 # go_* and process_* metrics
+#   buckets: [0.005, 0.025, 0.1, 0.5, 1, 5]
+
+# runners:                        # features that implement sdk.Runner; see docs/runners.md
+#   restart: on_failure           # on_failure, always or never
+#   backoff_min: 1s               # pause before the first restart; doubles up to backoff_max
+#   backoff_max: 1m
+#   stable_after: 1m              # a run this long resets the pause
+#   lock_ttl: 15s                 # exclusive runners: how long a lock outlives a crashed holder
+#   lock_retry: 3s                # exclusive runners: how often a standby instance tries to take over
+#   stop_timeout: 30s             # how long to wait for Run to return after cancelling it
+#   per_feature:
+#     orders: { restart: never, stop_timeout: 10s }
+
+# temporal:                       # workflows that features declare; see docs/workflows.md
+#   enabled: false
+#   address: 127.0.0.1:7233
+#   namespace: default
+#   task_queue: kernel            # one per environment
+#   tls:
+#     enabled: true               # required with KERNEL_ENV=production
+#     ca_file: /etc/kernel/temporal-ca.pem
+#     cert_file: /etc/kernel/temporal.crt
+#     key_file: /etc/kernel/temporal.key
+#   api_key_file: /run/secrets/temporal_api_key
+#   step_timeout: 30s             # one attempt of a step
+#   step_attempts: 10             # attempts for a failure that a retry can fix
+#   max_concurrent_activities: 0  # 0 is the SDK default
+
+# features:                       # one section for each feature, read with h.Config(&cfg)
+#   payments:
+#     timeout: 10s
