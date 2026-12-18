@@ -4,10 +4,13 @@ package broker
 
 import (
 	"context"
+	"io"
 	"log/slog"
+	"sort"
 	"sync"
 	"time"
 
+	"github.com/gopcorn/kernel/adapters/internal/promtext"
 	"github.com/gopcorn/kernel/sdk"
 )
 
@@ -69,6 +72,8 @@ type Bus struct {
 type TopicCounts struct {
 	Retries     int64 // times a handler failed and was tried again
 	DeadLetters int64 // events moved to the dead-letter topic
+	Published   int64 // events this process published
+	Handled     int64 // handler runs that succeeded
 }
 
 // Counts returns what the bus counted for each topic.
@@ -123,10 +128,16 @@ func NewBus(ctx context.Context, inner sdk.Bus, b Broker, opt Options) *Bus {
 func (x *Bus) Durable() {}
 
 func (x *Bus) Publish(ctx context.Context, e sdk.Event) error {
+	var err error
 	if x.inner != nil {
-		return x.inner.Publish(ctx, e)
+		err = x.inner.Publish(ctx, e)
+	} else {
+		err = x.b.Publish(ctx, Message{Topic: e.Topic, Payload: e.Payload})
 	}
-	return x.b.Publish(ctx, Message{Topic: e.Topic, Payload: e.Payload})
+	if err == nil {
+		x.count(e.Topic, func(c *TopicCounts) { c.Published++ })
+	}
+	return err
 }
 
 // Relay publishes one stored event to the broker. Give it to the outbox as its
@@ -180,6 +191,7 @@ func (x *Bus) attempt(ctx context.Context, h sdk.EventHandler, m Message) (err e
 	for i := 1; i <= x.opt.MaxAttempts; i++ {
 		err = safely(ctx, h, sdk.Event{Topic: m.Topic, Payload: m.Payload})
 		if err == nil {
+			x.count(m.Topic, func(c *TopicCounts) { c.Handled++ })
 			return nil
 		}
 		x.opt.Log.Warn("event handler failed", "topic", m.Topic, "attempt", i, "err", err)
@@ -260,4 +272,29 @@ func Replay(ctx context.Context, b Broker, topic, group string, idle time.Durati
 	mu.Lock()
 	defer mu.Unlock()
 	return n, firstErr
+}
+
+// WritePrometheus makes the bus a kernel.MetricsSource: events published,
+// handled, retried and dead-lettered, for each topic, since the process started.
+func (x *Bus) WritePrometheus(w io.Writer) {
+	counts := x.Counts()
+	topics := make([]string, 0, len(counts))
+	for t := range counts {
+		topics = append(topics, t)
+	}
+	sort.Strings(topics)
+	for _, m := range []struct {
+		name, help string
+		get        func(TopicCounts) int64
+	}{
+		{"kernel_events_published_total", "Events published by this kernel, by topic.", func(c TopicCounts) int64 { return c.Published }},
+		{"kernel_events_handled_total", "Event handler runs that succeeded, by topic.", func(c TopicCounts) int64 { return c.Handled }},
+		{"kernel_event_retries_total", "Times an event handler failed and was tried again, by topic.", func(c TopicCounts) int64 { return c.Retries }},
+		{"kernel_event_dead_letters_total", "Events moved to the dead-letter topic, by topic.", func(c TopicCounts) int64 { return c.DeadLetters }},
+	} {
+		promtext.Family(w, m.name, "counter", m.help)
+		for _, t := range topics {
+			promtext.Sample(w, m.name, float64(m.get(counts[t])), "topic", t)
+		}
+	}
 }

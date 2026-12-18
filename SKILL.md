@@ -189,6 +189,10 @@ A feature reads its own settings with `h.Config(&cfg)` in `Init` (section `featu
 
 Default: JSON lines on stderr at info. The `log:` section of the config file or `KERNEL_LOG_LEVEL`, `_FORMAT`, `_OUTPUT` (stderr, stdout, file, both), `KERNEL_LOG_FILE`, `_MAX_SIZE_MB`, `_MAX_AGE_DAYS`, `_MAX_BACKUPS`, `_COMPRESS`, `KERNEL_AUDIT_LOG` change it. Rotation is by size, age and count with gzip; SIGHUP reopens files. `PUT /admin/log-level` (scope `log:write`) changes the level while running. Lines carry `request_id` and `trace_id`; secrets-looking attribute names are masked. In a feature, log with `h.Log().InfoContext(ctx, ...)` and never log secrets. Details: docs/logging.md.
 
+## Metrics
+
+`GET /metrics` (admin address, token scope `metrics`) serves Prometheus text: `kernel_requests_total`, `kernel_request_duration_seconds`, feature on/off, circuit state, database pool, outbox backlog, event counts, `kernel_build_info`, and `go_*` / `process_*`. The `metrics:` section (or `KERNEL_METRICS_*`) sets the path, a listener of its own (`address`), latency `buckets`, and switches the runtime metrics or the endpoint off. Add a source with `kernel.WithMetrics(src)` (anything with `WritePrometheus(io.Writer)`). Alert rules and a Grafana dashboard are in `deploy/prometheus/`. Details: docs/metrics.md.
+
 ## Status codes
 
 401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`/`circuit_open`, 429 `rate_limited`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/gopcorn/kernel/adapters/logging"
+	"github.com/gopcorn/kernel/adapters/prometheus"
 	"github.com/gopcorn/kernel/kernel/config"
 )
 
@@ -143,6 +144,10 @@ func validateConfig(c *config.Config) error {
 	}
 	var lc logging.Config
 	if err := c.Section("log", &lc); err != nil {
+		return err
+	}
+	var mc prometheus.Config
+	if err := c.Section("metrics", &mc); err != nil {
 		return err
 	}
 	return nil

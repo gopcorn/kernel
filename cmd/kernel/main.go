@@ -22,6 +22,7 @@ import (
 	"github.com/gopcorn/kernel/adapters/logging"
 	"github.com/gopcorn/kernel/adapters/mariadb"
 	"github.com/gopcorn/kernel/adapters/postgres"
+	"github.com/gopcorn/kernel/adapters/prometheus"
 	"github.com/gopcorn/kernel/adapters/redis"
 	"github.com/gopcorn/kernel/kernel"
 )
@@ -201,6 +202,7 @@ func run(args []string) error {
 		}
 		defer db.Close()
 		store := mariadb.New(db)
+		var maOutbox *mariadb.Outbox // set when KERNEL_MARIADB_OUTBOX=on, for the metrics
 		info.maria, info.mariaPng, isolation = store, func(c context.Context) error { return db.PingContext(c) }, "shared"
 		// Each feature gets its own database user for its SQL, so one feature cannot
 		// read the tables of another. The account in MARIADB_DSN needs CREATE USER
@@ -246,6 +248,7 @@ func run(args []string) error {
 				return err
 			}
 			mo := mariadb.NewOutbox(store, slog.Default())
+			maOutbox = mo
 			outbox = mariaOutbox{mo}
 			opts = append(opts, kernel.WithBus(outbox))
 		case "", "off":
@@ -253,6 +256,7 @@ func run(args []string) error {
 		default:
 			return errors.New("KERNEL_MARIADB_OUTBOX must be on or off")
 		}
+		opts = append(opts, kernel.WithMetrics(mariadb.NewMetrics(db, maOutbox)))
 	}
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		pool, err := postgres.Open(ctx, url, 10)
@@ -265,7 +269,9 @@ func run(args []string) error {
 		if err := store.SetupOutbox(ctx); err != nil {
 			return err
 		}
-		outbox = pgOutbox{postgres.NewOutbox(store, slog.Default())}
+		pgo := postgres.NewOutbox(store, slog.Default())
+		outbox = pgOutbox{pgo}
+		opts = append(opts, kernel.WithMetrics(postgres.NewMetrics(pool, pgo)))
 		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox),
 			kernel.WithReadinessCheck("postgres", func(ctx context.Context) error { return pool.Ping(ctx) }))
 		if flagsFile == "" { // shared, durable flags are the default with a database
@@ -306,7 +312,7 @@ func run(args []string) error {
 		if v := os.Getenv("KERNEL_CALLBACK_REPLAY"); v == "shared" { // one record of used callback URLs for all kernels
 			opts = append(opts, kernel.WithReplayStore(redis.NewReplayStore(rdb)))
 		}
-		opts = append(opts, kernel.WithCache(redis.New(rdb)))
+		opts = append(opts, kernel.WithCache(redis.New(rdb)), kernel.WithMetrics(redis.NewMetrics(rdb)))
 		info.cache, info.cacheKind = func(c context.Context) error { return rdb.Ping(c).Err() }, "redis"
 		switch scope := os.Getenv("KERNEL_RATE_LIMIT_SCOPE"); scope {
 		case "shared":
@@ -327,6 +333,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if bus != nil {
+		opts = append(opts, kernel.WithMetrics(bus))
+	}
 	if bus != nil || outbox != nil {
 		opts = append(opts, kernel.WithEventSource(eventSource{outbox: outbox, bus: bus}))
 	}
@@ -339,6 +348,29 @@ func run(args []string) error {
 				SocketPrivate: *socket != "" && runtime.GOOS == "linux", SignIn: os.Getenv("KERNEL_AUTH_CONFIG") != "",
 				StorageIsolation: isolation}
 		}))
+	// Metrics: /metrics is on the admin address; the metrics: section can change its path, add a
+	// listener of its own, set the latency buckets, and switch the go_* and process_* metrics.
+	var metricsCfg prometheus.Config
+	if err := cfg.Section("metrics", &metricsCfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := metricsCfg.ApplyEnv(os.Getenv); err != nil {
+		return err
+	}
+	opts = append(opts, kernel.WithBuildInfo(version, cfg.Hash()))
+	if !metricsCfg.On() {
+		opts = append(opts, kernel.WithoutMetrics())
+	} else {
+		if metricsCfg.Path != "" {
+			opts = append(opts, kernel.WithMetricsPath(metricsCfg.Path))
+		}
+		if len(metricsCfg.Buckets) > 0 {
+			opts = append(opts, kernel.WithLatencyBuckets(metricsCfg.Buckets...))
+		}
+		if metricsCfg.RuntimeOn() {
+			opts = append(opts, kernel.WithMetrics(prometheus.New(prometheus.Options{Runtime: true})))
+		}
+	}
 	k := kernel.New(opts...)
 	kref = k
 	// SIGHUP reads the secrets of the guards again (NAME_FILE variables), so that a
@@ -387,6 +419,9 @@ func run(args []string) error {
 		servers = append(servers, k.PublicServer(*addr), k.AdminServer(*adminAddr))
 	} else {
 		servers = append(servers, k.Server(*addr))
+	}
+	if metricsCfg.On() && metricsCfg.Address != "" {
+		servers = append(servers, k.MetricsServer(metricsCfg.Address))
 	}
 	if cert != nil {
 		for n, srv := range servers {

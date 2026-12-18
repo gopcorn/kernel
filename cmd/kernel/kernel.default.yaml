@@ -30,8 +30,12 @@
 #     compress: true
 #   audit_file: /var/log/kernel/audit.log
 
-# metrics:
-#   runtime: true
+# metrics:                        # see docs/metrics.md
+#   enabled: true
+#   path: /metrics
+#   address: ""                   # also serve only the metrics on their own listener
+#   runtime: true                 # go_* and process_* metrics
+#   buckets: [0.005, 0.025, 0.1, 0.5, 1, 5]
 
 # runners:
 #   restart: on_failure

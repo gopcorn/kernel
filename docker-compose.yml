@@ -6,7 +6,7 @@
 #   make dev-env                         print the environment variables that point the kernel at them
 #   make dev-down                        stop and delete everything (including data)
 #
-# Profiles: kafka, rabbitmq, nats, mariadb, mongo.
+# Profiles: kafka, rabbitmq, nats, mariadb, mongo, prometheus (Prometheus on 127.0.0.1:9091 with the kernel's alert rules).
 
 name: gopcorn-kernel-dev
 
@@ -85,3 +85,12 @@ services:
       interval: 5s
       timeout: 10s
       retries: 20
+
+  prometheus:
+    profiles: ["prometheus"]
+    image: prom/prometheus:v3.5.0
+    # Put the admin token (scope metrics) in deploy/prometheus/kernel-metrics-token, one line, no newline at the end.
+    volumes:
+      - ./deploy/prometheus:/etc/prometheus:ro
+    ports: ["127.0.0.1:9091:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]

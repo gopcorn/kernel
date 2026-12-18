@@ -87,6 +87,11 @@ type Kernel struct {
 
 	metrics       *metrics        // call counts, see metrics.go
 	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
+	metricsPath   string          // where /metrics is served; WithMetricsPath
+	metricsOff    bool            // WithoutMetrics
+	build         buildInfo       // WithBuildInfo
+	dupMu         sync.Mutex
+	dupWarned     map[string]bool // metric names already reported as repeated
 	inFlight      atomic.Int64    // requests running now
 	maxInFlight   atomic.Int64    // 0 means no limit; see WithMaxInFlight
 
@@ -145,6 +150,67 @@ func WithMetrics(sources ...MetricsSource) Option {
 // part with Host.Config (the section features.<name>).
 func WithConfig(c *config.Config) Option { return func(k *Kernel) { k.cfg = c } }
 
+// WithLatencyBuckets sets the bounds, in seconds, of the histogram
+// kernel_request_duration_seconds. They must be positive and ascending. Call it
+// before any request is served.
+func WithLatencyBuckets(bounds ...float64) Option {
+	return func(k *Kernel) {
+		if len(bounds) > 0 {
+			k.metrics = newMetrics(append([]float64(nil), bounds...))
+		}
+	}
+}
+
+// ValidBuckets checks bounds for WithLatencyBuckets: at least one, all positive, ascending.
+func ValidBuckets(bounds []float64) error {
+	if len(bounds) == 0 {
+		return fmt.Errorf("buckets: give at least one bound")
+	}
+	prev := 0.0
+	for _, b := range bounds {
+		if b <= prev {
+			return fmt.Errorf("buckets: bounds must be positive and ascending, got %g after %g", b, prev)
+		}
+		prev = b
+	}
+	return nil
+}
+
+// WithMetricsPath serves /metrics at another path, for example "/-/metrics".
+func WithMetricsPath(path string) Option { return func(k *Kernel) { k.metricsPath = path } }
+
+// WithoutMetrics turns the metrics endpoint off.
+func WithoutMetrics() Option { return func(k *Kernel) { k.metricsOff = true } }
+
+type buildInfo struct{ version, config string }
+
+// WithBuildInfo adds kernel_build_info, so that a dashboard shows which version
+// and which config hash each kernel runs.
+func WithBuildInfo(version, configHash string) Option {
+	return func(k *Kernel) { k.build = buildInfo{version, configHash} }
+}
+
+// MetricsHandler serves only the metrics, with the same admin token check
+// (scope metrics) as /metrics on the admin address. Put it on its own listener
+// when the scraper should not reach the rest of the admin API.
+func (k *Kernel) MetricsHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+k.metricsRoute(), k.adminOnly("metrics", k.prometheus))
+	return mux
+}
+
+// MetricsServer is like AdminServer, but it serves only the metrics.
+func (k *Kernel) MetricsServer(addr string) *http.Server {
+	return k.serverFor(addr, k.MetricsHandler())
+}
+
+func (k *Kernel) metricsRoute() string {
+	if k.metricsPath == "" {
+		return "/metrics"
+	}
+	return k.metricsPath
+}
+
 // WithMaxInFlight limits how many HTTP requests run at once. Beyond that the
 // kernel answers 503 straight away instead of queueing without end.
 func WithMaxInFlight(n int) Option {
@@ -156,7 +222,7 @@ func New(opts ...Option) *Kernel {
 	k := &Kernel{
 		features:  map[string]*entry{},
 		subs:      map[string]*subscription{},
-		metrics:   newMetrics(),
+		metrics:   newMetrics(nil),
 		providers: map[reflect.Type]provider{},
 		edges:     map[string]map[string]bool{},
 		maxBody:   1 << 20,
@@ -223,7 +289,9 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
 	k.route(adm, "GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
 	k.route(adm, "GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
-	k.route(adm, "GET /metrics", k.adminOnly("metrics", k.prometheus))
+	if !k.metricsOff {
+		k.route(adm, "GET "+k.metricsRoute(), k.adminOnly("metrics", k.prometheus))
+	}
 	k.route(adm, "GET /admin/processes", k.adminOnly("read", k.listProcesses))
 	k.route(adm, "GET /admin/audit", k.adminOnly("read", k.showAudit))
 	k.route(adm, "GET /admin/events", k.adminOnly("read", k.showEvents))
