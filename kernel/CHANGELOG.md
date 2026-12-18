@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.2.0](https://github.com/gopcorn/kernel/compare/kernel/v1.1.2...kernel/v1.2.0) (2026-12-18)
+
+
+### Features
+
+* config file, logs, metrics, runners, workflows, exclusive runners, leaner builds ([b783db5](https://github.com/gopcorn/kernel/commit/b783db50e2779ff704bcea4d640aad277ba04073))
+* configurable logging with rotation, audit rotation, runtime log level ([e5fd90f](https://github.com/gopcorn/kernel/commit/e5fd90fde46d38c1680f033a0e0f536ab558738d))
+* exclusive runners, one kernel instance at a time through a Postgres, Redis or in-process lock ([aacad92](https://github.com/gopcorn/kernel/commit/aacad92c90b5d0f8b386bb730f69f87d67a9147a))
+* layered config, per-feature config and config compiled into the binary ([2e12995](https://github.com/gopcorn/kernel/commit/2e129952ae41890c4dcd2f7885c582d2cd75e43f))
+* production checks for the new sections, /admin/info, feature config in the catalog, docs ([88e021a](https://github.com/gopcorn/kernel/commit/88e021ae4e3c8984f8bc0ea54215d6f16e6366fb))
+* Prometheus metrics beyond requests ([17e9838](https://github.com/gopcorn/kernel/commit/17e98383e91401ba05be481cd33c284db8b9b92d))
+* Runner, the supervised background work of a feature ([93a60f4](https://github.com/gopcorn/kernel/commit/93a60f436e80ee5f4ea0e7129806b423cfd26e15))
+* workflows in the sdk, the kernel and the features process ([6be1724](https://github.com/gopcorn/kernel/commit/6be1724dd80c1da513c20957d1313b0b577f1c47))
+
 ## [1.1.2](https://github.com/gopcorn/kernel/compare/kernel/v1.1.1...kernel/v1.1.2) (2026-12-16)
 
 
