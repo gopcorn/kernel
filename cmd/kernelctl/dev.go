@@ -7,13 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -22,12 +23,13 @@ import (
 // stops both when either ends or when the user presses Ctrl-C.
 func runDev(args []string, out io.Writer) error {
 	var kernelBin, addr, adminAddr string
-	pos, err := parseFlags(args, map[string]*string{"kernel": &kernelBin, "addr": &addr, "admin-addr": &adminAddr}, nil)
+	var noWatch bool
+	pos, err := parseFlags(args, map[string]*string{"kernel": &kernelBin, "addr": &addr, "admin-addr": &adminAddr}, map[string]*bool{"no-watch": &noWatch})
 	if err != nil {
 		return err
 	}
 	if len(pos) != 0 {
-		return errors.New("usage: kernelctl dev [--kernel <path>] [--addr :8080] [--admin-addr 127.0.0.1:9090]")
+		return errors.New("usage: kernelctl dev [--kernel <path>] [--addr :8080] [--admin-addr 127.0.0.1:9090] [--no-watch]")
 	}
 	if _, err := os.Stat("cmd/features/main.go"); err != nil {
 		return errors.New("cmd/features/main.go not found: run this in a project made with `kernelctl new project`")
@@ -47,12 +49,22 @@ func runDev(args []string, out io.Writer) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	kSock, fSock, bin := filepath.Join(dir, "k.sock"), filepath.Join(dir, "f.sock"), filepath.Join(dir, "features")
+	kSock, fSock := filepath.Join(dir, "k.sock"), filepath.Join(dir, "f.sock")
 
-	build := exec.Command("go", "build", "-o", bin, "./cmd/features")
-	build.Stdout, build.Stderr = os.Stdout, os.Stderr
-	if err := build.Run(); err != nil {
-		return fmt.Errorf("build ./cmd/features: %w", err)
+	gen := 0
+	buildFeatures := func() (string, error) {
+		gen++
+		bin := filepath.Join(dir, fmt.Sprintf("features-%d", gen))
+		build := exec.Command("go", "build", "-o", bin, "./cmd/features")
+		build.Stdout, build.Stderr = os.Stdout, os.Stderr
+		if err := build.Run(); err != nil {
+			return "", fmt.Errorf("build ./cmd/features: %w", err)
+		}
+		return bin, nil
+	}
+	bin, err := buildFeatures()
+	if err != nil {
+		return err
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -67,57 +79,165 @@ func runDev(args []string, out io.Writer) error {
 	}
 	kernelCmd := exec.Command(kernelBin, kargs...)
 	kernelCmd.Env = env
-	featuresCmd := exec.Command(bin)
-	featuresCmd.Env = append(append([]string{}, env...), "KERNEL_SOCKET="+kSock, "FEATURES_SOCKET="+fSock)
-	for _, c := range []*exec.Cmd{kernelCmd, featuresCmd} {
+	kernelCmd.Stdout, kernelCmd.Stderr = os.Stdout, os.Stderr
+	featEnv := append(append([]string{}, env...), "KERNEL_SOCKET="+kSock, "FEATURES_SOCKET="+fSock)
+	// startFeatures starts one features process. Its channel closes when it exits.
+	startFeatures := func(bin string) (*exec.Cmd, chan struct{}, error) {
+		c := exec.Command(bin)
+		c.Env = featEnv
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		if err := c.Start(); err != nil {
+			return nil, nil, err
+		}
+		done := make(chan struct{})
+		go func() { _ = c.Wait(); close(done) }()
+		return c, done, nil
+	}
+	stopFeatures := func(c *exec.Cmd, done chan struct{}) {
+		if c == nil {
+			return
+		}
+		_ = c.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			_ = c.Process.Kill()
+			<-done
+		}
 	}
 
 	if err := kernelCmd.Start(); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "kernel started; starting the features process")
+	kernelDone := make(chan struct{})
+	go func() { _ = kernelCmd.Wait(); close(kernelDone) }()
 	// The features process waits for the kernel's socket by itself (WaitForReady).
-	if err := featuresCmd.Start(); err != nil {
+	featuresCmd, featuresDone, err := startFeatures(bin)
+	if err != nil {
 		_ = kernelCmd.Process.Signal(syscall.SIGTERM)
-		_ = kernelCmd.Wait()
+		<-kernelDone
 		return err
 	}
 
-	var wg sync.WaitGroup
-	exited := make(chan string, 2)
-	wait := func(name string, c *exec.Cmd) {
-		defer wg.Done()
-		_ = c.Wait()
-		exited <- name
+	// Watch the sources. A change builds the features again and starts the new
+	// process, which joins the running kernel: new features and ops appear
+	// without a kernel restart.
+	var changes <-chan struct{}
+	if !noWatch {
+		changes = watchSources(ctx, ".", 500*time.Millisecond)
+		fmt.Fprintln(out, "watching for changes; the kernel stays up when your features change (--no-watch turns this off)")
 	}
-	wg.Add(2)
-	go wait("kernel", kernelCmd)
-	go wait("features process", featuresCmd)
 
-	var first string
-	select {
-	case first = <-exited:
-		fmt.Fprintf(out, "the %s stopped; stopping the other one\n", first)
-	case <-ctx.Done():
-		fmt.Fprintln(out, "stopping")
-	}
-	// Stop the features process first, so the kernel does not see it vanish.
-	for _, c := range []*exec.Cmd{featuresCmd, kernelCmd} {
-		if c.Process != nil {
-			_ = c.Process.Signal(syscall.SIGTERM)
+loop:
+	for {
+		select {
+		case <-kernelDone:
+			fmt.Fprintln(out, "the kernel stopped; stopping the features process")
+			break loop
+		case <-ctx.Done():
+			fmt.Fprintln(out, "stopping")
+			break loop
+		case <-featuresDone:
+			if noWatch {
+				fmt.Fprintln(out, "the features process stopped; stopping the kernel")
+				featuresCmd = nil
+				break loop
+			}
+			fmt.Fprintln(out, "the features process stopped; waiting for a change")
+			featuresCmd, featuresDone = nil, nil
+		case <-changes:
+			nb, err := buildFeatures()
+			if err != nil {
+				fmt.Fprintln(out, err, "- the running features stay as they are")
+				continue
+			}
+			fmt.Fprintln(out, "change found; restarting the features process")
+			stopFeatures(featuresCmd, featuresDone)
+			if featuresCmd, featuresDone, err = startFeatures(nb); err != nil {
+				fmt.Fprintln(out, "start features:", err)
+				featuresCmd, featuresDone = nil, nil
+			}
 		}
 	}
-	done := make(chan struct{})
-	go func() { wg.Wait(); close(done) }()
+	// Stop the features process first, so the kernel does not see it vanish.
+	stopFeatures(featuresCmd, featuresDone)
+	_ = kernelCmd.Process.Signal(syscall.SIGTERM)
 	select {
-	case <-done:
+	case <-kernelDone:
 	case <-time.After(20 * time.Second): // the kernel drains for a few seconds first
 		_ = kernelCmd.Process.Kill()
-		_ = featuresCmd.Process.Kill()
-		<-done
+		<-kernelDone
 	}
 	return nil
+}
+
+// watchSources polls the Go sources under root and sends one value when they
+// change. Changes that come close together make one value.
+func watchSources(ctx context.Context, root string, every time.Duration) <-chan struct{} {
+	out := make(chan struct{}, 1)
+	last := sourceStamp(root) // before the goroutine starts, so no change is missed
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if cur := sourceStamp(root); cur != last {
+					// Wait until the files stop changing, so an editor that
+					// writes several files gives one build.
+					for {
+						select {
+						case <-ctx.Done():
+							return
+						case <-time.After(every):
+						}
+						next := sourceStamp(root)
+						if next == cur {
+							break
+						}
+						cur = next
+					}
+					last = cur
+					select {
+					case out <- struct{}{}:
+					default:
+					}
+				}
+			}
+		}
+	}()
+	return out
+}
+
+// sourceStamp is a fingerprint of the Go sources, YAML files (the features
+// config is compiled in) and module files under root:
+// names, sizes and modification times. Hidden folders, vendor and node_modules
+// are skipped.
+func sourceStamp(root string) string {
+	h := fnv.New64a()
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path != root && (strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if ext := filepath.Ext(name); ext != ".go" && ext != ".yaml" && ext != ".yml" && name != "go.mod" && name != "go.sum" {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			fmt.Fprintf(h, "%s|%d|%d\n", path, info.Size(), info.ModTime().UnixNano())
+		}
+		return nil
+	})
+	return fmt.Sprintf("%x", h.Sum64())
 }
 
 // devEnv adds the lines of an env file to the environment. A variable that is

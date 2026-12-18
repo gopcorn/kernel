@@ -38,7 +38,7 @@ Scaffolding
   kernelctl new workflow <feature> <name>     add a workflow (and its test) to a feature
 
 Run
-  kernelctl dev [--kernel <path>] [--addr :8080] [--admin-addr 127.0.0.1:9090]
+  kernelctl dev [--kernel <path>] [--addr :8080] [--admin-addr 127.0.0.1:9090] [--no-watch]
                                               start the ready-made kernel and the features process of the
                                               project in the current directory; Ctrl-C stops both.
                                               Settings come from kernel.env (see kernel.env.example)
