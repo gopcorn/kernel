@@ -61,3 +61,31 @@ net, not a reason to log secrets.
 `adapters/logging.New(cfg, os.Stdout, os.Stderr)` returns a logger with the
 same behaviour, a `Level` you can change, `Reopen` and `Close`. Pass its logger
 to `client.Config.Log` for a features process.
+
+### A features process
+
+`client.Config.Log` takes the logger. Read the same `KERNEL_LOG_*` variables
+(or your own prefix) and reopen the file on `SIGHUP`:
+
+```go
+var lc logging.Config
+if err := lc.ApplyEnv(os.Getenv); err != nil {
+	log.Fatal(err)
+}
+lg, err := logging.New(lc, os.Stdout, os.Stderr)
+if err != nil {
+	log.Fatal(err)
+}
+defer lg.Close()
+hup := make(chan os.Signal, 1)
+signal.Notify(hup, syscall.SIGHUP)
+go func() {
+	for range hup {
+		lg.Reopen()
+	}
+}()
+cfg := client.Config{Log: lg.Logger /* , ... */}
+```
+
+The features process then logs to its own rotated file. Give it a different
+`KERNEL_LOG_FILE` from the kernel's, or the two processes write to one file.
