@@ -187,7 +187,7 @@ func (s *socketServer) ReportRunners(ctx context.Context, in *kernelv1.RunnersRe
 	infos := make([]runner.Info, 0, len(in.GetRunners()))
 	for _, r := range in.GetRunners() {
 		i := runner.Info{Feature: r.GetFeature(), Name: r.GetName(), State: runner.State(r.GetState()), Ready: r.GetReady(),
-			Required: r.GetRequireReady(), Restarts: r.GetRestarts(), LastError: r.GetLastError(), Off: r.GetSwitchedOff()}
+			Required: r.GetRequireReady(), Restarts: r.GetRestarts(), LastError: r.GetLastError(), Off: r.GetSwitchedOff(), Exclusive: r.GetExclusive()}
 		if n := r.GetLastStartUnixNanos(); n > 0 {
 			i.LastStart = time.Unix(0, n)
 		}

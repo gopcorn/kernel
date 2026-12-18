@@ -65,8 +65,8 @@ Last checked against the code on `dev`, 2026-12-18.
 | Battery | Status | Where | Setting | Notes |
 | --- | --- | --- | --- | --- |
 | Temporal | ✅ | `adapters/temporal` | `temporal:` section, `TEMPORAL_*` | Kernel-owned worker (a Runner). Workflows start from events or operations; each step is a kernel operation through `Dispatch`. Start, signal, describe, list, terminate; TLS and API key file. Not done: queries, child workflows, schedules, versioning, OTel interceptor. See docs/workflows.md. |
-| Runners (consumers, pollers, workers) | ✅ | `sdk`, `sdk/runner`, `kernel/runners.go` | `runners:` section | A feature's `Run(ctx)` is supervised: restart policy and backoff, stop on drain and when the feature is off, state in `/admin/runners` and `/readyz`. Also in a features process. See docs/runners.md. |
-| Cron / scheduled operations | ⬜ | | | `sdk.Every` runs a function on an interval in each kernel instance; there is no schedule that runs once across instances. A Temporal schedule would. |
+| Runners (consumers, pollers, workers) | ✅ | `sdk`, `sdk/runner`, `kernel/runners.go` | `runners:` section | A feature's `Run(ctx)` is supervised: restart policy and backoff, stop on drain and when the feature is off, state in `/admin/runners` and `/readyz`. Also in a features process. `Exclusive` runners run on one instance at a time through a Postgres, Redis/Valkey or in-process lock. See docs/runners.md. |
+| Cron / scheduled operations | ⬜ | | | `sdk.Every` runs a function on an interval in each kernel instance; `sdk.Every` in an exclusive runner runs once across instances. A Temporal schedule is not built. |
 
 ## Observability
 

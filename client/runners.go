@@ -29,12 +29,14 @@ func startRunners(ctx context.Context, cfg Config, kernel kernelv1.KernelClient,
 		}
 		if sup == nil {
 			sup = runner.New(cfg.Runners, cfg.Log)
+			sup.SetLocker(cfg.Locker)
 		}
 		sup.Add(f.Name(), r, enabledFunc(ctx, kernel, f.Name()))
 	}
 	if workflows {
 		if sup == nil {
 			sup = runner.New(cfg.Runners, cfg.Log)
+			sup.SetLocker(cfg.Locker)
 		}
 		sup.Add("workflows", cfg.Workflows, nil)
 	}
@@ -73,7 +75,7 @@ func reportRunners(ctx context.Context, cfg Config, kernel kernelv1.KernelClient
 	for {
 		report := &kernelv1.RunnersReport{Process: cfg.Name}
 		for _, i := range sup.Infos() {
-			rs := &kernelv1.RunnerState{Feature: i.Feature, Name: i.Name, State: string(i.State), Ready: i.Ready, RequireReady: i.Required,
+			rs := &kernelv1.RunnerState{Feature: i.Feature, Name: i.Name, State: string(i.State), Ready: i.Ready, RequireReady: i.Required, Exclusive: i.Exclusive,
 				Restarts: i.Restarts, LastError: i.LastError, SwitchedOff: i.Off}
 			if !i.LastStart.IsZero() {
 				rs.LastStartUnixNanos = i.LastStart.UnixNano()

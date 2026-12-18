@@ -133,7 +133,48 @@ func TestRunStopsOnCancel(t *testing.T) {
 }
 ```
 
+## One instance at a time (exclusive runners)
+
+Every kernel instance starts every runner. For a queue consumer that is what you
+want. For work that must happen once in the cluster (a sweep, a scheduler, a
+poller of one account) set `Exclusive`:
+
+```go
+func (Feature) RunnerSpec() sdk.RunnerSpec { return sdk.RunnerSpec{Exclusive: true} }
+```
+
+Each instance then tries to take the lock `runner:<feature>/<name>`. The holder
+runs `Run`. The others show the state `standby` (in `/admin/runners`, in
+`kernel_runner_state`, in `kernelctl runners list`) and try again every
+`lock_retry`. When the holder stops, crashes or loses the lock, one of them takes
+over. If the holder loses the lock (its renewal failed, its connection broke),
+its `ctx` is cancelled at once and it goes back to standby; it does not count as
+a restart. Standby is not a problem for `/readyz`, also with `RequireReady`.
+
+Which lock is used:
+
+| The kernel has | Lock |
+| --- | --- |
+| `DATABASE_URL` | A Postgres advisory lock. It lives as long as the connection that took it, so a crashed kernel frees it when Postgres sees the connection close. Each held lock uses one connection of the pool. |
+| `REDIS_URL` or `VALKEY_URL` (and no Postgres) | A key `kernel:lock:runner:...` with a random value, set with `NX` and an expiry of `lock_ttl`, renewed every `lock_ttl/3`. A crashed holder is replaced after `lock_ttl`. |
+| neither | A lock in the process. It keeps one runner per process and nothing more; the kernel logs a warning. |
+
+```yaml
+runners:
+  lock_ttl: 15s     # how long a lock outlives a holder that crashed (Redis); also the check interval x3
+  lock_retry: 3s    # how often a standby instance tries to take over
+```
+
+A features process sets `client.Config.Locker` (`postgres.NewLocker(pool)` or
+`redis.NewLocker(rdb)`). Without it an exclusive runner there fails at start and
+says why. Several instances of the same features process are several holders'
+candidates; the lock decides.
+
+A lock is a lease, not a fence. After a network failure the old holder can
+still run for up to `lock_ttl` while a new one has started. Make the work safe to
+repeat. `sdk.Locker` is public if you want a lock of your own.
+
 ## Not done
 
-An exclusive runner across several kernel instances (a lock in Redis or
-Postgres) is not built in.
+A schedule that runs once for the cluster (cron) is not built; use an exclusive
+runner with `sdk.Every`, or a Temporal schedule.

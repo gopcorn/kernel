@@ -42,6 +42,8 @@
 #   backoff_min: 1s               # pause before the first restart; doubles up to backoff_max
 #   backoff_max: 1m
 #   stable_after: 1m              # a run this long resets the pause
+#   lock_ttl: 15s                 # exclusive runners: how long a lock outlives a crashed holder
+#   lock_retry: 3s                # exclusive runners: how often a standby instance tries to take over
 #   stop_timeout: 30s             # how long to wait for Run to return after cancelling it
 #   per_feature:
 #     orders: { restart: never, stop_timeout: 10s }

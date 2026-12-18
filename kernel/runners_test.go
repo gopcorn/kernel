@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/sdk/memory"
 	"github.com/gopcorn/kernel/sdk/runner"
 )
 
@@ -168,5 +169,43 @@ func TestKernelWithoutRunnersHasEmptyList(t *testing.T) {
 	}
 	if err := k.StopRunners(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type exclusiveFeature struct{ runnerFeature }
+
+func (*exclusiveFeature) RunnerSpec() sdk.RunnerSpec { return sdk.RunnerSpec{Exclusive: true} }
+
+// Two kernels that share a lock run an exclusive runner on one of them, and the
+// other shows it as standby in /admin/runners.
+func TestExclusiveRunnerRunsOnOneKernel(t *testing.T) {
+	lock := memory.NewLocker()
+	cfg := runner.Config{LockRetry: 10 * time.Millisecond, BackoffMin: 5 * time.Millisecond, StopTimeout: 300 * time.Millisecond}
+	var feats [2]*exclusiveFeature
+	var ks [2]*Kernel
+	for i := range ks {
+		feats[i] = &exclusiveFeature{runnerFeature{name: "sweep"}}
+		ks[i] = runnerKernel(t, feats[i], WithLocker(lock), WithRunners(cfg))
+	}
+	eventually(t, "one runs", func() bool { return feats[0].starts.Load()+feats[1].starts.Load() == 1 })
+	time.Sleep(100 * time.Millisecond)
+	if n := feats[0].starts.Load() + feats[1].starts.Load(); n != 1 {
+		t.Fatalf("%d starts", n)
+	}
+	var states []string
+	for _, k := range ks {
+		infos := k.RunnerInfos()
+		if len(infos) != 1 || !infos[0].Exclusive {
+			t.Fatalf("%+v", infos)
+		}
+		states = append(states, string(infos[0].State))
+	}
+	if !(states[0] == "running" && states[1] == "standby" || states[0] == "standby" && states[1] == "running") {
+		t.Fatalf("states %v", states)
+	}
+	for _, k := range ks {
+		if p := k.runnerProblems(); len(p) != 0 {
+			t.Fatalf("problems: %v", p)
+		}
 	}
 }

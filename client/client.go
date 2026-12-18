@@ -46,6 +46,10 @@ type Config struct {
 	// Runners says how the features' Runners are restarted and stopped. The
 	// zero value uses the defaults (restart on failure, 1s to 1m pause, 30s stop timeout).
 	Runners runner.Config
+	// Locker is the lock that exclusive runners (RunnerSpec.Exclusive) use across
+	// several features processes: adapters/postgres.NewLocker or adapters/redis.NewLocker.
+	// Nil means an exclusive runner fails at start, unless every instance is one process.
+	Locker sdk.Locker
 	// Workflows is the engine that runs the workflows that the features of
 	// this process declare (adapters/temporal). Workflow code runs in the
 	// process that declares it, so a process whose features call Host.Workflow

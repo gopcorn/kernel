@@ -98,6 +98,8 @@ type Kernel struct {
 
 	sealed bool // true once Start has loaded every feature
 
+	locker     sdk.Locker    // WithLocker
+	localLock  bool          // no WithLocker: the lock is in this process
 	runnerCfg  runner.Config // WithRunners
 	runnerFeat []sdk.Runner  // features that are Runners, collected by load
 	runnerName []string
@@ -155,6 +157,12 @@ type MetricsSource interface {
 func WithMetrics(sources ...MetricsSource) Option {
 	return func(k *Kernel) { k.metricSources = append(k.metricSources, sources...) }
 }
+
+// WithLocker sets the lock that exclusive runners use to run on one kernel
+// instance at a time: adapters/postgres.NewLocker or adapters/redis.NewLocker.
+// Without it the kernel uses an in-process lock, which only keeps one runner
+// per process.
+func WithLocker(l sdk.Locker) Option { return func(k *Kernel) { k.locker = l } }
 
 // WithRunners sets how the kernel restarts the Runners of features: the
 // restart policy, the pauses between starts and the stop timeout. See the

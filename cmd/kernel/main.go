@@ -274,6 +274,7 @@ func run(args []string) error {
 		pgo := postgres.NewOutbox(store, slog.Default())
 		outbox = pgOutbox{pgo}
 		opts = append(opts, kernel.WithMetrics(postgres.NewMetrics(pool, pgo)))
+		opts = append(opts, kernel.WithLocker(postgres.NewLocker(pool))) // exclusive runners
 		opts = append(opts, kernel.WithStorage(store), kernel.WithBus(outbox),
 			kernel.WithReadinessCheck("postgres", func(ctx context.Context) error { return pool.Ping(ctx) }))
 		if flagsFile == "" { // shared, durable flags are the default with a database
@@ -315,6 +316,9 @@ func run(args []string) error {
 			opts = append(opts, kernel.WithReplayStore(redis.NewReplayStore(rdb)))
 		}
 		opts = append(opts, kernel.WithCache(redis.New(rdb)), kernel.WithMetrics(redis.NewMetrics(rdb)))
+		if os.Getenv("DATABASE_URL") == "" { // Postgres is the first choice for the lock of an exclusive runner
+			opts = append(opts, kernel.WithLocker(redis.NewLocker(rdb)))
+		}
 		info.cache, info.cacheKind = func(c context.Context) error { return rdb.Ping(c).Err() }, "redis"
 		switch scope := os.Getenv("KERNEL_RATE_LIMIT_SCOPE"); scope {
 		case "shared":

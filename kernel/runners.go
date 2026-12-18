@@ -9,6 +9,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/sdk/memory"
 	"github.com/gopcorn/kernel/sdk/runner"
 )
 
@@ -19,8 +21,16 @@ func (k *Kernel) startRunners() {
 		return
 	}
 	k.runners = runner.New(k.runnerCfg, k.log)
+	if k.locker == nil {
+		k.locker = memory.NewLocker()
+		k.localLock = true
+	}
+	k.runners.SetLocker(k.locker)
 	for i, r := range k.runnerFeat {
 		name := k.runnerName[i]
+		if sp, ok := r.(sdk.Specer); ok && sp.RunnerSpec().Exclusive && k.localLock {
+			k.log.Warn("an exclusive runner uses a lock in this process only: with several kernel instances it runs on each (set DATABASE_URL, REDIS_URL or VALKEY_URL)", "feature", name)
+		}
 		k.runners.Add(name, r, func() bool { return k.flagEnabled(name) })
 	}
 	k.runners.Start(context.Background())

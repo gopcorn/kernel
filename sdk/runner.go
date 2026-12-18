@@ -29,7 +29,8 @@ import (
 //
 // Run can start again, and a restart can repeat the last piece of work, so make
 // the work safe to repeat (see sdk.Once). Every kernel instance runs its own
-// copy of the runner; code that must run on one instance at a time needs a lock.
+// copy of the runner; code that must run on one instance at a time sets
+// RunnerSpec.Exclusive.
 type Runner interface {
 	Run(ctx context.Context) error
 }
@@ -67,6 +68,16 @@ type RunnerSpec struct {
 	StopTimeout time.Duration
 	// RequireReady makes /readyz say "not ready" until Run has called Ready.
 	RequireReady bool
+	// Exclusive makes the runner run on one kernel instance at a time. Each
+	// instance tries to take the lock "runner:<feature>/<name>" (a Locker: Postgres,
+	// Redis or Valkey; in memory for a single process). The holder runs Run; the
+	// others show the state "standby" and try again every few seconds, so one of
+	// them takes over when the holder stops, crashes or loses the lock. If the
+	// holder loses the lock, its context is cancelled.
+	//
+	// A lock is a lease: for a short time after a network failure two instances
+	// can both run. Keep the work safe to repeat.
+	Exclusive bool
 }
 
 // Specer is implemented by a feature that wants to change its RunnerSpec.

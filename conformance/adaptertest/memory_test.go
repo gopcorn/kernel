@@ -37,3 +37,10 @@ func TestMemoryCache(t *testing.T) {
 func TestMemoryBus(t *testing.T) {
 	Bus(t, func(t *testing.T) (sdk.Bus, func()) { return memory.NewBus(), func() {} })
 }
+
+func TestMemoryLocker(t *testing.T) {
+	Locker(t, func(t *testing.T) (sdk.Locker, sdk.Locker) {
+		l := memory.NewLocker()
+		return l, l
+	})
+}

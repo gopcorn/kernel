@@ -30,6 +30,8 @@ type Config struct {
 	BackoffMax  time.Duration     `yaml:"backoff_max"`  // longest pause; default 1m
 	StableAfter time.Duration     `yaml:"stable_after"` // a run this long resets the pause; default 1m
 	StopTimeout time.Duration     `yaml:"stop_timeout"` // wait after cancelling a runner; default 30s
+	LockTTL     time.Duration     `yaml:"lock_ttl"`     // exclusive runners: how long a lock outlives a crashed holder; default 15s
+	LockRetry   time.Duration     `yaml:"lock_retry"`   // exclusive runners: how often a standby instance tries to take over; default 3s
 	// PerFeature overrides Restart and StopTimeout for one feature.
 	PerFeature map[string]Override `yaml:"per_feature"`
 }
@@ -57,6 +59,12 @@ func (c Config) Defaults() Config {
 	if c.StopTimeout <= 0 {
 		c.StopTimeout = 30 * time.Second
 	}
+	if c.LockTTL <= 0 {
+		c.LockTTL = 15 * time.Second
+	}
+	if c.LockRetry <= 0 {
+		c.LockRetry = 3 * time.Second
+	}
 	return c
 }
 
@@ -65,7 +73,7 @@ func (c *Config) Validate() error {
 	if !c.Restart.Valid() {
 		return fmt.Errorf("restart %q must be on_failure, always or never", c.Restart)
 	}
-	if c.BackoffMin < 0 || c.BackoffMax < 0 || c.StableAfter < 0 || c.StopTimeout < 0 {
+	if c.BackoffMin < 0 || c.BackoffMax < 0 || c.StableAfter < 0 || c.StopTimeout < 0 || c.LockTTL < 0 || c.LockRetry < 0 {
 		return errors.New("durations cannot be negative")
 	}
 	if c.BackoffMin > 0 && c.BackoffMax > 0 && c.BackoffMin > c.BackoffMax {
@@ -92,6 +100,7 @@ func (c *Config) ApplyEnv(getenv func(string) string) error {
 	for name, dst := range map[string]*time.Duration{
 		"KERNEL_RUNNERS_BACKOFF_MIN": &c.BackoffMin, "KERNEL_RUNNERS_BACKOFF_MAX": &c.BackoffMax,
 		"KERNEL_RUNNERS_STABLE_AFTER": &c.StableAfter, "KERNEL_RUNNERS_STOP_TIMEOUT": &c.StopTimeout,
+		"KERNEL_RUNNERS_LOCK_TTL": &c.LockTTL, "KERNEL_RUNNERS_LOCK_RETRY": &c.LockRetry,
 	} {
 		if v := getenv(name); v != "" {
 			d, err := time.ParseDuration(v)
@@ -108,6 +117,7 @@ func (c *Config) ApplyEnv(getenv func(string) string) error {
 type State string
 
 const (
+	Standby    State = "standby"     // an exclusive runner whose lock another instance holds
 	Stopped    State = "stopped"     // not running: switched off, finished, or the supervisor stopped
 	Running    State = "running"     // Run was entered
 	BackingOff State = "backing_off" // Run failed; waiting to start it again
@@ -122,6 +132,7 @@ type Info struct {
 	State     State     `json:"state"`
 	Ready     bool      `json:"ready"`
 	Required  bool      `json:"require_ready,omitempty"`
+	Exclusive bool      `json:"exclusive,omitempty"` // runs on one kernel instance at a time
 	Restarts  int64     `json:"restarts"`
 	LastError string    `json:"last_error,omitempty"`
 	LastStart time.Time `json:"last_start,omitempty"`
@@ -136,12 +147,18 @@ type Supervisor struct {
 	now  func() time.Time
 	poll time.Duration // how often a runner looks at its switch
 
+	locker sdk.Locker
+
 	mu      sync.Mutex
 	entries []*entry
 	started bool
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 }
+
+// SetLocker sets the lock that exclusive runners use. Call it before Start.
+// Without one, an exclusive runner fails at start with an error that says so.
+func (s *Supervisor) SetLocker(l sdk.Locker) { s.locker = l }
 
 // New returns a supervisor. log may be nil.
 func New(cfg Config, log *slog.Logger) *Supervisor {
@@ -157,6 +174,7 @@ type entry struct {
 	policy        sdk.RestartPolicy
 	stopTimeout   time.Duration
 	require       bool
+	exclusive     bool
 	enabled       func() bool
 
 	mu   sync.Mutex
@@ -172,13 +190,13 @@ func (s *Supervisor) Add(feature string, r sdk.Runner, enabled func() bool) {
 	if sp, ok := r.(sdk.Specer); ok {
 		spec = sp.RunnerSpec()
 	}
-	e := &entry{feature: feature, name: spec.Name, r: r, enabled: enabled, require: spec.RequireReady, done: make(chan struct{})}
+	e := &entry{feature: feature, name: spec.Name, r: r, enabled: enabled, require: spec.RequireReady, exclusive: spec.Exclusive, done: make(chan struct{})}
 	if e.name == "" {
 		e.name = feature
 	}
 	e.policy = firstPolicy(spec.Restart, s.cfg.PerFeature[feature].Restart, s.cfg.Restart)
 	e.stopTimeout = firstDuration(spec.StopTimeout, s.cfg.PerFeature[feature].StopTimeout, s.cfg.StopTimeout)
-	e.info = Info{Feature: feature, Name: e.name, State: Stopped, Required: spec.RequireReady}
+	e.info = Info{Feature: feature, Name: e.name, State: Stopped, Required: spec.RequireReady, Exclusive: spec.Exclusive}
 	if e.enabled == nil {
 		e.enabled = func() bool { return true }
 	}
@@ -323,7 +341,7 @@ func ProblemsOf(infos []Info) []string {
 	var out []string
 	for _, i := range infos {
 		switch {
-		case i.Off:
+		case i.Off, i.State == Standby:
 		case i.State == Failed:
 			out = append(out, i.Feature+"/"+i.Name+": failed: "+i.LastError)
 		case i.Required && !i.Ready:
@@ -360,16 +378,41 @@ func (s *Supervisor) supervise(parent context.Context, e *entry) {
 			return
 		}
 
+		var lease sdk.Lease
+		if e.exclusive {
+			var fatal bool
+			lease, fatal = s.acquire(parent, e, log)
+			if fatal {
+				return
+			}
+			if lease == nil { // the program is stopping, or the feature was switched off
+				if parent.Err() != nil {
+					e.set(func(i *Info) { i.State, i.Ready = Stopped, false })
+					return
+				}
+				continue
+			}
+		}
+
 		runCtx, cancel := context.WithCancel(parent)
-		var switchedOff atomic.Bool
+		var switchedOff, lockLost atomic.Bool
 		watch := make(chan struct{})
-		go func() { // cancel the run when the feature is switched off
+		var leaseLost <-chan struct{} // nil blocks forever: a runner without a lock never loses one
+		if lease != nil {
+			leaseLost = lease.Lost()
+		}
+		go func() { // cancel the run when the feature is switched off or the lock is lost
 			defer close(watch)
 			t := time.NewTicker(s.poll)
 			defer t.Stop()
 			for {
 				select {
 				case <-runCtx.Done():
+					return
+				case <-leaseLost:
+					lockLost.Store(true)
+					log.Warn("the lock of an exclusive runner was lost: stopping it")
+					cancel()
 					return
 				case <-t.C:
 					if !e.enabled() {
@@ -391,6 +434,13 @@ func (s *Supervisor) supervise(parent context.Context, e *entry) {
 		err := safeRun(ctx, e.r)
 		cancel()
 		<-watch
+		if lease != nil {
+			uctx, ucancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if uerr := lease.Unlock(uctx); uerr != nil {
+				log.Warn("could not release the lock of an exclusive runner", "err", uerr)
+			}
+			ucancel()
+		}
 		ran := s.now().Sub(started)
 
 		switch {
@@ -398,6 +448,9 @@ func (s *Supervisor) supervise(parent context.Context, e *entry) {
 			e.set(func(i *Info) { i.State, i.Ready = Stopped, false })
 			log.Info("runner stopped")
 			return
+		case lockLost.Load():
+			e.set(func(i *Info) { i.State, i.Ready = Standby, false })
+			continue // another instance may hold the lock now: go back to trying
 		case switchedOff.Load():
 			e.set(func(i *Info) { i.State, i.Ready, i.Off = Stopped, false, true })
 			continue // wait to be switched on again
@@ -438,6 +491,48 @@ func (s *Supervisor) supervise(parent context.Context, e *entry) {
 	}
 }
 
+// acquire waits, in the state standby, until this instance holds the lock of an
+// exclusive runner. It returns nil when the program stops or the feature is
+// switched off before that, and fatal when the runner cannot work at all.
+func (s *Supervisor) acquire(parent context.Context, e *entry, log *slog.Logger) (lease sdk.Lease, fatal bool) {
+	if s.locker == nil {
+		err := errors.New("an exclusive runner needs a lock: set DATABASE_URL, REDIS_URL or VALKEY_URL (or run one kernel with no lock backend: the in-process lock then applies)")
+		e.set(func(i *Info) { i.State, i.Ready, i.LastError = Failed, false, err.Error() })
+		log.Error("exclusive runner cannot start", "err", err)
+		return nil, true
+	}
+	name := "runner:" + e.feature + "/" + e.name
+	warned := false
+	for {
+		if !e.enabled() || parent.Err() != nil {
+			return nil, false
+		}
+		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+		ls, ok, err := s.locker.TryLock(ctx, name, s.cfg.LockTTL)
+		cancel()
+		switch {
+		case err != nil:
+			if !warned {
+				log.Warn("could not try the lock of an exclusive runner; it will try again", "err", err)
+				warned = true
+			}
+			e.set(func(i *Info) { i.State, i.Ready, i.LastError = Standby, false, err.Error() })
+		case ok:
+			e.set(func(i *Info) { i.LastError = "" })
+			log.Info("took the lock of an exclusive runner", "lock", name)
+			return ls, false
+		default:
+			warned = false
+			e.set(func(i *Info) { i.State, i.Ready = Standby, false })
+		}
+		select {
+		case <-parent.Done():
+			return nil, false
+		case <-time.After(jitter(s.cfg.LockRetry)):
+		}
+	}
+}
+
 // jitter returns d plus or minus 20%.
 func jitter(d time.Duration) time.Duration {
 	f := 0.8 + rand.Float64()*0.4
@@ -466,7 +561,7 @@ func WriteMetrics(w io.Writer, infos []Info) {
 	var b strings.Builder
 	b.WriteString("# HELP kernel_runner_state 1 for the state a runner is in.\n# TYPE kernel_runner_state gauge\n")
 	for _, i := range infos {
-		for _, st := range []State{Running, BackingOff, Stopping, Stopped, Failed} {
+		for _, st := range []State{Running, Standby, BackingOff, Stopping, Stopped, Failed} {
 			v := 0
 			if i.State == st {
 				v = 1

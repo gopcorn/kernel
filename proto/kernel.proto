@@ -173,6 +173,7 @@ message RunnerState {
   string last_error = 7;
   int64 last_start_unix_nanos = 8;
   bool switched_off = 9;
+  bool exclusive = 10; // runs on one instance at a time; state "standby" when another holds the lock
 }
 
 message RunnersReport {

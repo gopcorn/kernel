@@ -1222,6 +1222,7 @@ type RunnerState struct {
 	LastError          string                 `protobuf:"bytes,7,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
 	LastStartUnixNanos int64                  `protobuf:"varint,8,opt,name=last_start_unix_nanos,json=lastStartUnixNanos,proto3" json:"last_start_unix_nanos,omitempty"`
 	SwitchedOff        bool                   `protobuf:"varint,9,opt,name=switched_off,json=switchedOff,proto3" json:"switched_off,omitempty"`
+	Exclusive          bool                   `protobuf:"varint,10,opt,name=exclusive,proto3" json:"exclusive,omitempty"` // runs on one instance at a time; state "standby" when another holds the lock
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1315,6 +1316,13 @@ func (x *RunnerState) GetLastStartUnixNanos() int64 {
 func (x *RunnerState) GetSwitchedOff() bool {
 	if x != nil {
 		return x.SwitchedOff
+	}
+	return false
+}
+
+func (x *RunnerState) GetExclusive() bool {
+	if x != nil {
+		return x.Exclusive
 	}
 	return false
 }
@@ -2645,7 +2653,7 @@ const file_kernel_proto_rawDesc = "" +
 	"done_error\x18\x05 \x01(\tR\tdoneError\x12#\n" +
 	"\rrows_affected\x18\x06 \x01(\x03R\frowsAffected\x12\x18\n" +
 	"\acolumns\x18\a \x03(\tR\acolumns\x12%\n" +
-	"\x04rows\x18\b \x03(\v2\x11.kernel.v1.SqlRowR\x04rows\"\x9d\x02\n" +
+	"\x04rows\x18\b \x03(\v2\x11.kernel.v1.SqlRowR\x04rows\"\xbb\x02\n" +
 	"\vRunnerState\x12\x18\n" +
 	"\afeature\x18\x01 \x01(\tR\afeature\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -2656,7 +2664,9 @@ const file_kernel_proto_rawDesc = "" +
 	"\n" +
 	"last_error\x18\a \x01(\tR\tlastError\x121\n" +
 	"\x15last_start_unix_nanos\x18\b \x01(\x03R\x12lastStartUnixNanos\x12!\n" +
-	"\fswitched_off\x18\t \x01(\bR\vswitchedOff\"[\n" +
+	"\fswitched_off\x18\t \x01(\bR\vswitchedOff\x12\x1c\n" +
+	"\texclusive\x18\n" +
+	" \x01(\bR\texclusive\"[\n" +
 	"\rRunnersReport\x12\x18\n" +
 	"\aprocess\x18\x01 \x01(\tR\aprocess\x120\n" +
 	"\arunners\x18\x02 \x03(\v2\x16.kernel.v1.RunnerStateR\arunners\"s\n" +
