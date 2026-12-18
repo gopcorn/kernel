@@ -9,8 +9,6 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/gopcorn/kernel/adapters/mongodb"
-	"github.com/gopcorn/kernel/adapters/sqlite"
 	"github.com/gopcorn/kernel/kernel"
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -24,27 +22,9 @@ const kernelFeature = "kernel_system"
 func setupOtherStorage(ctx context.Context, log *slog.Logger, flagsFile string, opts *[]kernel.Option) error {
 	switch {
 	case os.Getenv("SQLITE_DIR") != "":
-		s, err := sqlite.New(os.Getenv("SQLITE_DIR"))
-		if err != nil {
-			return fmt.Errorf("sqlite: %w", err)
-		}
-		*opts = append(*opts, kernel.WithStorage(s))
-		if err := keepFlagsIn(ctx, flagsFile, s, kernelFeature, opts); err != nil {
-			return err
-		}
-		log.Warn("SQLite has no durable outbox: events use the in-memory bus unless a broker is set")
+		return openSQLite(ctx, log, os.Getenv("SQLITE_DIR"), flagsFile, opts)
 	case os.Getenv("MONGODB_URI") != "":
-		client, err := mongodb.Open(ctx, os.Getenv("MONGODB_URI"))
-		if err != nil {
-			return err
-		}
-		s := mongodb.New(client)
-		*opts = append(*opts, kernel.WithStorage(s),
-			kernel.WithReadinessCheck("mongodb", func(ctx context.Context) error { return client.Ping(ctx, nil) }))
-		if err := keepFlagsIn(ctx, flagsFile, s, kernelFeature, opts); err != nil {
-			return err
-		}
-		log.Warn("MongoDB has no durable outbox: events use the in-memory bus unless a broker is set")
+		return openMongoDB(ctx, log, os.Getenv("MONGODB_URI"), flagsFile, opts)
 	}
 	return nil
 }

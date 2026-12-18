@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gopcorn/kernel/adapters/otel"
 	"github.com/gopcorn/kernel/kernel"
 )
 
@@ -139,10 +138,6 @@ func (a *fileAudit) Record(ctx context.Context, e kernel.AuditEvent) {
 }
 
 // operations reads every operational setting from the environment.
-// tracing is the tracer that operations set up when OTEL_EXPORTER_OTLP_ENDPOINT is set.
-// The Temporal engine traces with the same provider.
-var tracing *otel.Tracer
-
 func operations(ctx context.Context, log *slog.Logger, adminToken string, audit io.Writer) (opts []kernel.Option, shutdown func(), err error) {
 	var closers []func()
 	shutdown = func() {
@@ -222,7 +217,7 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string, audit 
 	if endpoint := os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"); endpoint != "" {
 		endpoint = strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
 		insecure := os.Getenv("OTEL_EXPORTER_OTLP_INSECURE") == "true" || strings.HasPrefix(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"), "http://")
-		tr, flush, err := otel.Setup(ctx, envOr("OTEL_SERVICE_NAME", "kernel"), endpoint, insecure)
+		flush, err := setupTracing(ctx, endpoint, insecure, &opts)
 		if err != nil {
 			return nil, shutdown, fmt.Errorf("tracing: %w", err)
 		}
@@ -233,8 +228,6 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string, audit 
 				log.Warn("could not flush traces", "err", err)
 			}
 		})
-		opts = append(opts, kernel.WithTracer(tr))
-		tracing = tr
 		log.Info("tracing on", "endpoint", endpoint)
 	}
 	return opts, shutdown, nil

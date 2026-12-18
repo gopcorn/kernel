@@ -19,6 +19,11 @@ test:
 	@for m in $(MODULES); do echo "== $$m"; (cd $$m && go test -race ./...) || exit 1; done
 
 # Rule 1: sdk imports nothing else from this repository
+# The kernel builds with any set of batteries left out (kernelctl build --without ...).
+lean:
+	cd cmd/kernel && go vet -tags without_mongodb,without_sqlite,without_kafka,without_rabbitmq,without_nats,without_streams,without_temporal,without_otel . \
+	  && go build -tags without_mongodb,without_sqlite,without_kafka,without_rabbitmq,without_nats,without_streams,without_temporal,without_otel -o /dev/null .
+
 # Rule 2: kernel only imports sdk (and itself)
 isolation:
 	@bad=$$(cd sdk && go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./... \

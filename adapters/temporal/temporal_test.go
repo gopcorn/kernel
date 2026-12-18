@@ -232,10 +232,10 @@ func TestConfig(t *testing.T) {
 	if (&Config{}).ApplyEnv(func(k string) string { return map[string]string{"TEMPORAL_ENABLED": "maybe"}[k] }) == nil {
 		t.Fatal("bad boolean")
 	}
-	if _, err := (Config{TLS: TLS{Enabled: true, CAFile: "/no/such"}}).tlsConfig(); err == nil {
+	if _, err := (Config{TLS: TLS{Enabled: true, CAFile: "/no/such"}}).TLSConfig(); err == nil {
 		t.Fatal("a missing CA file is an error")
 	}
-	if _, err := (Config{APIKeyFile: "/no/such"}).apiKey(); err == nil {
+	if _, err := (Config{APIKeyFile: "/no/such"}).APIKey(); err == nil {
 		t.Fatal("a missing key file is an error")
 	}
 }

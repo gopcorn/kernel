@@ -12,7 +12,7 @@ import (
 
 	"github.com/gopcorn/kernel/adapters/logging"
 	"github.com/gopcorn/kernel/adapters/prometheus"
-	"github.com/gopcorn/kernel/adapters/temporal"
+	"github.com/gopcorn/kernel/adapters/temporalcfg"
 	"github.com/gopcorn/kernel/kernel/config"
 	"github.com/gopcorn/kernel/sdk/runner"
 )
@@ -75,7 +75,7 @@ func configProblems(c *config.Config, getenv func(string) string) []string {
 			}
 		}
 	}
-	var tc temporal.Config
+	var tc temporalcfg.Config
 	if c.Section("temporal", &tc) == nil && tc.ApplyEnv(getenv) == nil && tc.Enabled && !tc.TLS.Enabled {
 		out = append(out, "temporal.tls.enabled is false: workflow input and output cross that connection, so it must be encrypted")
 	}

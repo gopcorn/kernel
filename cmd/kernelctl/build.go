@@ -10,10 +10,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-const buildUsage = "usage: kernelctl build --config <file> [-o|--out <binary>] [--kernel-path <checkout>] [--seal]"
+const buildUsage = "usage: kernelctl build --config <file> [-o|--out <binary>] [--kernel-path <checkout>] [--seal] [--without <battery,...>]"
+
+// leftOut are the batteries that can be left out of a binary: each has a build tag
+// without_<name> in cmd/kernel. Postgres, MariaDB and Redis are not on the list: the
+// kernel's own storage, events and cache paths use them.
+var leftOut = []string{"kafka", "mongodb", "nats", "otel", "rabbitmq", "sqlite", "streams", "temporal"}
 
 const kernelPkg = "github.com/gopcorn/kernel/cmd/kernel"
 
@@ -23,14 +29,14 @@ const kernelPkg = "github.com/gopcorn/kernel/cmd/kernel"
 // that one file for this build only, so no source is edited and nothing needs a
 // fork. The result is checked by running the new binary with -check-config.
 func runBuild(args []string, out io.Writer) error {
-	var cfgPath, outPath, kernelPath string
+	var cfgPath, outPath, kernelPath, without string
 	var seal bool
 	for i, a := range args {
 		if a == "-o" {
 			args[i] = "--out"
 		}
 	}
-	pos, err := parseFlags(args, map[string]*string{"config": &cfgPath, "out": &outPath, "kernel-path": &kernelPath}, map[string]*bool{"seal": &seal})
+	pos, err := parseFlags(args, map[string]*string{"config": &cfgPath, "out": &outPath, "kernel-path": &kernelPath, "without": &without}, map[string]*bool{"seal": &seal})
 	if err != nil {
 		return err
 	}
@@ -40,6 +46,16 @@ func runBuild(args []string, out io.Writer) error {
 	if outPath == "" {
 		outPath = "kernel"
 	}
+	var tags []string
+	for _, n := range strings.Split(without, ",") {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		if !slices.Contains(leftOut, n) {
+			return fmt.Errorf("--without %q: you can leave out %s", n, strings.Join(leftOut, ", "))
+		}
+		tags = append(tags, "without_"+n)
+	}
 	outAbs, err := filepath.Abs(outPath)
 	if err != nil {
 		return err
@@ -47,6 +63,13 @@ func runBuild(args []string, out io.Writer) error {
 	c, err := loadForCtl(cfgPath, false)
 	if err != nil {
 		return err
+	}
+	if slices.Contains(tags, "without_temporal") {
+		for _, l := range c.Leaves() {
+			if l.Path == "temporal.enabled" && l.Value == "true" {
+				return errors.New("the config sets temporal.enabled: true, but --without temporal leaves the Temporal battery out")
+			}
+		}
 	}
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
@@ -88,7 +111,11 @@ func runBuild(args []string, out io.Writer) error {
 		return err
 	}
 
-	cmd := exec.Command("go", "build", "-overlay", overlayPath, "-o", outAbs, pkg)
+	buildArgs := []string{"build", "-overlay", overlayPath, "-o", outAbs}
+	if len(tags) > 0 {
+		buildArgs = append(buildArgs, "-tags", strings.Join(tags, ","))
+	}
+	cmd := exec.Command("go", append(buildArgs, pkg)...)
 	cmd.Dir = buildDir
 	cmd.Stdout, cmd.Stderr = out, os.Stderr
 	if err := cmd.Run(); err != nil {

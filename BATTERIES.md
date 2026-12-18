@@ -138,6 +138,8 @@ Last checked against the code on `dev`, 2026-12-18.
 | gRPC for features over TCP | ⬜ | | | Socket only today. |
 | Automatic certificates (ACME) | ⬜ | | | |
 
+A battery that the kernel binary links can be left out with `kernelctl build --without NAME` (kafka, mongodb, nats, otel, rabbitmq, sqlite, streams, temporal). Postgres, MariaDB and Redis stay. See docs/config.md.
+
 ## How to add a battery
 
 1. Write it in `adapters/<name>`. It implements an `sdk` port or a `kernel` option and is tested with `conformance/adaptertest` where one exists.

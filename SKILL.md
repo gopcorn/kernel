@@ -183,7 +183,7 @@ Calling a running kernel: `POST /v1/{feature}/{op}` with optional `Authorization
 
 ## Config for features
 
-A feature reads its own settings with `h.Config(&cfg)` in `Init` (section `features.<name>` of the config file). Use `yaml` tags, defaults set before the call, a `Validate() error` method if needed, and `sdk.SecretString` for secrets (the file names the source with `_env` or `_file`; never write a secret in the file). Unknown keys stop startup. Test with `sdktest.New(t, f, sdktest.WithConfig(Config{...}))`. The kernel's own settings can also come from a YAML file (`-config`, `KERNEL_CONFIG`, a `settings:` section of environment variable names) and a file can be compiled into the binary: `kernelctl config check f.yaml`, `kernelctl build --config f.yaml -o bin/kernel`, `kernel -print-config`. Details: docs/config.md.
+A feature reads its own settings with `h.Config(&cfg)` in `Init` (section `features.<name>` of the config file). Use `yaml` tags, defaults set before the call, a `Validate() error` method if needed, and `sdk.SecretString` for secrets (the file names the source with `_env` or `_file`; never write a secret in the file). Unknown keys stop startup. Test with `sdktest.New(t, f, sdktest.WithConfig(Config{...}))`. The kernel's own settings can also come from a YAML file (`-config`, `KERNEL_CONFIG`, a `settings:` section of environment variable names) and a file can be compiled into the binary: `kernelctl config check f.yaml`, `kernelctl build --config f.yaml -o bin/kernel` (add `--without kafka,mongodb,sqlite,nats,rabbitmq,streams,temporal,otel` to leave batteries out, up to 30 MB smaller), `kernel -print-config`. Details: docs/config.md.
 
 ## Logging
 

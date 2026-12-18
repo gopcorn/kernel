@@ -97,7 +97,7 @@ func (e *Engine) Declare(decls []sdk.WorkflowDecl, step sdk.StepFunc) error {
 
 func (e *Engine) dial() (tclient.Client, error) {
 	cfg := e.cfg
-	tlsCfg, err := cfg.tlsConfig()
+	tlsCfg, err := cfg.TLSConfig()
 	if err != nil {
 		return nil, sdk.Fatal(err) // a restart cannot fix a missing file
 	}
@@ -119,10 +119,10 @@ func (e *Engine) dial() (tclient.Client, error) {
 		opts.Interceptors = append(opts.Interceptors, ti)
 	}
 	if cfg.APIKeyFile != "" {
-		if _, err := cfg.apiKey(); err != nil {
+		if _, err := cfg.APIKey(); err != nil {
 			return nil, sdk.Fatal(err)
 		}
-		opts.Credentials = tclient.NewAPIKeyDynamicCredentials(func(context.Context) (string, error) { return cfg.apiKey() })
+		opts.Credentials = tclient.NewAPIKeyDynamicCredentials(func(context.Context) (string, error) { return cfg.APIKey() })
 	}
 	return tclient.DialContext(context.Background(), opts)
 }

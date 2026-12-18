@@ -94,3 +94,39 @@ secrets and addresses still come from the environment.
 
 In the embedded layout (`kernelctl new project --embedded`) the program has
 `//go:embed kernel.yaml` and passes the result to `kernel.WithConfig`.
+
+## Leave batteries out of the binary
+
+The ready-made kernel links every battery. If you use one database and one
+broker, leave the rest out: the binary is smaller, and it has less code to
+patch.
+
+```sh
+kernelctl build --config kernel.yaml --without mongodb,sqlite,kafka,rabbitmq,nats,streams,temporal,otel -o kernel
+./kernel -version     # dev (config 87efc351a67d) without: kafka, mongodb, nats, ...
+```
+
+You can leave out `kafka`, `mongodb`, `nats`, `otel`, `rabbitmq`, `sqlite`,
+`streams` and `temporal` (they are Go build tags `without_<name>`; plain
+`go build -tags without_kafka ./cmd/kernel` works too). Postgres, MariaDB and
+Redis cannot be left out: the kernel's own storage, events and cache use them.
+
+A setting for a battery that is not in the binary stops startup with a message
+that says so (`MONGODB_URI is set, but this kernel was built without mongodb`).
+`kernelctl build` also refuses a config with `temporal.enabled: true` and
+`--without temporal`.
+
+Size of `cmd/kernel` on macOS arm64 (Go 1.27, no other flags):
+
+| Build | Size |
+| --- | --- |
+| everything | 72.5 MB |
+| without `temporal` | 59.4 MB (-13.1) |
+| without `sqlite` | 66.7 MB (-5.8) |
+| without `mongodb` | 68.4 MB (-4.1) |
+| without `kafka` | 70.9 MB (-1.6) |
+| without `otel` | 71.5 MB (-1.0) |
+| all eight left out | 41.9 MB |
+
+`make lean` builds and vets the smallest binary, so that the tags keep working.
+

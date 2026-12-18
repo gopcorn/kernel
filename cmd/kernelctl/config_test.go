@@ -100,3 +100,36 @@ func TestBuildRefusesAnInvalidConfig(t *testing.T) {
 		t.Fatal("a literal secret must stop the build")
 	}
 }
+
+func TestBuildWithoutLeavesBatteriesOut(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the kernel")
+	}
+	root, _ := filepath.Abs("../..")
+	p := writeYAML(t, "features:\n  pay:\n    timeout: 3s\n")
+	bin := filepath.Join(t.TempDir(), "kernel")
+	var out bytes.Buffer
+	if err := run([]string{"build", "--config", p, "-o", bin, "--kernel-path", root, "--without", "mongodb,kafka"}, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "without: kafka, mongodb") {
+		t.Fatalf("-version must name what was left out:\n%s", out.String())
+	}
+	cmd := exec.Command(bin)
+	cmd.Env = append(os.Environ(), "MONGODB_URI=mongodb://127.0.0.1:1", "KERNEL_ADMIN_TOKEN=")
+	got, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(got), "built without mongodb") {
+		t.Fatalf("a setting of a battery that is not in the binary must say so: %v\n%s", err, got)
+	}
+}
+
+func TestBuildWithoutRefusesWhatItCannotDo(t *testing.T) {
+	root, _ := filepath.Abs("../..")
+	bin := filepath.Join(t.TempDir(), "k")
+	if err := run([]string{"build", "--config", writeYAML(t, "features: {}\n"), "-o", bin, "--kernel-path", root, "--without", "postgres"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("postgres cannot be left out")
+	}
+	if err := run([]string{"build", "--config", writeYAML(t, "temporal:\n  enabled: true\n"), "-o", bin, "--kernel-path", root, "--without", "temporal"}, &bytes.Buffer{}); err == nil {
+		t.Fatal("a config that needs Temporal cannot be built without it")
+	}
+}

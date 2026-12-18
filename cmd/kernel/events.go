@@ -11,13 +11,7 @@ import (
 	"time"
 
 	"github.com/gopcorn/kernel/adapters/broker"
-	"github.com/gopcorn/kernel/adapters/kafka"
-	"github.com/gopcorn/kernel/adapters/nats"
-	"github.com/gopcorn/kernel/adapters/rabbitmq"
-	"github.com/gopcorn/kernel/adapters/redis"
-	"github.com/gopcorn/kernel/adapters/streams"
 	"github.com/gopcorn/kernel/kernel"
-	goredis "github.com/redis/go-redis/v9"
 )
 
 // setupEvents decides how events travel and starts the outbox relay.
@@ -45,16 +39,13 @@ func setupEvents(ctx context.Context, log *slog.Logger, outbox eventOutbox, opts
 	var err error
 	switch {
 	case amqpURL != "":
-		b, err = rabbitmq.Open(amqpURL, log)
+		b, err = openRabbitMQ(amqpURL, log)
 	case kafkaAddrs != "":
-		b, err = kafka.Open(ctx, strings.Split(kafkaAddrs, ","), log)
+		b, err = openKafka(ctx, strings.Split(kafkaAddrs, ","), log)
 	case natsURL != "":
-		b, err = nats.Open(ctx, natsURL, log)
+		b, err = openNATS(ctx, natsURL, log)
 	case streamsURL != "":
-		var rdb *goredis.Client
-		if rdb, err = redis.Open(streamsURL); err == nil {
-			b = streams.New(rdb, log)
-		}
+		b, err = openStreams(streamsURL, log)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("broker: %w", err)

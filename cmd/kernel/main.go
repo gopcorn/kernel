@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -24,7 +26,7 @@ import (
 	"github.com/gopcorn/kernel/adapters/postgres"
 	"github.com/gopcorn/kernel/adapters/prometheus"
 	"github.com/gopcorn/kernel/adapters/redis"
-	"github.com/gopcorn/kernel/adapters/temporal"
+	"github.com/gopcorn/kernel/adapters/temporalcfg"
 	"github.com/gopcorn/kernel/kernel"
 	"github.com/gopcorn/kernel/sdk/runner"
 )
@@ -65,7 +67,7 @@ func run(args []string) error {
 		if cfgErr != nil {
 			fmt.Println(version)
 		} else {
-			fmt.Printf("%s (config %s)\n", version, cfg.Hash())
+			fmt.Printf("%s (config %s)%s\n", version, cfg.Hash(), withoutBatteries())
 		}
 		return nil
 	}
@@ -376,7 +378,7 @@ func run(args []string) error {
 	}
 	opts = append(opts, kernel.WithRunners(runnersCfg))
 	// Temporal: when enabled, the kernel runs the workflows that features declare.
-	var temporalCfg temporal.Config
+	var temporalCfg temporalcfg.Config
 	if err := cfg.Section("temporal", &temporalCfg); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
@@ -384,11 +386,9 @@ func run(args []string) error {
 		return err
 	}
 	if temporalCfg.Enabled {
-		engine := temporal.New(temporalCfg, log)
-		if tracing != nil {
-			engine.Trace(tracing)
+		if err := setupTemporal(temporalCfg, log, &opts); err != nil {
+			return err
 		}
-		opts = append(opts, kernel.WithWorkflows(engine), kernel.WithMetrics(engine))
 		if !temporalCfg.TLS.Enabled { // production mode refuses this (see configProblems)
 			log.Warn("the connection to Temporal is not encrypted: set temporal.tls.enabled")
 		}
@@ -522,4 +522,29 @@ func run(args []string) error {
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// withoutBatteries says which batteries were left out of this binary with
+// -tags without_NAME, as " without: kafka, otel", or "" when none were.
+func withoutBatteries() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	var out []string
+	for _, st := range bi.Settings {
+		if st.Key != "-tags" {
+			continue
+		}
+		for _, tag := range strings.Split(st.Value, ",") {
+			if name, ok := strings.CutPrefix(strings.TrimSpace(tag), "without_"); ok {
+				out = append(out, name)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	sort.Strings(out)
+	return " without: " + strings.Join(out, ", ")
 }
