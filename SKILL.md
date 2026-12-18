@@ -35,7 +35,7 @@ The kernel hosts independent **features**. Each feature is a Go package implemen
 go install github.com/gopcorn/kernel/cmd/kernel@latest       # the ready-made kernel (once)
 kernelctl new project github.com/<org>/<name>   # runnable project with a hello feature (needs network for go get)
 cd <name> && kernelctl new feature <feature>    # adds features/<feature>, test, and wires it into cmd/features/main.go
-go test -race ./... && kernelctl dev            # starts the kernel and the features process; settings from kernel.env
+go test -race ./... && kernelctl dev            # starts the kernel and the features process; settings from kernel.env. It watches .go/.yaml/go.mod: a change rebuilds and restarts only the features process, so new ops and features appear without a kernel restart (--no-watch turns it off; kernel.env changes need a restart)
 ```
 
 This is the default layout: the features run in their own process (`cmd/features`, using `client.Run`) next to the ready-made `kernel` binary, which has the database password, the broker address and the sign-in settings. `kernelctl new project --embedded` makes the older layout, with the kernel inside `cmd/server`. Prefer the default unless the project needs code in the kernel that the settings cannot give. Prefer these commands over writing the files by hand. Then edit the feature. To control a running kernel: `kernelctl features [on|off <name> | percent <name> <0-100> | tenant <name> <tenant> on|off|clear]` with `KERNEL_URL` and `KERNEL_ADMIN_TOKEN` set. Use `--kernel-path <checkout>` only when developing the kernel itself. Do not remove the `// kernelctl:imports` and `// kernelctl:features` marker comments from `cmd/features/main.go` (or `cmd/server/main.go` in the embedded layout).
