@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/gopcorn/kernel/compare/sdk/v1.2.0...sdk/v1.3.0) (2026-12-18)
+
+
+### Features
+
+* **sdk:** StatusError derives the error code from the HTTP status ([a704e21](https://github.com/gopcorn/kernel/commit/a704e2150809742e4c404085d70f51569c1c9cc0))
+* **sdk:** StatusError derives the error code from the HTTP status ([5a6ddcb](https://github.com/gopcorn/kernel/commit/5a6ddcb35fdad592527b1586c0f1a35570f40330))
+
 ## [1.2.0](https://github.com/gopcorn/kernel/compare/sdk/v1.1.0...sdk/v1.2.0) (2026-12-18)
 
 
