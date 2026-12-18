@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/gopcorn/kernel/sdk"
-	"github.com/gopcorn/kernel/sdk/memory"
 	"github.com/gopcorn/kernel/sdk/runner"
 )
 
@@ -21,10 +20,6 @@ func (k *Kernel) startRunners() {
 		return
 	}
 	k.runners = runner.New(k.runnerCfg, k.log)
-	if k.locker == nil {
-		k.locker = memory.NewLocker()
-		k.localLock = true
-	}
 	k.runners.SetLocker(k.locker)
 	for i, r := range k.runnerFeat {
 		name := k.runnerName[i]
@@ -126,3 +121,8 @@ func (k *Kernel) listRunners(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// Locker is the lock that exclusive runners use: the one from WithLocker, or a
+// lock in this process. The socket server uses it for the exclusive runners of
+// features processes.
+func (k *Kernel) Locker() sdk.Locker { return k.locker }

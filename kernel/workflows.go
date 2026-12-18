@@ -32,6 +32,90 @@ func (k *Kernel) Workflows() sdk.Workflows { return kernelWorkflows{k} }
 // HasWorkflows reports whether the kernel has a workflow engine.
 func (k *Kernel) HasWorkflows() bool { return k.workflows != nil }
 
+// WorkflowControl is what the admin API needs from a workflow engine: list,
+// show, signal and end workflows. sdk.WorkflowEngine has all of it. A features
+// process that runs an engine of its own gives the kernel one over the socket
+// (SetRemoteWorkflows).
+type WorkflowControl interface {
+	List(ctx context.Context) ([]sdk.WorkflowInfo, error)
+	Describe(ctx context.Context, id string) (sdk.WorkflowInfo, error)
+	Signal(ctx context.Context, id, signal string, body []byte) error
+	Terminate(ctx context.Context, id, reason string) error
+}
+
+// SetRemoteWorkflows records the engine of a features process, so that the admin
+// API (GET /admin/workflows, show, signal, terminate) works when the kernel has
+// no engine of its own. A second call for the same process replaces the first.
+func (k *Kernel) SetRemoteWorkflows(process string, c WorkflowControl) {
+	k.wfMu.Lock()
+	defer k.wfMu.Unlock()
+	if k.remoteWF == nil {
+		k.remoteWF = map[string]WorkflowControl{}
+	}
+	if c == nil {
+		delete(k.remoteWF, process)
+		return
+	}
+	k.remoteWF[process] = c
+}
+
+// controls lists the engines that the admin API talks to: the kernel's own, then those of features processes.
+func (k *Kernel) controls() []WorkflowControl {
+	var out []WorkflowControl
+	if k.workflows != nil {
+		out = append(out, k.workflows)
+	}
+	k.wfMu.Lock()
+	names := make([]string, 0, len(k.remoteWF))
+	for n := range k.remoteWF {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		out = append(out, k.remoteWF[n])
+	}
+	k.wfMu.Unlock()
+	return out
+}
+
+// adminDescribe asks each engine in turn, until one knows the workflow.
+func (k *Kernel) adminDescribe(ctx context.Context, id string) (sdk.WorkflowInfo, error) {
+	cs := k.controls()
+	if len(cs) == 0 {
+		return sdk.WorkflowInfo{}, sdk.ErrNoWorkflowEngine
+	}
+	var last error = sdk.ErrWorkflowNotFound
+	for _, c := range cs {
+		info, err := c.Describe(ctx, id)
+		if err == nil {
+			return info, nil
+		}
+		if !errors.Is(err, sdk.ErrWorkflowNotFound) {
+			last = err
+		}
+	}
+	return sdk.WorkflowInfo{}, last
+}
+
+// adminDo runs fn on each engine until one does not answer "not found".
+func (k *Kernel) adminDo(fn func(WorkflowControl) error) error {
+	cs := k.controls()
+	if len(cs) == 0 {
+		return sdk.ErrNoWorkflowEngine
+	}
+	var last error = sdk.ErrWorkflowNotFound
+	for _, c := range cs {
+		err := fn(c)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, sdk.ErrWorkflowNotFound) {
+			last = err
+		}
+	}
+	return last
+}
+
 type kernelWorkflows struct{ k *Kernel }
 
 func (w kernelWorkflows) engine() (sdk.WorkflowEngine, error) {
@@ -175,14 +259,19 @@ func (k *Kernel) wfError(w http.ResponseWriter, err error) {
 
 // GET /admin/workflows lists workflows, newest first as the engine returns them.
 func (k *Kernel) listWorkflows(w http.ResponseWriter, r *http.Request) {
-	if k.workflows == nil {
+	cs := k.controls()
+	if len(cs) == 0 {
 		k.wfError(w, sdk.ErrNoWorkflowEngine)
 		return
 	}
-	infos, err := k.workflows.List(r.Context())
-	if err != nil {
-		k.wfError(w, err)
-		return
+	var infos []sdk.WorkflowInfo
+	for _, c := range cs {
+		list, err := c.List(r.Context())
+		if err != nil {
+			k.wfError(w, err)
+			return
+		}
+		infos = append(infos, list...)
 	}
 	out := make([]wfJSON, 0, len(infos))
 	for _, i := range infos {
@@ -193,7 +282,7 @@ func (k *Kernel) listWorkflows(w http.ResponseWriter, r *http.Request) {
 
 // GET /admin/workflows/{id}
 func (k *Kernel) describeWorkflow(w http.ResponseWriter, r *http.Request) {
-	info, err := k.Workflows().Describe(r.Context(), r.PathValue("id"))
+	info, err := k.adminDescribe(r.Context(), r.PathValue("id"))
 	if err != nil {
 		k.wfError(w, err)
 		return
@@ -209,7 +298,7 @@ func (k *Kernel) signalWorkflow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "the signal body is too large (1 MiB at most)"})
 		return
 	}
-	err := k.Workflows().Signal(r.Context(), id, name, body)
+	err := k.adminDo(func(c WorkflowControl) error { return c.Signal(r.Context(), id, name, body) })
 	outcome := "ok"
 	if err != nil {
 		outcome = "error"
@@ -224,10 +313,6 @@ func (k *Kernel) signalWorkflow(w http.ResponseWriter, r *http.Request) {
 
 // POST /admin/workflows/{id}/terminate   body: {"reason":"..."} (optional)
 func (k *Kernel) terminateWorkflow(w http.ResponseWriter, r *http.Request) {
-	if k.workflows == nil {
-		k.wfError(w, sdk.ErrNoWorkflowEngine)
-		return
-	}
 	var in struct {
 		Reason string `json:"reason"`
 	}
@@ -238,7 +323,7 @@ func (k *Kernel) terminateWorkflow(w http.ResponseWriter, r *http.Request) {
 		in.Reason = "terminated through the admin API"
 	}
 	id := r.PathValue("id")
-	err := k.workflows.Terminate(r.Context(), id, in.Reason)
+	err := k.adminDo(func(c WorkflowControl) error { return c.Terminate(r.Context(), id, in.Reason) })
 	outcome := "ok"
 	if err != nil {
 		outcome = "error"

@@ -20,8 +20,13 @@ import (
 // while its feature is switched on in the kernel. If the kernel cannot be
 // asked, the last answer stands: a kernel that restarts must not stop the
 // workers of its features process.
-func startRunners(ctx context.Context, cfg Config, kernel kernelv1.KernelClient, features []sdk.Feature, workflows bool) *runner.Supervisor {
+func startRunners(ctx context.Context, cfg Config, kernel kernelv1.KernelClient, features []sdk.Feature, workflows bool, kernelHasLocks bool) *runner.Supervisor {
 	var sup *runner.Supervisor
+	// An exclusive runner takes its lock from the Locker of the config; without one, from the kernel.
+	locker := cfg.Locker
+	if locker == nil && kernelHasLocks {
+		locker = kernelLocks{kernel}
+	}
 	for _, f := range features {
 		r, ok := f.(sdk.Runner)
 		if !ok {
@@ -29,14 +34,14 @@ func startRunners(ctx context.Context, cfg Config, kernel kernelv1.KernelClient,
 		}
 		if sup == nil {
 			sup = runner.New(cfg.Runners, cfg.Log)
-			sup.SetLocker(cfg.Locker)
+			sup.SetLocker(locker)
 		}
 		sup.Add(f.Name(), r, enabledFunc(ctx, kernel, f.Name()))
 	}
 	if workflows {
 		if sup == nil {
 			sup = runner.New(cfg.Runners, cfg.Log)
-			sup.SetLocker(cfg.Locker)
+			sup.SetLocker(locker)
 		}
 		sup.Add("workflows", cfg.Workflows, nil)
 	}

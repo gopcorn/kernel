@@ -118,12 +118,13 @@ signal; a signal for a workflow that is gone is dropped.
 
 ## Operating
 
-These need the kernel's own engine (`temporal.enabled` with features in the kernel's
-process, the embedded layout). With the ready-made kernel and a features process, the
-engine runs in your process and the kernel cannot reach it for these calls: they
-answer 501 "this kernel has no workflow engine". A feature can still start and signal
-its workflows (`h.Workflows()`), and you look at them in the Temporal UI or with
-`temporal workflow list` / `temporal workflow show`.
+The admin API works with the engine that runs your workflows. A features process that
+has an engine (`client.Config.Workflows`) tells the kernel at hello, and the kernel
+asks it over the socket to list, show, signal and end workflows. With an engine in the
+kernel itself (`temporal.enabled`, the embedded layout) the kernel uses that one. The
+admin API lists the workflows of all engines. A kernel older than 1.3 answers 501
+"this kernel has no workflow engine" for a features-process engine; use the Temporal UI or
+`temporal workflow list` / `temporal workflow show` there.
 
 - `kernelctl workflows [list|show <id>|signal <id> <signal> [json]|terminate <id> [reason]]`,
   and the admin API `GET /admin/workflows`, `GET /admin/workflows/{id}`,

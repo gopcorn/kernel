@@ -38,6 +38,15 @@ service Kernel {
   rpc WorkflowStart(WorkflowStartRequest) returns (WorkflowStartReply);
   rpc WorkflowSignal(WorkflowSignalRequest) returns (Empty);
   rpc WorkflowDescribe(WorkflowRef) returns (WorkflowDescription); // NOT_FOUND when there is none
+
+  // Locks for the exclusive runners of a features process (RunnerSpec.Exclusive).
+  // The kernel takes the lock with its own Locker (Postgres, Redis or in memory)
+  // and frees it when the process stops calling KeepLock for its ttl. The hello
+  // reply lists "locks" in enforces when the kernel has these methods. A process
+  // may lock only names that start with "runner:<one of its features>/".
+  rpc TryLock(TryLockRequest) returns (TryLockReply);
+  rpc KeepLock(LockRef) returns (KeepLockReply);
+  rpc Unlock(LockRef) returns (Empty);
 }
 
 // Features is served by a features process. The kernel calls it.
@@ -51,6 +60,14 @@ service Features {
   // Event delivers one event to a topic the feature subscribed to. An error
   // asks the kernel's bus to retry.
   rpc Event(EventRequest) returns (Empty);
+
+  // The workflow engine of this process, for the admin API of the kernel. A
+  // process that says "workflow_engine" in its hello serves them. NOT_FOUND
+  // means that there is no workflow with this id.
+  rpc EngineList(Empty) returns (WorkflowList);
+  rpc EngineDescribe(WorkflowRef) returns (WorkflowDescription);
+  rpc EngineSignal(WorkflowSignalRequest) returns (Empty);
+  rpc EngineTerminate(WorkflowTerminateRequest) returns (Empty);
 }
 
 message OpInfo {
@@ -85,6 +102,7 @@ message HelloRequest {
   string version = 7; // from sdk.Versioned, or "" when the feature has no version
   int32 process_features = 8; // how many features this process says hello for, so the kernel knows when all have joined
   string process = 9; // a name for the features process, for example "host:1234", shown by the admin API
+  bool workflow_engine = 10; // this process runs a workflow engine and serves the Engine* methods of Features
 }
 
 message KeySpaceInfo {
@@ -211,6 +229,32 @@ message WorkflowDescription {
   int64 start_unix_nanos = 6;
   int64 end_unix_nanos = 7;
 }
+
+message WorkflowList { repeated WorkflowDescription workflows = 1; }
+
+message WorkflowTerminateRequest {
+  string id = 1;
+  string reason = 2;
+}
+
+message TryLockRequest {
+  string from_feature = 1;
+  string name = 2;
+  int64 ttl_nanos = 3;
+}
+
+message TryLockReply {
+  bool ok = 1;       // false: another holder has it
+  string token = 2;  // names the lease in KeepLock and Unlock
+}
+
+message LockRef {
+  string from_feature = 1;
+  string name = 2;
+  string token = 3;
+}
+
+message KeepLockReply { bool held = 1; } // false: the lock was lost
 
 message FeatureRef { string feature = 1; }
 
