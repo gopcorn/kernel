@@ -298,6 +298,7 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/features", k.adminOnly("read", k.listFeatures))
 	k.route(adm, "PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
 	k.route(adm, "PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
+	k.route(adm, "GET /admin/info", k.adminOnly("read", k.info))
 	k.route(adm, "GET /admin/catalog", k.adminOnly("read", k.catalog))
 	k.route(adm, "GET /admin/policy", k.adminOnly("read", k.showPolicy))
 	k.route(adm, "GET /admin/whoami", k.whoami)

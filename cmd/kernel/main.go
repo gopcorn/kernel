@@ -93,7 +93,7 @@ func run(args []string) error {
 		return err
 	}
 	// KERNEL_ENV=production refuses an unsafe setup; any other value leaves things as they were.
-	production, err := checkEnvironment(os.Getenv, facts{tls: cert != nil, adminSeparate: *adminAddr != "", socket: *socket})
+	production, err := checkEnvironment(os.Getenv, facts{tls: cert != nil, adminSeparate: *adminAddr != "", socket: *socket, config: configProblems(cfg, os.Getenv)})
 	if err != nil {
 		return err
 	}
@@ -367,6 +367,9 @@ func run(args []string) error {
 	if err := runnersCfg.ApplyEnv(os.Getenv); err != nil {
 		return err
 	}
+	if runnersCfg.StopTimeout == 0 {
+		runnersCfg.StopTimeout = 10 * time.Second // inside the shutdown window (the library default is 30s)
+	}
 	opts = append(opts, kernel.WithRunners(runnersCfg))
 	// Temporal: when enabled, the kernel runs the workflows that features declare.
 	var temporalCfg temporal.Config
@@ -379,11 +382,8 @@ func run(args []string) error {
 	if temporalCfg.Enabled {
 		engine := temporal.New(temporalCfg, log)
 		opts = append(opts, kernel.WithWorkflows(engine), kernel.WithMetrics(engine))
-		if production && !temporalCfg.TLS.Enabled {
-			return errors.New("KERNEL_ENV=production: temporal.tls.enabled must be true, because workflow input and output cross that connection")
-		}
-		if !temporalCfg.TLS.Enabled {
-			log.Warn("the connection to Temporal is not encrypted: set temporal.tls.enabled in production")
+		if !temporalCfg.TLS.Enabled { // production mode refuses this (see configProblems)
+			log.Warn("the connection to Temporal is not encrypted: set temporal.tls.enabled")
 		}
 	}
 	if !metricsCfg.On() {

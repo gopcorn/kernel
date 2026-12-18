@@ -37,6 +37,15 @@ A change that breaks something on purpose carries the label `breaking`. From 1.0
 
 The table of the combinations that CI tested is in the summary of the `compat` job.
 
+Newer capabilities need the newer side on both ends:
+
+| Capability | Needs |
+| --- | --- |
+| Runners in the kernel's process | `sdk`, `kernel` |
+| Runners in a features process | `sdk`, `client`; the state shows in the kernel only with a kernel that has `ReportRunners` (an older kernel answers Unimplemented, and the client stops reporting and logs it) |
+| Workflows | `sdk`, `kernel`, `adapters` (Temporal); a features process also `client` and `proto`. A kernel that does not list `workflows` in the hello reply is treated as having no engine |
+| Features that read their own config (`Host.Config`) | `sdk`, `kernel`, `client` |
+
 ## Deprecation
 
 - A function, type, setting or command is marked deprecated in a minor release. The comment and the release notes say what to use in its place, and since which version.
