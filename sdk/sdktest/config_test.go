@@ -40,7 +40,6 @@ func TestConfigZeroWithoutOption(t *testing.T) {
 	}
 }
 
-
 func TestConfigValidateRuns(t *testing.T) {
 	h := &Host{config: &cfgT{N: -1}}
 	err := h.Config(&cfgT{})

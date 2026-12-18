@@ -193,6 +193,10 @@ Default: JSON lines on stderr at info. The `log:` section of the config file or 
 
 `GET /metrics` (admin address, token scope `metrics`) serves Prometheus text: `kernel_requests_total`, `kernel_request_duration_seconds`, feature on/off, circuit state, database pool, outbox backlog, event counts, `kernel_build_info`, and `go_*` / `process_*`. The `metrics:` section (or `KERNEL_METRICS_*`) sets the path, a listener of its own (`address`), latency `buckets`, and switches the runtime metrics or the endpoint off. Add a source with `kernel.WithMetrics(src)` (anything with `WritePrometheus(io.Writer)`). Alert rules and a Grafana dashboard are in `deploy/prometheus/`. Details: docs/metrics.md.
 
+## Runners (work that runs for the life of the process)
+
+A feature with `Run(ctx context.Context) error` (`sdk.Runner`) gets a goroutine: started after every `Init`, cancelled on shutdown and while the feature is switched off, started again after an error or panic (pause 1 s doubling to 1 m with jitter; `runners:` section or `KERNEL_RUNNERS_*`). `return nil` is a deliberate stop, `return sdk.Fatal(err)` is never restarted and makes `/readyz` 503. Call `sdk.Ready(ctx)` once connected; `RunnerSpec()` (`sdk.Specer`) sets name, restart policy, stop timeout and `RequireReady`. Rules: return soon after `ctx` is cancelled, make the work safe to repeat, every kernel instance runs its own copy. `sdk.Every(d, fn, onError)` is an interval runner. Test with `sdktest.StartRunner`. Runners also work in a features process (`client.Run`; `client.Config.Runners`). `kernelctl runners list`, `GET /admin/runners` (scope `runners:read`), `kernel_runner_*` metrics. Details: docs/runners.md.
+
 ## Status codes
 
 401 `unauthorized`, 403 `forbidden`, 404 `unknown_feature`/`unknown_op` (also an Internal op from outside), 413 `too_large`, 500 `internal` (panic or unexpected error), 503 `feature_disabled`/`overloaded`/`circuit_open`, 429 `rate_limited`, 504 `timeout`. Errors are `{"error":{"code":"...","message":"..."}}`.

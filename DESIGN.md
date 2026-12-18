@@ -48,3 +48,17 @@
 - The new `Callback` mark on an operation is optional, because existing operations must keep starting. Making it required, and refusing any `Public` operation that has no authenticating guard and no mark, is for the next major version.
 - `GuardRequest.Path` and `Query` are set for guards that run in the kernel. A custom guard in a features process behind the socket gets them empty: sending them needs new proto fields, and a signed URL carries a token that a features process does not need to see.
 - `AllowIPs` still ignores `X-Forwarded-For`. Trusting it behind a proxy was left out on purpose (phase 2b, option D): a wrong list lets anyone spoof an address, and the allow-list belongs in the proxy.
+
+
+## Runners
+
+A feature that implements `Run(ctx) error` (`sdk.Runner`) is supervised by the kernel. The choices:
+
+- **Start after every `Init`, before `/readyz` says ready.** A runner may call other features, so all of them must be loaded. A runner that needs to be connected before traffic arrives says so with `RequireReady` and `sdk.Ready`; the default does not hold traffic back, because a slow broker should not take the HTTP side of the feature down.
+- **Cancel, then wait.** `Drain` cancels every context at once. The kernel waits for `Run` to return only after the servers have stopped, each runner for its stop timeout. A runner that does not return is logged and left behind: shutdown never blocks for ever, and the leftover goroutine dies with the process.
+- **The feature switch owns the runner.** The kernel looks at the switch every 250 ms. Off cancels the context and keeps the runner stopped; on starts it again. This makes the switch usable for stopping a bad consumer without a deploy. In a features process the runner asks the kernel (`FeatureEnabled`, at most once a second) and keeps the last answer if the kernel cannot be reached, so a kernel restart does not stop workers.
+- **Return value, not a flag, says what to do.** `nil` is a deliberate stop; an error or panic is a failure; `sdk.Fatal` is a failure that restarting cannot fix. Restart pauses double with jitter, and a run that stayed up for `stable_after` forgets the history, so a runner that fails once a day is not penalised by last week.
+- **A failed runner is not ready.** A `failed` runner means the process cannot do its job, and a load balancer should know. A runner that is only backing off does not fail readiness, since it will try again.
+- **Several kernels run several copies.** There is no leader election. Work that must run once needs a lock of its own; an exclusive-runner helper is a possible later addition.
+- **Events have no id**, so a runner that consumes from an outside queue must make its own work idempotent (`sdk.Once`).
+- **State reaches the kernel by report, not by stream.** A features process sends its runner states every 2 seconds (`ReportRunners`). The kernel marks a silent process `unknown` after 15 seconds and does not fail readiness for it, because the kernel cannot tell a restart from a crash.

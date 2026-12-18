@@ -6,12 +6,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
 	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 func (s *socketServer) setHost(name string, h sdk.Host) {
@@ -170,6 +172,29 @@ func (s *socketServer) FeatureEnabled(ctx context.Context, in *kernelv1.FeatureR
 		return nil, err
 	}
 	return &kernelv1.Enabled{Enabled: s.k.Enabled(in.GetFeature())}, nil
+}
+
+// ReportRunners records the runners of a features process, for the admin API,
+// /metrics and /readyz.
+func (s *socketServer) ReportRunners(ctx context.Context, in *kernelv1.RunnersReport) (*kernelv1.Empty, error) {
+	if _, err := s.sessionOf(ctx); err != nil {
+		return nil, err
+	}
+	process := in.GetProcess()
+	if process == "" {
+		return nil, status.Error(codes.InvalidArgument, "the report needs a process name")
+	}
+	infos := make([]runner.Info, 0, len(in.GetRunners()))
+	for _, r := range in.GetRunners() {
+		i := runner.Info{Feature: r.GetFeature(), Name: r.GetName(), State: runner.State(r.GetState()), Ready: r.GetReady(),
+			Required: r.GetRequireReady(), Restarts: r.GetRestarts(), LastError: r.GetLastError(), Off: r.GetSwitchedOff()}
+		if n := r.GetLastStartUnixNanos(); n > 0 {
+			i.LastStart = time.Unix(0, n)
+		}
+		infos = append(infos, i)
+	}
+	s.k.SetRemoteRunners(process, infos)
+	return &kernelv1.Empty{}, nil
 }
 
 func (s *socketServer) CacheGet(ctx context.Context, in *kernelv1.CacheKey) (*kernelv1.CacheValue, error) {

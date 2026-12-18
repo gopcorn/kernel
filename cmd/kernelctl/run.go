@@ -43,6 +43,15 @@ func run(args []string, out io.Writer) error {
 			return c.policyShow(out)
 		}
 		return c.policyReload(out)
+	case "runners":
+		if len(args) != 2 || args[1] != "list" {
+			return errors.New("usage: kernelctl runners list")
+		}
+		c, err := newAdminClient()
+		if err != nil {
+			return err
+		}
+		return c.runners(out)
 	case "dev":
 		return runDev(args[1:], out)
 	case "ops":

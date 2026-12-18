@@ -18,6 +18,7 @@ import (
 	"github.com/gopcorn/kernel/kernel/config"
 	"github.com/gopcorn/kernel/sdk"
 	"github.com/gopcorn/kernel/sdk/memory"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // entry is what the kernel keeps about one feature.
@@ -97,8 +98,14 @@ type Kernel struct {
 
 	sealed bool // true once Start has loaded every feature
 
-	logLevel *slog.LevelVar // WithLogLevel; nil means the level cannot be changed while running
-	cfg      *config.Config // WithConfig; nil means every feature gets the zero value of its config
+	runnerCfg  runner.Config // WithRunners
+	runnerFeat []sdk.Runner  // features that are Runners, collected by load
+	runnerName []string
+	runners    *runner.Supervisor // set by Start
+	remoteMu   sync.Mutex
+	remote     map[string]remoteReport // runner reports of features processes, by process
+	logLevel   *slog.LevelVar          // WithLogLevel; nil means the level cannot be changed while running
+	cfg        *config.Config          // WithConfig; nil means every feature gets the zero value of its config
 
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
@@ -145,6 +152,11 @@ type MetricsSource interface {
 func WithMetrics(sources ...MetricsSource) Option {
 	return func(k *Kernel) { k.metricSources = append(k.metricSources, sources...) }
 }
+
+// WithRunners sets how the kernel restarts the Runners of features: the
+// restart policy, the pauses between starts and the stop timeout. See the
+// runners: section of the config.
+func WithRunners(c runner.Config) Option { return func(k *Kernel) { k.runnerCfg = c } }
 
 // WithConfig gives the kernel the loaded config. Each feature reads its own
 // part with Host.Config (the section features.<name>).
@@ -253,6 +265,7 @@ func New(opts ...Option) *Kernel {
 	if k.replay == nil {
 		k.replay = newMemoryReplay(k.now)
 	}
+	k.metricSources = append(k.metricSources, runnerMetrics{k})
 	k.routes()
 	return k
 }
@@ -305,6 +318,7 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/limits", k.adminOnly("read", k.showLimits))
 	k.route(adm, "PUT /admin/limits", k.adminOnly("limits:write", k.setLimits))
 	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
+	k.route(adm, "GET /admin/runners", k.adminOnly("runners:read", k.listRunners))
 	k.route(adm, "GET /admin/log-level", k.adminOnly("read", k.showLogLevel))
 	k.route(adm, "PUT /admin/log-level", k.adminOnly("log:write", k.setLogLevel))
 	k.route(pub, "POST /v1/{feature}/{op}", k.serveOp)
@@ -345,6 +359,7 @@ func (k *Kernel) Start() error {
 		return err
 	}
 	k.sealed = true
+	k.startRunners()
 	k.ready.Store(true)
 	return nil
 }
@@ -390,7 +405,16 @@ func (k *Kernel) load(fs ...sdk.Feature) (err error) {
 			return err
 		}
 	}
-	return k.checkCycles()
+	if err := k.checkCycles(); err != nil {
+		return err
+	}
+	for _, f := range fs {
+		if r, ok := f.(sdk.Runner); ok {
+			k.runnerFeat = append(k.runnerFeat, r)
+			k.runnerName = append(k.runnerName, f.Name())
+		}
+	}
+	return nil
 }
 
 // guarded runs fn. A panic (a duplicate operation, a Require nobody

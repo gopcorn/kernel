@@ -27,6 +27,7 @@ import (
 	"github.com/gopcorn/kernel/proto/limits"
 	"github.com/gopcorn/kernel/proto/peercred"
 	"github.com/gopcorn/kernel/sdk"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // Config says where the two sockets are.
@@ -42,6 +43,9 @@ type Config struct {
 	// cfg.Feature from kernel/config.Config (it takes the feature's name and
 	// returns this function's shape), or nil when no feature reads config.
 	FeatureConfig func(feature string) func(into any) error
+	// Runners says how the features' Runners are restarted and stopped. The
+	// zero value uses the defaults (restart on failure, 1s to 1m pause, 30s stop timeout).
+	Runners runner.Config
 }
 
 // Run starts the features, serves Invoke, says hello for each feature, and
@@ -208,7 +212,18 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 		return err
 	}
 
+	// 5. Start the runners of the features, now that every feature has joined.
+	// They run in this process and stop when ctx is cancelled. The kernel shows
+	// their state (see ReportRunners).
+	sup := startRunners(ctx, cfg, kernel, features)
 	<-ctx.Done()
+	if sup != nil {
+		stopCtx, stop := context.WithTimeout(context.Background(), 2*cfg.Runners.Defaults().StopTimeout)
+		defer stop()
+		if err := sup.Stop(stopCtx); err != nil {
+			cfg.Log.Error("shutdown", "err", err)
+		}
+	}
 	return nil
 }
 

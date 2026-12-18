@@ -24,7 +24,12 @@ type namedCheck struct {
 // Drain makes /readyz answer 503 so a load balancer stops sending new work.
 // Requests already running are not touched. Call it when shutdown begins,
 // wait a moment for the balancer to notice, then shut the server down.
-func (k *Kernel) Drain() { k.draining.Store(true) }
+func (k *Kernel) Drain() {
+	k.draining.Store(true)
+	if k.runners != nil {
+		k.runners.Cancel() // runners stop as soon as the kernel starts to drain
+	}
+}
 
 // Draining reports whether Drain was called.
 func (k *Kernel) Draining() bool { return k.draining.Load() }
@@ -64,6 +69,7 @@ func (k *Kernel) readyz(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
+	failing = append(failing, k.runnerProblems()...)
 	if len(failing) > 0 {
 		sort.Strings(failing)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not ready", "failing": failing})

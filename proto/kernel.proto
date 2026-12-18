@@ -26,6 +26,11 @@ service Kernel {
   // FeatureEnabled says whether a feature is switched on. A features process
   // asks it before each typed call to a feature in the same process.
   rpc FeatureEnabled(FeatureRef) returns (Enabled);
+  // ReportRunners tells the kernel the state of the runners of a features
+  // process. The process sends it every few seconds and the kernel shows it in
+  // the admin API, /metrics and /readyz. A kernel that does not have this
+  // method answers Unimplemented and the process stops sending.
+  rpc ReportRunners(RunnersReport) returns (Empty);
 }
 
 // Features is served by a features process. The kernel calls it.
@@ -149,6 +154,23 @@ message TxReply {
   int64 rows_affected = 6;   // for an Exec
   repeated string columns = 7; // for a Query
   repeated SqlRow rows = 8;    // for a Query
+}
+
+message RunnerState {
+  string feature = 1;
+  string name = 2;
+  string state = 3; // running, backing_off, stopped or failed
+  bool ready = 4;
+  bool require_ready = 5;
+  int64 restarts = 6;
+  string last_error = 7;
+  int64 last_start_unix_nanos = 8;
+  bool switched_off = 9;
+}
+
+message RunnersReport {
+  string process = 1;
+  repeated RunnerState runners = 2;
 }
 
 message FeatureRef { string feature = 1; }

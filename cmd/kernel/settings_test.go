@@ -105,3 +105,27 @@ func TestSealedFileWinsOverEnvironment(t *testing.T) {
 		t.Fatalf("secrets stay under the operator's control: %v", set)
 	}
 }
+
+func TestRunnersSectionValidated(t *testing.T) {
+	write := func(body string) string {
+		path := filepath.Join(t.TempDir(), "k.yaml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	c, err := loadConfig(write("runners:\n  restart: always\n  backoff_min: 2s\n  per_feature:\n    orders: { restart: never }\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	c, err = loadConfig(write("runners:\n  restart: sometimes\n"), nil)
+	if err == nil {
+		err = validateConfig(c)
+	}
+	if err == nil || !strings.Contains(err.Error(), "restart") {
+		t.Fatalf("a bad restart policy must be refused, got %v", err)
+	}
+}

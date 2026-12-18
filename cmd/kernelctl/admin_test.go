@@ -154,3 +154,22 @@ func TestBadArguments(t *testing.T) {
 		t.Fatalf("%v %q", err, out.String())
 	}
 }
+
+func TestRunnersListPrintsATable(t *testing.T) {
+	_, got := fakeKernel(t, func(*http.Request) (int, string) {
+		return 200, `[{"feature":"orders","name":"orders","state":"running","ready":true,"restarts":2,"last_error":"broker down"},
+		{"feature":"sweep","name":"sweep","state":"stopped","switched_off":true}]`
+	})
+	var out bytes.Buffer
+	if err := run([]string{"runners", "list"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"orders", "running", "true", "broker down", "stopped (feature off)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	if (*got)[0].path != "/admin/runners" {
+		t.Fatalf("%+v", (*got)[0])
+	}
+}

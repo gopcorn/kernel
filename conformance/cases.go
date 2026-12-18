@@ -3,6 +3,7 @@
 package conformance
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -244,4 +245,53 @@ func callbackExpired(t *testing.T, c *client) {
 	time.Sleep(2200 * time.Millisecond)
 	s, b := c.do("POST", u, "", "", nil)
 	c.want(401, s, b)
+}
+
+// state reads the ticker feature.
+func tickerState(t *testing.T, c *client) (runs, ticks int64, live bool) {
+	t.Helper()
+	s, b := c.op("ticker", "state", "", nil)
+	c.want(200, s, b)
+	var out struct {
+		Runs  int64 `json:"runs"`
+		Ticks int64 `json:"ticks"`
+		Live  bool  `json:"live"`
+	}
+	if err := json.Unmarshal([]byte(b), &out); err != nil {
+		t.Fatalf("%v: %s", err, b)
+	}
+	return out.Runs, out.Ticks, out.Live
+}
+
+func waitUntil(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// runnerLifecycle: a feature that is a Runner is started by the kernel, is
+// started again after Run fails, stops while its feature is switched off and
+// starts again when it is switched on.
+func runnerLifecycle(t *testing.T, c *client) {
+	// The first run fails on purpose, so seeing two runs shows the restart.
+	waitUntil(t, "a second run after the first one failed", func() bool { r, _, live := tickerState(t, c); return r >= 2 && live })
+	_, before, _ := tickerState(t, c)
+	waitUntil(t, "ticks to grow", func() bool { _, n, _ := tickerState(t, c); return n > before })
+
+	// While the feature is off the kernel must cancel the runner. Its operations answer 503 meanwhile,
+	// so the proof is indirect: Run returns nil on cancel and a nil return is not restarted, so a
+	// further run after switching on shows that the first one was stopped and the switch started a new one.
+	runs, _, _ := tickerState(t, c)
+	s, b := c.admin("PUT", "/admin/features/ticker", []byte(`{"enabled":false}`))
+	c.want(200, s, b)
+	time.Sleep(time.Second) // the kernel looks at the switch every few hundred milliseconds
+	s, b = c.admin("PUT", "/admin/features/ticker", []byte(`{"enabled":true}`))
+	c.want(200, s, b)
+	waitUntil(t, "a new run after the feature was switched off and on", func() bool { r, _, live := tickerState(t, c); return r > runs && live })
 }

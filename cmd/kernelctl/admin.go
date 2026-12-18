@@ -365,3 +365,39 @@ func (c *adminClient) policyReload(out io.Writer) error {
 	fmt.Fprintf(out, "policy reloaded (sha256 %s): %d operation(s) %s\n", r.SHA256, len(r.Operations), strings.Join(r.Operations, ", "))
 	return nil
 }
+
+type runnerInfo struct {
+	Feature   string `json:"feature"`
+	Name      string `json:"name"`
+	State     string `json:"state"`
+	Ready     bool   `json:"ready"`
+	Restarts  int64  `json:"restarts"`
+	LastError string `json:"last_error"`
+	Off       bool   `json:"switched_off"`
+}
+
+// runners prints GET /admin/runners.
+func (c *adminClient) runners(out io.Writer) error {
+	var list []runnerInfo
+	if err := c.do("GET", "/admin/runners", nil, &list); err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		fmt.Fprintln(out, "no runners")
+		return nil
+	}
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "FEATURE\tRUNNER\tSTATE\tREADY\tRESTARTS\tLAST ERROR")
+	for _, r := range list {
+		state := r.State
+		if r.Off {
+			state += " (feature off)"
+		}
+		last := r.LastError
+		if last == "" {
+			last = "-"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%v\t%d\t%s\n", r.Feature, r.Name, state, r.Ready, r.Restarts, last)
+	}
+	return w.Flush()
+}

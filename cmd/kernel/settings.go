@@ -12,6 +12,7 @@ import (
 	"github.com/gopcorn/kernel/adapters/logging"
 	"github.com/gopcorn/kernel/adapters/prometheus"
 	"github.com/gopcorn/kernel/kernel/config"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // defaultConfig is the file compiled into the binary. `kernelctl build --config`
@@ -148,6 +149,10 @@ func validateConfig(c *config.Config) error {
 	}
 	var mc prometheus.Config
 	if err := c.Section("metrics", &mc); err != nil {
+		return err
+	}
+	var rc runner.Config
+	if err := c.Section("runners", &rc); err != nil {
 		return err
 	}
 	return nil

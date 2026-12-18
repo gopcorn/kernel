@@ -25,6 +25,7 @@ import (
 	"github.com/gopcorn/kernel/adapters/prometheus"
 	"github.com/gopcorn/kernel/adapters/redis"
 	"github.com/gopcorn/kernel/kernel"
+	"github.com/gopcorn/kernel/sdk/runner"
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v1.2.3".
@@ -358,6 +359,14 @@ func run(args []string) error {
 		return err
 	}
 	opts = append(opts, kernel.WithBuildInfo(version, cfg.Hash()))
+	var runnersCfg runner.Config
+	if err := cfg.Section("runners", &runnersCfg); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := runnersCfg.ApplyEnv(os.Getenv); err != nil {
+		return err
+	}
+	opts = append(opts, kernel.WithRunners(runnersCfg))
 	if !metricsCfg.On() {
 		opts = append(opts, kernel.WithoutMetrics())
 	} else {
@@ -480,6 +489,10 @@ func run(args []string) error {
 		if err := srv.Shutdown(ctx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("shutdown: %w", err)
 		}
+	}
+	// Runners were asked to stop when the drain began; wait for them.
+	if err := k.StopRunners(ctx); err != nil {
+		log.Error("shutdown", "err", err)
 	}
 	log.Info("stopped")
 	return nil
