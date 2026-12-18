@@ -16,14 +16,14 @@ Last checked against the code on `dev`, 2026-12-18.
 | Storage (SQL and document) | 4 | 0 | 3 |
 | Cache and rate limiting | 3 | 0 | 2 |
 | Events and messaging | 5 | 0 | 3 |
-| Workflows | 0 | 0 | 2 |
-| Observability | 3 | 2 | 5 |
+| Workflows | 2 | 0 | 1 |
+| Observability | 5 | 1 | 4 |
 | Sign-in and access | 6 | 0 | 3 |
-| Secrets and config | 3 | 1 | 4 |
+| Secrets and config | 4 | 1 | 3 |
 | Delivery to users | 0 | 0 | 5 |
 | Files and objects | 0 | 0 | 3 |
 | Edge and transport | 3 | 0 | 2 |
-| **Total** | **27** | **3** | **32** |
+| **Total** | **32** | **2** | **29** |
 
 ## Storage
 
@@ -64,19 +64,20 @@ Last checked against the code on `dev`, 2026-12-18.
 
 | Battery | Status | Where | Setting | Notes |
 | --- | --- | --- | --- | --- |
-| Temporal | 🧭 | `adapters/temporal` (planned) | `TEMPORAL_ADDRESS` | Kernel-owned worker, built on the `Runner` (phase 4). Workflows start from events or operations; each step is a kernel operation. Phase 5. |
-| Cron / scheduled operations | ⬜ | | | Can be a Temporal schedule once Temporal lands. |
+| Temporal | ✅ | `adapters/temporal` | `temporal:` section, `TEMPORAL_*` | Kernel-owned worker (a Runner). Workflows start from events or operations; each step is a kernel operation through `Dispatch`. Start, signal, describe, list, terminate; TLS and API key file. Not done: queries, child workflows, schedules, versioning, OTel interceptor. See docs/workflows.md. |
+| Runners (consumers, pollers, workers) | ✅ | `sdk`, `sdk/runner`, `kernel/runners.go` | `runners:` section | A feature's `Run(ctx)` is supervised: restart policy and backoff, stop on drain and when the feature is off, state in `/admin/runners` and `/readyz`. Also in a features process. See docs/runners.md. |
+| Cron / scheduled operations | ⬜ | | | `sdk.Every` runs a function on an interval in each kernel instance; there is no schedule that runs once across instances. A Temporal schedule would. |
 
 ## Observability
 
 | Battery | Status | Where | Setting | Notes |
 | --- | --- | --- | --- | --- |
-| Prometheus: request metrics | ✅ | `kernel/prom.go` | `/metrics` on the admin address | `kernel_requests_total`, `kernel_request_duration_seconds`, rate-backend failures. |
-| Prometheus: runtime and adapter metrics | 🟡 | | | Missing: Go runtime and process collectors, pool stats, outbox backlog, broker lag, breaker state. Phase 2. |
+| Prometheus: request metrics | ✅ | `kernel/prom.go` | `metrics:` section | `kernel_requests_total`, `kernel_request_duration_seconds` (buckets configurable), feature switches, build info, rate-backend failures, circuit state. Own path and listener optional. |
+| Prometheus: runtime and adapter metrics | 🟡 | `adapters/prometheus`, adapters | `metrics.runtime` | Done: Go runtime and process, database and cache pools, outbox backlog and age, event counters, runner and Temporal SDK metrics. Missing: broker consumer lag, OpenMetrics and exemplars. |
 | OpenTelemetry traces | ✅ | `adapters/otel` | `OTEL_EXPORTER_OTLP_ENDPOINT` | W3C trace context passes to a features process. |
-| Structured logs to stderr | 🟡 | `cmd/kernel/main.go` | none | JSON on stderr, fixed. No level, format, file or rotation setting yet. Phase 1. |
-| Log file with rotation | 🧭 | `adapters/logging` (planned) | `KERNEL_LOG_*` | Size and age rotation, compression, reopen on SIGHUP. Phase 1. |
-| Audit log file | ✅ | `cmd/kernel/ops.go` | `KERNEL_AUDIT_LOG` | Admin sign-ins and changes. No rotation of its own. |
+| Structured logs | ✅ | `adapters/logging` | `log:` section, `KERNEL_LOG_*` | Level (changeable while running), JSON or text, stderr or stdout, key renaming, redaction, trace ids. |
+| Log file with rotation | ✅ | `adapters/logging` | `log.file`, `KERNEL_LOG_FILE*` | Size, age and count rotation, gzip, file mode, reopen on SIGHUP. Our own rotator, not lumberjack. |
+| Audit log file | ✅ | `cmd/kernel/ops.go` | `log.audit_file`, `KERNEL_AUDIT_LOG` | Admin sign-ins and changes; rotates with the same settings; mode 0600. |
 | OpenTelemetry metrics and logs (OTLP) | ⬜ | | | |
 | Sentry / error tracking | ⬜ | | | |
 | Loki / Datadog / CloudWatch log shipping | ⬜ | | | Read stdout with the platform's agent, or add a sink. |
@@ -101,9 +102,9 @@ Last checked against the code on `dev`, 2026-12-18.
 | Battery | Status | Where | Setting | Notes |
 | --- | --- | --- | --- | --- |
 | `NAME_FILE` secrets | ✅ | `cmd/kernel/envfiles.go` | `*_FILE` | For mounted secrets. |
-| Environment variables | ✅ | `cmd/kernel` | | The only config today. |
+| Environment variables and layered YAML config | ✅ | `cmd/kernel`, `kernel/config` | `-config`, `KERNEL_CONFIG`, `FEATURE_*` | Embedded file, then a file, then the environment, then flags; strict; a section for each feature. |
 | Flags file | ✅ | `kernel/flags_file.go` | `KERNEL_FLAGS_FILE` | |
-| Config file, embedded in the binary | 🧭 | `kernel/config` (planned) | `go:embed`, `-ldflags` | Phase 4. |
+| Config file, embedded in the binary | ✅ | `cmd/kernelctl build` | `kernelctl build --config`, `--seal` | `go build -overlay`; checked before it reports success; sealed builds ignore the environment for the keys they set. |
 | HashiCorp Vault | ⬜ | | | |
 | AWS Secrets Manager / GCP Secret Manager | ⬜ | | | |
 | Kubernetes ConfigMap and Secret | 🟡 | | | Works through env and `*_FILE` today; no watcher. |
