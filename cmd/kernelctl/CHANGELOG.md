@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.3.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.2.0...cmd/kernelctl/v1.3.0) (2026-12-18)
+
+
+### Features
+
+* **kernelctl:** dev restarts the features process when the code changes ([b8eb750](https://github.com/gopcorn/kernel/commit/b8eb7508ac87a948106bcafe06ab244dcb0fd339))
+* **kernelctl:** dev restarts the features process when the code changes ([0f9b127](https://github.com/gopcorn/kernel/commit/0f9b1270ebcce47a9b55b83679017cab3fce4912))
+
+
+### Bug Fixes
+
+* **kernelctl:** take the first source snapshot before the watcher starts ([6d6a152](https://github.com/gopcorn/kernel/commit/6d6a15210f6147c8992506f688cb5109dca95dc5))
+
 ## [1.2.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.1.0...cmd/kernelctl/v1.2.0) (2026-12-18)
 
 
