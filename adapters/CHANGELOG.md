@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.0](https://github.com/gopcorn/kernel/compare/adapters/v1.1.2...adapters/v1.2.0) (2026-12-18)
+
+
+### Features
+
+* config file, logs, metrics, runners, workflows, exclusive runners, leaner builds ([b783db5](https://github.com/gopcorn/kernel/commit/b783db50e2779ff704bcea4d640aad277ba04073))
+* configurable logging with rotation, audit rotation, runtime log level ([e5fd90f](https://github.com/gopcorn/kernel/commit/e5fd90fde46d38c1680f033a0e0f536ab558738d))
+* exclusive runners, one kernel instance at a time through a Postgres, Redis or in-process lock ([aacad92](https://github.com/gopcorn/kernel/commit/aacad92c90b5d0f8b386bb730f69f87d67a9147a))
+* leave batteries out of the kernel binary (kernelctl build --without), temporal config in its own package ([9b9528c](https://github.com/gopcorn/kernel/commit/9b9528c0f1ad15fb0d17dacdc2f05ec0945a4b2a))
+* Prometheus metrics beyond requests ([17e9838](https://github.com/gopcorn/kernel/commit/17e98383e91401ba05be481cd33c284db8b9b92d))
+* Temporal workflows and steps join the request's OpenTelemetry trace ([15026b5](https://github.com/gopcorn/kernel/commit/15026b5a442e04470bd7449e7f50752c69455198))
+* Temporal workflows managed by the kernel ([96c0238](https://github.com/gopcorn/kernel/commit/96c023850cea6983a5370952bf1823da9144a848))
+
 ## [1.1.2](https://github.com/gopcorn/kernel/compare/adapters/v1.1.1...adapters/v1.1.2) (2026-12-16)
 
 
