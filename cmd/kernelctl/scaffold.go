@@ -273,7 +273,7 @@ func scaffoldWorkflow(root, feature, name string, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, "created features/%s/%s_workflow.go and its test\n\nAdd this line to Init in features/%s/%s.go:\n\n\tdeclare%s(h)\n\n"+
-		"Workflows run on Temporal. Turn it on with `temporal: {enabled: true}` in the kernel config (see docs/workflows.md).\n",
+		"Workflows run on Temporal. Turn it on with `temporal: {enabled: true}` in the kernel config (see https://gopcorn.github.io/operate/workflows/).\n",
 		feature, name, feature, feature, data.WfTitle)
 	return nil
 }

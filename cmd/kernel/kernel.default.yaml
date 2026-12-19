@@ -18,7 +18,7 @@
 #   KERNEL_RATE_LIMIT: "100:200"
 #   DATABASE_URL_FILE: /run/secrets/database-url
 
-# log:                            # see docs/logging.md
+# log:                            # see https://gopcorn.github.io/operate/logging/
 #   level: info                   # debug | info | warn | error
 #   format: json                  # json | text
 #   output: stderr                # stderr | stdout | file | both
@@ -30,14 +30,14 @@
 #     compress: true
 #   audit_file: /var/log/kernel/audit.log
 
-# metrics:                        # see docs/metrics.md
+# metrics:                        # see https://gopcorn.github.io/operate/metrics/
 #   enabled: true
 #   path: /metrics
 #   address: ""                   # also serve only the metrics on their own listener
 #   runtime: true                 # go_* and process_* metrics
 #   buckets: [0.005, 0.025, 0.1, 0.5, 1, 5]
 
-# runners:                        # features that implement sdk.Runner; see docs/runners.md
+# runners:                        # features that implement sdk.Runner; see https://gopcorn.github.io/operate/runners/
 #   restart: on_failure           # on_failure, always or never
 #   backoff_min: 1s               # pause before the first restart; doubles up to backoff_max
 #   backoff_max: 1m
@@ -48,7 +48,7 @@
 #   per_feature:
 #     orders: { restart: never, stop_timeout: 10s }
 
-# temporal:                       # workflows that features declare; see docs/workflows.md
+# temporal:                       # workflows that features declare; see https://gopcorn.github.io/operate/workflows/
 #   enabled: false
 #   address: 127.0.0.1:7233
 #   namespace: default
