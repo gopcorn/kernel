@@ -105,6 +105,9 @@ func checkEnvironment(getenv func(string) string, f facts) (production bool, err
 	if getenv("KERNEL_ADMIN_TOKEN") != "" {
 		problems = append(problems, "KERNEL_ADMIN_TOKEN gives every scope and never expires: unset it and use KERNEL_ADMIN_TOKENS_FILE")
 	}
+	if !hasStorage(getenv) && getenv("KERNEL_STORAGE") != "memory" {
+		problems = append(problems, "no storage is set, so the kernel keeps data in memory: it is lost when the process stops, and a second instance would have its own empty copy. Set DATABASE_URL, MARIADB_DSN, SQLITE_DIR or MONGODB_URI, or set KERNEL_STORAGE=memory to say that this is on purpose")
+	}
 	if f.socket != "" && getenv("KERNEL_SOCKET_TOKEN_FILE") == "" {
 		problems = append(problems, "the socket has no secret, so any process of an allowed user may say hello: set KERNEL_SOCKET_TOKEN_FILE")
 	}
@@ -146,4 +149,15 @@ func applyProductionDefaults(getenv func(string) string, setenv func(k, v string
 		}
 	}
 	return set
+}
+
+// hasStorage reports whether one of the storage variables is set. Without one the
+// kernel uses memory storage.
+func hasStorage(getenv func(string) string) bool {
+	for _, name := range []string{"DATABASE_URL", "MARIADB_DSN", "SQLITE_DIR", "MONGODB_URI"} {
+		if getenv(name) != "" {
+			return true
+		}
+	}
+	return false
 }
