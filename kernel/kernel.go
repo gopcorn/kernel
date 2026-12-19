@@ -119,6 +119,7 @@ type Kernel struct {
 	cfg        *config.Config          // WithConfig; nil means every feature gets the zero value of its config
 
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
+	opsOff      map[string]bool            // "feature.op" -> switched off; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
 
 	now        func() time.Time            // the clock; tests replace it
@@ -266,6 +267,7 @@ func New(opts ...Option) *Kernel {
 		protected:   map[string]bool{"Authorization": true, "Cookie": true, "Proxy-Authorization": true},
 		tracer:      noopTracer{},
 		tenantFlags: map[string]map[string]bool{},
+		opsOff:      map[string]bool{},
 		rollout:     map[string]int{},
 		flags:       NewMemoryFlags(),
 		flagState:   map[string]bool{},
@@ -315,6 +317,7 @@ func (k *Kernel) routes() {
 	adm, pub := k.adminMux, k.publicMux
 	k.route(adm, "GET /admin/features", k.adminOnly("read", k.listFeatures))
 	k.route(adm, "PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
+	k.route(adm, "PUT /admin/operations/{feature}/{op}", k.adminOnly("flags:write", k.setOperation))
 	k.route(adm, "PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
 	k.route(adm, "GET /admin/info", k.adminOnly("read", k.info))
 	k.route(adm, "GET /admin/catalog", k.adminOnly("read", k.catalog))

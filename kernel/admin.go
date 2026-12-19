@@ -162,3 +162,43 @@ func (k *Kernel) setTenantFlag(w http.ResponseWriter, r *http.Request) {
 	k.audit(r.Context(), r, AuditEvent{Action: "tenant_flag.set", Feature: name, Outcome: "ok", Detail: detail})
 	writeJSON(w, http.StatusOK, k.infoOf(name))
 }
+
+// PUT /admin/operations/{feature}/{op}   body: {"enabled": true|false}
+//
+// Switches one operation off or on, for everyone, without touching the rest of
+// the feature. While it is off every call to it answers 503 "operation_off".
+// It needs the scope flags:write, or flags:write:<feature>.
+func (k *Kernel) setOperation(w http.ResponseWriter, r *http.Request) {
+	feature, op := r.PathValue("feature"), r.PathValue("op")
+	e := k.feature(feature)
+	if e == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown feature"})
+		return
+	}
+	if _, ok := e.ops[op]; !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown operation"})
+		return
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil || body.Enabled == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `body must be {"enabled": true|false}`})
+		return
+	}
+	if !k.canWriteFlag(w, r, feature) {
+		return
+	}
+	detail := map[string]string{"op": op, "from": strconv.FormatBool(k.opEnabled(feature, op)), "to": strconv.FormatBool(*body.Enabled)}
+	if err := k.setOp(r.Context(), feature, op, *body.Enabled); err != nil {
+		status := http.StatusInternalServerError
+		if err == errNoSettings {
+			status = http.StatusNotImplemented
+		}
+		k.audit(r.Context(), r, AuditEvent{Action: "op.set", Feature: feature, Outcome: "error", Detail: detail})
+		writeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	k.audit(r.Context(), r, AuditEvent{Action: "op.set", Feature: feature, Outcome: "ok", Detail: detail})
+	writeJSON(w, http.StatusOK, map[string]any{"feature": feature, "op": op, "enabled": *body.Enabled})
+}

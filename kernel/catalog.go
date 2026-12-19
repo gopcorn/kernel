@@ -20,6 +20,7 @@ type fieldInfo struct {
 
 type opInfo struct {
 	Name     string   `json:"name"`
+	Enabled  bool     `json:"enabled"` // false when an admin switched this operation off
 	Access   string   `json:"access"`
 	Requires []string `json:"requires,omitempty"` // scopes the caller must hold, sorted
 	Headers  []string `json:"headers,omitempty"`  // request headers the handler may read
@@ -57,6 +58,7 @@ func (k *Kernel) catalog(w http.ResponseWriter, r *http.Request) {
 		for _, op := range e.ops {
 			info := opInfo{
 				Name:     op.Name,
+				Enabled:  k.opEnabled(name, op.Name),
 				Access:   op.Access.String(),
 				Requires: op.Requires,
 				Headers:  op.Headers,

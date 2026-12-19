@@ -30,8 +30,10 @@ type SettingStore interface {
 //
 //	rollout/<feature>          "0".."99": the share of callers who get the feature
 //	tenant/<feature>/<tenant>  "on" or "off": that tenant's own switch
+//	op/<feature>/<op>          "off": that operation is switched off for everyone
 func rolloutKey(feature string) string        { return "rollout/" + feature }
 func tenantKey(feature, tenant string) string { return "tenant/" + feature + "/" + tenant }
+func opKey(feature, op string) string         { return "op/" + feature + "/" + op }
 func parseTenantKey(k string) (feature, tenant string, ok bool) {
 	rest, found := strings.CutPrefix(k, "tenant/")
 	if !found {
@@ -69,6 +71,12 @@ func (k *Kernel) loadSettings(ctx context.Context) error {
 		if f, ok := strings.CutPrefix(key, "rollout/"); ok {
 			if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 100 {
 				k.rollout[f] = n
+			}
+			continue
+		}
+		if rest, ok := strings.CutPrefix(key, "op/"); ok {
+			if i := strings.Index(rest, "/"); i > 0 && i < len(rest)-1 && v == "off" {
+				k.opsOff[rest[:i]+"."+rest[i+1:]] = true
 			}
 			continue
 		}
@@ -205,3 +213,35 @@ func (k *Kernel) tenantsOf(feature string) map[string]bool {
 // asks it (through the socket) before it makes a typed call to a feature that
 // lives in the same process.
 func (k *Kernel) Enabled(feature string) bool { return k.enabled(feature) }
+
+// opEnabled reports whether one operation is switched on. A feature that is off
+// is a separate check; this one is only the operation's own switch.
+func (k *Kernel) opEnabled(feature, op string) bool {
+	k.flagMu.RLock()
+	defer k.flagMu.RUnlock()
+	return !k.opsOff[feature+"."+op]
+}
+
+// setOp saves and applies one operation's switch. Only "off" is stored: turning
+// an operation back on removes the setting.
+func (k *Kernel) setOp(ctx context.Context, feature, op string, on bool) error {
+	ss, ok := k.flags.(SettingStore)
+	if !ok {
+		return errNoSettings
+	}
+	val := "off"
+	if on {
+		val = ""
+	}
+	if err := ss.SaveSetting(ctx, opKey(feature, op), val); err != nil {
+		return err
+	}
+	k.flagMu.Lock()
+	defer k.flagMu.Unlock()
+	if on {
+		delete(k.opsOff, feature+"."+op)
+	} else {
+		k.opsOff[feature+"."+op] = true
+	}
+	return nil
+}

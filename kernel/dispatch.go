@@ -52,6 +52,11 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 		return sdk.Fail(503, "feature_disabled", r.Feature)
 	}
 
+	// 3b. The operation itself is switched on.
+	if !k.opEnabled(r.Feature, r.Op) {
+		return sdk.Fail(503, "operation_off", r.Feature+"."+r.Op)
+	}
+
 	// 4. The caller is allowed. A policy rule can raise the access level.
 	access := op.Access
 	rule, hasRule := k.ruleFor(r.Feature, r.Op)
