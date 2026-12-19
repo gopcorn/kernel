@@ -127,7 +127,7 @@ Handler conventions:
 
 ### Split a feature into files
 
-Keep a feature with one or two small operations in one file. When it grows, or when two operations repeat code, split it (all files are in one package, so no import changes):
+A feature with one or two small operations can stay in one file; splitting from the start costs little. Split it at the latest when it grows or when two operations repeat code (all files are in one package, so no import changes):
 
 - `<feature>.go`: `Feature`, `Name`, `Version`, `Init`. `Init` only calls `h.Handle(addOp(h))` and so on.
 - `model.go`: types, store keys and the helpers that more than one op uses, for example `loadBalance(ctx, tx sdk.Tx, user)`. Take an `sdk.Tx`: the store and a transaction both are one.
