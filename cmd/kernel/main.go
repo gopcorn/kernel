@@ -167,6 +167,12 @@ func run(args []string) error {
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
 		opts = append(opts, kernel.WithPolicyFile(path))
 	}
+	if id := os.Getenv("KERNEL_INSTANCE_ID"); id != "" {
+		if !kernel.ValidInstanceID(id) {
+			return fmt.Errorf("KERNEL_INSTANCE_ID %q must have 1 to 64 letters, digits, . _ : or -", id)
+		}
+		opts = append(opts, kernel.WithInstanceID(id))
+	}
 	if list := os.Getenv("KERNEL_TRUSTED_PROXIES"); list != "" {
 		nets, err := kernel.ParseTrustedProxies(list)
 		if err != nil {

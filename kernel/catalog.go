@@ -154,6 +154,8 @@ func (k *Kernel) info(w http.ResponseWriter, r *http.Request) {
 		out["config_sources"] = k.cfg.Sources()
 	}
 	now := k.now()
+	out["instance_id"] = k.instanceID
+	out["hostname"] = k.hostname
 	out["started_at"] = k.startedAt.UTC().Format(time.RFC3339)
 	out["uptime_seconds"] = int64(now.Sub(k.startedAt).Seconds())
 	if k.secFacts != nil {

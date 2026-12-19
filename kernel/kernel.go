@@ -5,13 +5,17 @@ package kernel
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"os"
 	"reflect"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -44,6 +48,8 @@ type guardedOp struct {
 // Kernel holds the loaded features and the limits Dispatch applies.
 type Kernel struct {
 	trustedProxies []netip.Prefix // see WithTrustedProxies
+	instanceID     string         // see WithInstanceID; the host name when not set
+	hostname       string
 	features       map[string]*entry
 	featMu         sync.RWMutex // features changes only in load and Replace; every read takes the read lock
 	timeoutNs      atomic.Int64 // the handler timeout; the admin API can change it (see limits.go)
@@ -219,6 +225,17 @@ func WithoutMetrics() Option { return func(k *Kernel) { k.metricsOff = true } }
 
 type buildInfo struct{ version, config string }
 
+// WithInstanceID names this kernel among several that run side by side. It shows in
+// /admin/info and as the instance label of kernel_build_info, so a fleet
+// dashboard or a log search can tell the kernels apart. Without it the name is
+// the host name, which is unique for each pod or machine. See ValidInstanceID.
+func WithInstanceID(id string) Option { return func(k *Kernel) { k.instanceID = id } }
+
+var instanceIDRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
+
+// ValidInstanceID reports whether id is a good instance id: 1 to 64 letters, digits and . _ : -
+func ValidInstanceID(id string) bool { return instanceIDRE.MatchString(id) }
+
 // WithBuildInfo adds kernel_build_info, so that a dashboard shows which version
 // and which config hash each kernel runs.
 func WithBuildInfo(version, configHash string) Option {
@@ -285,6 +302,15 @@ func New(opts ...Option) *Kernel {
 	k.enabled = k.flagEnabled
 	for _, opt := range opts {
 		opt(k)
+	}
+	k.hostname, _ = os.Hostname()
+	if k.instanceID == "" {
+		k.instanceID = k.hostname
+	}
+	if !ValidInstanceID(k.instanceID) { // a host name with odd characters, or no host name at all
+		var b [4]byte
+		_, _ = rand.Read(b[:])
+		k.instanceID = "kernel-" + hex.EncodeToString(b[:])
 	}
 	k.log = slog.New(requestIDHandler{k.log.Handler(), k.traceID}) // every log line carries the request ID, and the trace ID when there is one
 	if k.replay == nil {

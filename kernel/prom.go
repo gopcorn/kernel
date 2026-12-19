@@ -100,7 +100,7 @@ func (k *Kernel) prometheus(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(&b, "kernel_feature_processes %d\n", len(procs))
 	if k.build.version != "" || k.build.config != "" {
 		b.WriteString("# HELP kernel_build_info Version of the binary and hash of its config; the value is always 1.\n# TYPE kernel_build_info gauge\n")
-		fmt.Fprintf(&b, "kernel_build_info{version=%q,config_hash=%q,go_version=%q} 1\n", escape(k.build.version), escape(k.build.config), runtime.Version())
+		fmt.Fprintf(&b, "kernel_build_info{version=%q,config_hash=%q,go_version=%q,instance=%q} 1\n", escape(k.build.version), escape(k.build.config), runtime.Version(), escape(k.instanceID))
 	}
 	k.scoped.writePrometheus(&b)
 	k.calls.writePrometheus(&b)
