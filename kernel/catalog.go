@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gopcorn/kernel/sdk"
 )
@@ -149,6 +150,12 @@ func (k *Kernel) info(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"version": k.build.version, "config_hash": k.build.config, "go_version": runtime.Version()}
 	if k.cfg != nil {
 		out["config_sources"] = k.cfg.Sources()
+	}
+	now := k.now()
+	out["started_at"] = k.startedAt.UTC().Format(time.RFC3339)
+	out["uptime_seconds"] = int64(now.Sub(k.startedAt).Seconds())
+	if k.secFacts != nil {
+		out["tls"] = k.secFacts().TLS
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -351,9 +351,14 @@ type BackendStatus struct {
 	Address string `json:"address,omitempty"`
 	Healthy bool   `json:"healthy"`
 	Error   string `json:"error,omitempty"`
-	Open    int    `json:"open_connections,omitempty"`
-	Max     int    `json:"max_connections,omitempty"`
-	Detail  string `json:"detail,omitempty"`
+	// LatencyMs is how long one check of the backend took, in milliseconds.
+	LatencyMs float64 `json:"latency_ms,omitempty"`
+	// ConsumerLag is how many messages the kernel's consumers are behind on a
+	// broker. It is nil when the broker cannot tell.
+	ConsumerLag *int64 `json:"consumer_lag,omitempty"`
+	Open        int    `json:"open_connections,omitempty"`
+	Max         int    `json:"max_connections,omitempty"`
+	Detail      string `json:"detail,omitempty"`
 }
 
 // MigrationInfo is one applied or waiting migration of a feature in GET /admin/storage.

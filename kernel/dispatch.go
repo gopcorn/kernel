@@ -19,7 +19,11 @@ func (k *Kernel) Dispatch(ctx context.Context, r sdk.Request) sdk.Response {
 	ctx, end := k.tracer.Start(ctx, feature, op)
 	res := k.dispatch(ctx, r)
 	end(res.Status)
-	k.metrics.record(key, feature, op, res.Status, time.Since(start))
+	code := ""
+	if res.Status >= 400 {
+		code = errorCode(res.Body)
+	}
+	k.metrics.record(key, feature, op, res.Status, time.Since(start), code)
 	return res
 }
 

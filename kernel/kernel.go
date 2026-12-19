@@ -86,15 +86,20 @@ type Kernel struct {
 	providers map[reflect.Type]provider  // typed services, by interface type
 	edges     map[string]map[string]bool // consumer feature -> features it requires
 
-	metrics       *metrics        // call counts, see metrics.go
-	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
-	metricsPath   string          // where /metrics is served; WithMetricsPath
-	metricsOff    bool            // WithoutMetrics
-	build         buildInfo       // WithBuildInfo
-	dupMu         sync.Mutex
-	dupWarned     map[string]bool // metric names already reported as repeated
-	inFlight      atomic.Int64    // requests running now
-	maxInFlight   atomic.Int64    // 0 means no limit; see WithMaxInFlight
+	metrics        *metrics // call counts, see metrics.go
+	samples        *sampler // the short history, see timeseries.go
+	samplerOnce    sync.Once
+	sampleStop     chan struct{}
+	sampleStopOnce sync.Once
+	startedAt      time.Time
+	metricSources  []MetricsSource // extra lines for /metrics (WithMetrics)
+	metricsPath    string          // where /metrics is served; WithMetricsPath
+	metricsOff     bool            // WithoutMetrics
+	build          buildInfo       // WithBuildInfo
+	dupMu          sync.Mutex
+	dupWarned      map[string]bool // metric names already reported as repeated
+	inFlight       atomic.Int64    // requests running now
+	maxInFlight    atomic.Int64    // 0 means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
 
@@ -256,6 +261,7 @@ func New(opts ...Option) *Kernel {
 		bus:       memory.NewBus(),
 
 		now:         time.Now,
+		startedAt:   time.Now(),
 		getenv:      LookupSecret,
 		protected:   map[string]bool{"Authorization": true, "Cookie": true, "Proxy-Authorization": true},
 		tracer:      noopTracer{},
@@ -334,6 +340,7 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/limits", k.adminOnly("read", k.showLimits))
 	k.route(adm, "PUT /admin/limits", k.adminOnly("limits:write", k.setLimits))
 	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
+	k.route(adm, "GET /admin/timeseries", k.adminOnly("metrics", k.showTimeSeries))
 	k.route(adm, "GET /admin/workflows", k.adminOnly("workflows:read", k.listWorkflows))
 	k.route(adm, "GET /admin/workflows/{id}", k.adminOnly("workflows:read", k.describeWorkflow))
 	k.route(adm, "POST /admin/workflows/{id}/signal/{name}", k.adminOnly("workflows:write", k.signalWorkflow))
@@ -383,6 +390,7 @@ func (k *Kernel) Start() error {
 		return err
 	}
 	k.startRunners()
+	k.startSampler()
 	k.ready.Store(true)
 	return nil
 }
