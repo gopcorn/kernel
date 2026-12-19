@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/gopcorn/kernel/compare/kernel/v1.6.0...kernel/v2.0.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* dashboard is now different
+
+### Features
+
+* dashboard is now different ([86ec422](https://github.com/gopcorn/kernel/commit/86ec4229956e69f2de871a57d50604063c8eac90))
+
 ## [1.6.0](https://github.com/gopcorn/kernel/compare/kernel/v1.5.0...kernel/v1.6.0) (2026-12-19)
 
 
