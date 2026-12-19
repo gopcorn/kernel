@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/gopcorn/kernel/compare/sdk/v1.3.0...sdk/v1.4.0) (2026-12-19)
+
+
+### Features
+
+* sdk.InSQL and a startup check for SQL migrations without SQL ([9aa9cf6](https://github.com/gopcorn/kernel/commit/9aa9cf6c0338aee52dd835082e4bf21c1ab760b5))
+* **sdk:** InSQL runs a function in a transaction that can run SQL ([1db13d2](https://github.com/gopcorn/kernel/commit/1db13d2063b65160313eb34d43890f8c80dc98bc))
+
 ## [1.3.0](https://github.com/gopcorn/kernel/compare/sdk/v1.2.0...sdk/v1.3.0) (2026-12-18)
 
 
