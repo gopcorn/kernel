@@ -247,3 +247,6 @@ jobs:
       - name: Adapter tests against real servers
         # -p 1: the packages share one Postgres outbox table, so they must not run at the same time
         run: cd adapters && go test -p 1 -tags integration -race -count=1 ./...
+      - name: Two kernels on one Postgres and one cache
+        # What a load balancer needs: one shared rate limit, one exclusive runner, one handler for each event
+        run: cd cmd/kernel && go test -tags integration -race -count=1 -run TwoKernels .
