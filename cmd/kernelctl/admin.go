@@ -219,6 +219,7 @@ type catalogFeature struct {
 	Name string `json:"name"`
 	Ops  []struct {
 		Name           string   `json:"name"`
+		Enabled        *bool    `json:"enabled"` // nil from a kernel before 1.5.0: treated as on
 		Access         string   `json:"access"`
 		Requires       []string `json:"requires"`
 		Guards         []string `json:"guards"`
@@ -262,7 +263,11 @@ func (c *adminClient) ops(out io.Writer, only string) error {
 			if policy == "" {
 				policy = "-"
 			}
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", f.Name, op.Name, op.Access, req, guards, policy)
+			name := op.Name
+			if op.Enabled != nil && !*op.Enabled {
+				name += " (off)"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", f.Name, name, op.Access, req, guards, policy)
 		}
 	}
 	if only != "" && !found {
@@ -277,6 +282,26 @@ func (c *adminClient) setEnabled(out io.Writer, name string, on bool) error {
 		return err
 	}
 	c.report(out, f)
+	return nil
+}
+
+// setOp switches one operation on or off. target is "feature.op".
+func (c *adminClient) setOp(out io.Writer, target string, on bool) error {
+	feat, op, ok := strings.Cut(target, ".")
+	if !ok || feat == "" || op == "" {
+		return fmt.Errorf("%q is not feature.operation, for example orders.place", target)
+	}
+	var res struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.do("PUT", "/admin/operations/"+url.PathEscape(feat)+"/"+url.PathEscape(op), map[string]any{"enabled": on}, &res); err != nil {
+		return err
+	}
+	state := "on"
+	if !res.Enabled {
+		state = "off"
+	}
+	fmt.Fprintf(out, "%s.%s: %s\n", feat, op, state)
 	return nil
 }
 

@@ -63,6 +63,7 @@ A running kernel (set KERNEL_URL, default http://127.0.0.1:8080, and KERNEL_ADMI
   kernelctl features percent <name> <0-100>   roll a feature out to a share of users (100 removes the limit)
   kernelctl features tenant <name> <tenant> on|off|clear
                                               give one tenant its own switch (clear removes it)
+  kernelctl op on|off <feature.operation>     switch one operation off or on (503 operation_off while off)
   kernelctl ops [feature]                     list operations with their access level, required scopes and guards
   kernelctl workflows [list]                  workflows of the kernel's engine: id, name, status
   kernelctl workflows show <id>               one workflow with its result or error
