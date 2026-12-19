@@ -5,6 +5,7 @@ package kernel
 import (
 	"context"
 	"io/fs"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -109,5 +110,17 @@ func TestPanicRollsBack(t *testing.T) {
 	}
 	if spy.rolled != 1 || spy.commits != 0 {
 		t.Fatalf("rolled=%d commits=%d", spy.rolled, spy.commits)
+	}
+}
+
+func TestMemoryStorageRefusesSQLMigrations(t *testing.T) {
+	k := New(WithLogger(quiet)) // the default storage is in memory
+	files := fstest.MapFS{"0001_init.sql": {Data: []byte("create table t();")}}
+	if err := k.Use(schemaFeature{files}); err != nil {
+		t.Fatal(err)
+	}
+	err := k.prepareStorage(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "withsql") || !strings.Contains(err.Error(), "no SQL") {
+		t.Fatalf("err = %v", err)
 	}
 }
