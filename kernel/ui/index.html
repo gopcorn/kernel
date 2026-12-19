@@ -169,7 +169,7 @@
     </div>
     <section class="card scroll" aria-label="Operations">
       <table class="table table-wide">
-        <thead><tr><th>Operation</th><th>Access</th><th>Requires</th><th>Guards</th><th>Policy adds</th><th>Takes</th></tr></thead>
+        <thead><tr><th>On</th><th>Operation</th><th>Access</th><th>Requires</th><th>Guards</th><th>Policy adds</th><th>Takes</th></tr></thead>
         <tbody id="op-rows"></tbody>
       </table>
       <p id="op-empty" class="empty" hidden>No operation matches.</p>
@@ -190,7 +190,7 @@
   <main id="view-operation" class="wrap view" hidden>
     <div class="stack-6">
       <p class="small"><a href="#operations">Operations</a> › <span id="opd-feature"></span></p>
-      <div class="row-12"><h1 id="opd-title" class="mono"></h1><span id="opd-pills" class="row-12"></span></div>
+      <div class="row-12"><h1 id="opd-title" class="mono"></h1><span id="opd-switch" class="row-12"></span><span id="opd-pills" class="row-12"></span></div>
     </div>
     <section id="opd-kpis" class="kpis" aria-label="Key numbers"></section>
     <div class="split">
@@ -200,6 +200,8 @@
       </div>
       <div class="split-side">
         <section class="card"><div class="card-head"><h2>How it is protected</h2></div><ul id="opd-checks" class="list list-tight"></ul></section>
+        <section class="card"><div class="card-head"><h2>Call chain</h2><span class="small muted">between features, since start</span></div><ul id="opd-calls" class="list list-tight"></ul></section>
+        <section class="card"><div class="card-head"><h2>Recent failures</h2><span class="small muted">status 500 or more; no bodies</span></div><ul id="opd-failures" class="list list-tight"></ul></section>
         <section class="card"><div class="card-head"><h2>Recent refusals</h2><a href="#audit">Open audit</a></div><ul id="opd-refusals" class="list list-tight"></ul></section>
       </div>
     </div>

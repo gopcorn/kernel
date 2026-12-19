@@ -31,7 +31,7 @@
     featureFilter: "all", featureQuery: "",
     opFilter: "all", opQuery: "",
     runners: null, runnersErr: "", workflows: null, workflowsErr: "", wfFilter: "all", wfSignal: "", wfConfirm: "", logLevel: null,
-    opOpen: "", range: "15m", ts: null, tsFeat: null, tsOk: null,
+    opOpen: "", calls: null, failures: null, alerts: [], range: "15m", ts: null, tsFeat: null, tsOk: null,
     paused: false, info: null, chartFeature: "", recent: [],
     security: null, events: null, storage: null, limits: null, processes: [],
     audit: null, auditFilter: "all", auditQuery: "", tokens: null, keys: null,
@@ -420,6 +420,10 @@
     if (sec && sec.admin_tokens_all_scopes > 0 && !(sec.admin_tokens_all_scopes === 1 && sec.default_admin_token)) {
       items.push({ kind: "warn", tag: "Medium", title: plural(sec.admin_tokens_all_scopes, "admin token") + " can do everything", detail: "A token with the * scope has every right. Give people scoped tokens instead.", view: "access" });
     }
+    (state.alerts || []).forEach(function (a) {
+      if (a.state !== "firing") return;
+      items.push({ kind: "bad", tag: "Alert", title: a.rule.name + " is firing", detail: a.rule.metric.replace(/_/g, " ") + " is " + (a.value === undefined ? "over" : Math.round(a.value * 100) / 100) + ", the limit is " + a.rule.above + (a.rule.feature ? " for " + a.rule.feature : "") + ". It began " + fmtWhen(a.since) + ".", view: "overview" });
+    });
     var ev = state.events;
     if (ev && ev.waiting > 0 && ev.oldest_age_ms > 60000) {
       items.push({ kind: "warn", tag: "Medium", title: plural(ev.waiting, "event") + " wait in the outbox", detail: "The oldest has waited " + fmtAge(ev.oldest_age_ms) + ". Check the broker.", view: "events" });
@@ -503,6 +507,11 @@
       jobs.push(api("GET", "/admin/workflows").then(function (r) { state.workflows = r || []; state.workflowsErr = ""; }).catch(function (e) { state.workflows = null; state.workflowsErr = e.status === 501 ? "This kernel has no workflow engine." : e.message; }));
       jobs.push(api("GET", "/admin/log-level").then(function (r) { state.logLevel = r.level; }).catch(function () { state.logLevel = null; }));
     }
+    if (state.view === "operation" && state.opOpen.indexOf(".") > 0) {
+      var oi = state.opOpen.indexOf("."), qf = encodeURIComponent(state.opOpen.slice(0, oi)), qo = encodeURIComponent(state.opOpen.slice(oi + 1));
+      jobs.push(optional("/admin/calls").then(function (c) { state.calls = c; }));
+      jobs.push(optional("/admin/failures?limit=10&feature=" + qf + "&op=" + qo).then(function (c) { state.failures = c; }));
+    }
     if (state.view === "audit" || state.view === "operation") jobs.push(api("GET", "/admin/audit?limit=500").then(function (a) { state.audit = a; }).catch(function () { state.audit = null; }));
     if (state.view === "access") {
       jobs.push(optional("/admin/tokens").then(function (t) { state.tokens = t; }));
@@ -523,9 +532,9 @@
       api("GET", "/admin/catalog").catch(function () { return []; }),
       api("GET", "/admin/policy").catch(function () { return null; }),
       readyReq, metricsReq,
-      optional("/admin/security"), optional("/admin/events"), optional("/admin/storage"), optional("/admin/limits"), optional("/admin/processes"), optional("/admin/info"), optional("/admin/audit?limit=100"), loadSeries(false), loadSeries(true)
+      optional("/admin/security"), optional("/admin/events"), optional("/admin/storage"), optional("/admin/limits"), optional("/admin/processes"), optional("/admin/info"), optional("/admin/audit?limit=100"), loadSeries(false), loadSeries(true), optional("/admin/alerts")
     ]).then(function (res) {
-      state.security = res[5]; state.events = res[6]; state.storage = res[7]; state.limits = res[8]; state.processes = res[9] || []; state.info = res[10]; state.recent = res[11] || []; applySeries(res[12], res[13]);
+      state.security = res[5]; state.events = res[6]; state.storage = res[7]; state.limits = res[8]; state.processes = res[9] || []; state.info = res[10]; state.recent = res[11] || []; applySeries(res[12], res[13]); state.alerts = (res[14] && res[14].alerts) || [];
       state.features = res[0] || [];
       state.catalog = res[1] || [];
       state.policy = res[2];
@@ -954,6 +963,19 @@
     return el("td", {}, list.map(function (t) { return el("span", { class: "tag", text: t }); }));
   }
 
+  // opSwitch is the on/off switch of one operation. A kernel before 1.5.0 does
+  // not say whether an operation is on, and then there is no switch to show.
+  function opSwitch(feature, o) {
+    if (typeof o.enabled !== "boolean") return el("span", { class: "dim", text: "–" });
+    var allowed = canFlag(feature), label = feature + "." + o.name;
+    return el("button", { type: "button", class: "switch", "aria-pressed": String(o.enabled),
+      "aria-label": (o.enabled ? "Switch " + label + " off" : "Switch " + label + " on"),
+      title: allowed ? null : "This token may not switch " + feature, disabled: !allowed,
+      onclick: function () {
+        act(api("PUT", "/admin/operations/" + encodeURIComponent(feature) + "/" + encodeURIComponent(o.name), { enabled: !o.enabled }), label + " switched " + (o.enabled ? "off" : "on") + ".");
+      } });
+  }
+
   function renderOperations() {
     var ops = allOps();
     if ($("op-search").value !== state.opQuery) $("op-search").value = state.opQuery;
@@ -979,6 +1001,7 @@
       (o.policy_requires || []).forEach(function (s) { adds.push("+ " + s); });
       var takes = (o.request || []).map(function (f) { return f.name; }).join(", ");
       return el("tr", {}, [
+        el("td", {}, [opSwitch(x.feature, o)]),
         el("td", { class: "mono" }, [el("a", { href: "#operations/" + encodeURIComponent(x.feature + "." + o.name) }, [el("span", { class: "dim", text: x.feature + "." }), o.name])]),
         el("td", {}, [pill(cap(o.access), kinds[o.access] || "off")]),
         tagsCell(o.requires),
@@ -1015,6 +1038,7 @@
     }
     var f = state.features.filter(function (x) { return x.name === feature; })[0] || {};
     var kinds = { public: "off", user: "user", admin: "admin", internal: "internal" };
+    fill($("opd-switch"), [opSwitch(feature, op), op.enabled === false ? pill("operation off: calls get 503 operation_off", "off") : null]);
     fill($("opd-pills"), [pill(cap(op.policy_access || op.access), kinds[op.policy_access || op.access] || "off"), f.enabled === false ? pill("feature off", "off") : pill("feature on", "ok"), f.circuit === "open" ? pill("circuit open", "bad") : f.circuit === "half-open" ? pill("circuit half-open", "warn") : null]);
 
     var key = feature + "." + opName;
@@ -1070,10 +1094,41 @@
       row("Takes", el("span", { class: (op.request || []).length ? "code-sm muted" : "dim", text: (op.request || []).map(function (x) { return x.name; }).join(", ") || "nothing" }))
     ]);
 
+    renderCallChain(feature, opName);
+    renderFailures();
+
     var ref = (state.audit || []).filter(function (e) { return e.feature === feature && e.outcome !== "ok"; }).slice(0, 6);
     fill($("opd-refusals"), ref.length ? ref.map(function (e) {
       return el("li", {}, [el("span", { class: "small muted mono", text: new Date(e.time).toLocaleTimeString() }), el("span", { class: "small", text: e.action + (e.actor ? " · " + e.actor : "") }), pill(e.outcome, e.outcome === "error" ? "warn" : "bad")]);
     }) : [el("li", { class: "empty" }, ["No refusal for this feature in the audit log."])]);
+  }
+
+  // renderCallChain shows who calls this operation and what the feature calls.
+  function renderCallChain(feature, opName) {
+    var box = $("opd-calls");
+    if (!state.calls) { fill(box, [el("li", { class: "empty" }, ["This kernel does not count calls between features (it is older than 1.5.0), or this token cannot read them."])]); return; }
+    var edges = state.calls.edges || [];
+    var into = edges.filter(function (e) { return e.feature === feature && e.op === opName; });
+    var out = edges.filter(function (e) { return e.from === feature; });
+    function line(text, e) {
+      var bad = e.server_errors > 0;
+      return el("li", {}, [el("span", { class: "mono small", text: text }), el("span", { class: "small muted", text: fmtInt(e.calls) + " calls, " + Math.round(e.mean_seconds * 1000) + " ms each" }), bad ? pill(fmtInt(e.server_errors) + " failed", "bad") : null]);
+    }
+    var rows = [];
+    into.forEach(function (e) { rows.push(line("← " + e.from, e)); });
+    out.forEach(function (e) { rows.push(line("→ " + e.feature + "." + e.op, e)); });
+    fill(box, rows.length ? rows : [el("li", { class: "empty" }, ["No call between features involves this operation yet."])]);
+  }
+
+  function renderFailures() {
+    var box = $("opd-failures"), f = state.failures;
+    if (!f) { fill(box, [el("li", { class: "empty" }, ["This kernel does not keep failed calls (it is older than 1.5.0), or this token cannot read them."])]); return; }
+    var list = f.failures || [];
+    fill(box, list.length ? list.map(function (x) {
+      return el("li", {}, [el("span", { class: "small muted mono", text: new Date(x.time).toLocaleTimeString() }),
+        el("span", { class: "small", text: x.status + (x.code ? " " + x.code : "") + " · " + (x.caller === "feature" ? "from " + x.caller_feature : x.caller) + (x.tenant ? " · " + x.tenant : "") + " · " + Math.round(x.duration_ms) + " ms" }),
+        x.request_id ? el("span", { class: "small muted mono", text: x.request_id }) : null]);
+    }) : [el("li", { class: "empty" }, ["No failed call (status 500 or more) is kept for this operation."])]);
   }
 
   // ---------- access ----------
