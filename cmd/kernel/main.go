@@ -462,6 +462,7 @@ func run(args []string) error {
 			return fmt.Errorf("socket: %w", err)
 		}
 		defer gs.GracefulStop()
+		k.AddReadinessCheck("features", s.checkReachable)
 		log.Info("waiting for features", "socket", *socket, "expect", *expect)
 		if err := awaitFeatures(stop, k, s, *expect, *wait); err != nil {
 			return err

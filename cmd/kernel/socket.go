@@ -4,10 +4,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing/fstest"
@@ -43,6 +46,9 @@ type socketServer struct {
 	locksOnce sync.Once
 	locks     *lockTable        // locks held for the exclusive runners of features processes
 	socketOf  map[string]string // feature -> the socket of its process
+
+	imu      sync.Mutex
+	invokers map[string]*invoker // feature -> the calls to its process, for the readiness check
 }
 
 // Hello records a feature that wants to join. Start has not run yet, so main
@@ -62,9 +68,16 @@ func (s *socketServer) Hello(ctx context.Context, in *kernelv1.HelloRequest) (*k
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
+	iv := newInvoker(conn)
+	s.imu.Lock()
+	if s.invokers == nil {
+		s.invokers = map[string]*invoker{}
+	}
+	s.invokers[in.GetFeature()] = iv
+	s.imu.Unlock()
 	rf := remoteFeature{
 		name: in.GetFeature(), version: helloVersion(in), inProcess: int(in.GetProcessFeatures()), process: in.GetProcess(), since: time.Now(),
-		ops: in.GetOps(), features: newInvoker(conn),
+		ops: in.GetOps(), features: iv,
 		spaces: in.GetKeySpaces(), migrations: in.GetMigrations(), topics: in.GetSubscriptions(), owner: s,
 	}
 	register := func() {
@@ -280,4 +293,31 @@ func guardsFrom(specs []*kernelv1.GuardSpec) []sdk.Guard {
 			Encoding: s.GetEncoding(), CIDRs: s.GetCidrs(), Headers: s.GetHeaders()}))
 	}
 	return out
+}
+
+// checkReachable is the readiness check "features": every features process that
+// has said hello must answer on its socket. A kernel whose features process has
+// died cannot serve its calls, so a load balancer should send the traffic to
+// another instance.
+func (s *socketServer) checkReachable(ctx context.Context) error {
+	s.imu.Lock()
+	ivs := make(map[string]*invoker, len(s.invokers))
+	for name, iv := range s.invokers {
+		ivs[name] = iv
+	}
+	s.imu.Unlock()
+	if len(ivs) == 0 {
+		return errors.New("no features process has joined")
+	}
+	var bad []string
+	for name, iv := range ivs {
+		if err := iv.reachable(ctx); err != nil {
+			bad = append(bad, name)
+		}
+	}
+	if len(bad) > 0 {
+		sort.Strings(bad)
+		return fmt.Errorf("features not reachable: %s", strings.Join(bad, ", "))
+	}
+	return nil
 }
