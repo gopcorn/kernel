@@ -65,7 +65,7 @@ type Kernel struct {
 	authn       Authenticate    // decides who is calling; the default says "anonymous"
 	mux         *http.ServeMux  // everything: Handler
 	publicMux   *http.ServeMux  // operations, /healthz, /readyz: PublicHandler
-	adminMux    *http.ServeMux  // /admin/*, the dashboard, /metrics, /healthz: AdminHandler
+	adminMux    *http.ServeMux  // /admin/*, /metrics, /healthz: AdminHandler
 
 	// Until phases 8 and 9, every feature shares these in-memory adapters.
 	storage Storage
@@ -78,6 +78,7 @@ type Kernel struct {
 	replaceMu sync.Mutex // Replace runs one at a time
 
 	recent              auditRing            // the last audit events, for the admin page
+	stream              streamHub            // the readers of GET /admin/stream
 	adminUse            adminUse             // last use and revocation of admin tokens, failed sign-ins
 	rateBackend         RateBackend          // shared counters for the rate limits; nil means local counters
 	replay              ReplayStore          // makes signed callback URLs work once
@@ -329,10 +330,10 @@ func (k *Kernel) Handler() http.Handler { return k.mux }
 
 // PublicHandler serves the operations (/v1/...), /healthz and /readyz, and
 // nothing else. Use it with AdminHandler on another listener, so that the admin
-// API, the dashboard and /metrics are not on the public port.
+// API and /metrics are not on the public port.
 func (k *Kernel) PublicHandler() http.Handler { return k.publicMux }
 
-// AdminHandler serves the admin API (/admin/...), the dashboard, /metrics and
+// AdminHandler serves the admin API (/admin/...), /metrics and
 // /healthz, and nothing else.
 func (k *Kernel) AdminHandler() http.Handler { return k.adminMux }
 
@@ -350,6 +351,7 @@ func (k *Kernel) routes() {
 	k.route(adm, "PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
 	k.route(adm, "GET /admin/alerts", k.adminOnly("read", k.showAlerts))
 	k.route(adm, "GET /admin/failures", k.adminOnly("read", k.showFailures))
+	k.route(adm, "GET /admin/stream", k.adminOnly("read", k.streamAdmin))
 	k.route(adm, "GET /admin/calls", k.adminOnly("read", k.showCalls))
 	k.route(adm, "PUT /admin/operations/{feature}/{op}", k.adminOnly("flags:write", k.setOperation))
 	k.route(adm, "PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
@@ -358,9 +360,6 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/policy", k.adminOnly("read", k.showPolicy))
 	k.route(adm, "GET /admin/whoami", k.whoami)
 	k.route(adm, "POST /admin/policy/reload", k.adminOnly("policy:write", k.reloadPolicy))
-	k.route(adm, "GET /admin/ui", k.serveUI("index.html", "text/html; charset=utf-8"))
-	k.route(adm, "GET /admin/ui/app.js", k.serveUI("app.js", "text/javascript; charset=utf-8"))
-	k.route(adm, "GET /admin/ui/style.css", k.serveUI("style.css", "text/css; charset=utf-8"))
 	if !k.metricsOff {
 		k.route(adm, "GET "+k.metricsRoute(), k.adminOnly("metrics", k.prometheus))
 	}

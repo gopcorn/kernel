@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // AdminToken is one credential for the admin API. Give each person or tool its
@@ -22,6 +23,7 @@ import (
 //	"metrics"              read /admin/metrics and /metrics
 //	"flags:write"          switch any feature on or off
 //	"flags:write:<name>"   switch only the feature <name>
+//	"actor:assert"         name the person on whose behalf a dashboard calls (X-Admin-Actor)
 type AdminToken struct {
 	Name   string // shown in the audit log; never the token itself
 	Token  string
@@ -67,6 +69,28 @@ func WithAdminTokens(tokens ...AdminToken) Option {
 }
 
 type adminKey struct{}
+
+type actorKey struct{}
+
+// actorFrom returns the person a dashboard named with X-Admin-Actor, if the
+// token was allowed to name one.
+func actorFrom(ctx context.Context) string {
+	s, _ := ctx.Value(actorKey{}).(string)
+	return s
+}
+
+// validActor accepts 1 to 128 printable characters, so a name cannot break a log line.
+func validActor(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return utf8.ValidString(s)
+}
 
 // adminFrom returns the admin who made this request, set by adminOnly.
 func adminFrom(ctx context.Context) (AdminToken, bool) {
@@ -148,6 +172,14 @@ func (k *Kernel) adminOnly(scope string, next http.HandlerFunc) http.HandlerFunc
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden"})
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), adminKey{}, who)))
+		ctx := context.WithValue(r.Context(), adminKey{}, who)
+		if person := r.Header.Get("X-Admin-Actor"); person != "" && who.holds("actor:assert") {
+			if !validActor(person) {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "X-Admin-Actor must be 1 to 128 printable characters"})
+				return
+			}
+			ctx = context.WithValue(ctx, actorKey{}, person)
+		}
+		next(w, r.WithContext(ctx))
 	}
 }

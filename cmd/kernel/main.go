@@ -56,7 +56,7 @@ func run(args []string) error {
 	fs.String("config", cfgPath, "YAML file with settings, on top of the one compiled into the binary (default: $KERNEL_CONFIG)")
 	checkConfig := fs.Bool("check-config", false, "check the config as the kernel would at startup, print ok, and exit")
 	printConfig := fs.Bool("print-config", false, "print every config value and the layer it came from (secrets hidden), and exit")
-	adminAddr := fs.String("admin-addr", os.Getenv("KERNEL_ADMIN_ADDR"), "address for the admin API, the dashboard and /metrics (default: $KERNEL_ADMIN_ADDR; empty = on the main address)")
+	adminAddr := fs.String("admin-addr", os.Getenv("KERNEL_ADMIN_ADDR"), "address for the admin API and /metrics (default: $KERNEL_ADMIN_ADDR; empty = on the main address)")
 	socket := fs.String("socket", os.Getenv("KERNEL_SOCKET"), "Unix socket for a features process (default: $KERNEL_SOCKET; empty = no features process)")
 	expect := fs.Int("expect", 0, "how many features must say hello on the socket before the kernel starts (0 = all features of the first features process)")
 	wait := fs.Duration("wait", 30*time.Second, "how long to wait for those features")
@@ -325,9 +325,6 @@ func run(args []string) error {
 		}
 	default:
 		return errors.New("KERNEL_CALLBACK_REPLAY must be process or shared")
-	}
-	if w := rateScopeWarning(os.Getenv, production); w != "" {
-		log.Warn(w)
 	}
 	if cacheURL != "" {
 		rdb, err := redis.Open(cacheURL)

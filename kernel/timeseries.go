@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// The kernel keeps a short history of its own numbers, so that the dashboard
-// has a graph the moment it opens and a restart of the page loses nothing.
+// The kernel keeps a short history of its own numbers, so that a
+// dashboard has a graph the moment it connects.
 // Two rings hold it, both in memory and both of a fixed size:
 //
 //	every 10 s for the last hour (360 samples), and

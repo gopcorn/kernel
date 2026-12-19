@@ -72,8 +72,9 @@ Start the kernel and your features together:
     curl -XPOST localhost:8080/v1/hello/say -d '{"name":"world"}'
     curl localhost:8080/readyz
 
-The admin page is at http://localhost:8080/admin/ui. In development the admin
-token is change-me-please-0123.
+The admin API is at http://localhost:8080/admin. In development the admin
+token is change-me-please-0123. The dashboard is a separate service:
+github.com/gopcorn/dashboard.
 
 Settings of the kernel (database, cache, events, sign-in, limits) are
 environment variables. Copy kernel.env.example to kernel.env and set what you
@@ -135,7 +136,7 @@ A project on the [gopcorn kernel](https://github.com/gopcorn/kernel).
     curl -XPOST localhost:8080/v1/hello/say -d '{"name":"world"}'
     curl localhost:8080/readyz
 
-The admin page is at http://localhost:8080/admin/ui (paste the admin token).
+The admin API is at http://localhost:8080/admin. The dashboard is a separate service: github.com/gopcorn/dashboard.
 
 ## Add a feature
 

@@ -13,14 +13,17 @@ import (
 // AuditEvent records one security-relevant action: who did what, to what, and
 // whether it worked. It never holds a token or a request body.
 type AuditEvent struct {
-	Time      time.Time
-	Actor     string // the admin token's Name, or "" when nobody could be identified
-	Action    string // "flag.set", "admin.denied"
-	Feature   string
-	Outcome   string // "ok", "error", "unauthenticated", "forbidden"
-	RequestID string
-	Remote    string // the caller's address
-	Detail    map[string]string
+	Time  time.Time
+	Actor string // the admin token's Name, or "" when nobody could be identified
+	// OnBehalfOf is the person for whom a dashboard made the call. Only a token
+	// with the scope "actor:assert" can set it, with the header X-Admin-Actor.
+	OnBehalfOf string
+	Action     string // "flag.set", "admin.denied"
+	Feature    string
+	Outcome    string // "ok", "error", "unauthenticated", "forbidden"
+	RequestID  string
+	Remote     string // the caller's address
+	Detail     map[string]string
 }
 
 // AuditSink receives audit events. Record must not block for long.
@@ -39,6 +42,9 @@ func (l logAudit) Record(ctx context.Context, e AuditEvent) {
 	attrs := []any{
 		"audit", true, "actor", e.Actor, "action", e.Action, "feature", e.Feature,
 		"outcome", e.Outcome, "remote", e.Remote,
+	}
+	if e.OnBehalfOf != "" {
+		attrs = append(attrs, "on_behalf_of", e.OnBehalfOf)
 	}
 	for k, v := range e.Detail {
 		attrs = append(attrs, "detail_"+k, v)
@@ -59,7 +65,11 @@ func (k *Kernel) audit(ctx context.Context, r *http.Request, e AuditEvent) {
 			e.Actor = who.Name
 		}
 	}
+	if e.OnBehalfOf == "" {
+		e.OnBehalfOf = actorFrom(ctx)
+	}
 	k.recent.add(e)
+	k.stream.publish("audit", auditToJSON(e))
 	if e.Action == "admin.denied" && e.Outcome == "unauthenticated" {
 		k.noteFailedAdmin(e.Time)
 	}

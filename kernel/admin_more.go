@@ -58,12 +58,17 @@ func (r *auditRing) newestFirst() []AuditEvent {
 type auditJSON struct {
 	Time      time.Time         `json:"time"`
 	Actor     string            `json:"actor"`
+	OnBehalf  string            `json:"on_behalf_of,omitempty"`
 	Action    string            `json:"action"`
 	Feature   string            `json:"feature,omitempty"`
 	Outcome   string            `json:"outcome"`
 	Remote    string            `json:"remote,omitempty"`
 	RequestID string            `json:"request_id,omitempty"`
 	Detail    map[string]string `json:"detail,omitempty"`
+}
+
+func auditToJSON(e AuditEvent) auditJSON {
+	return auditJSON{Time: e.Time, Actor: e.Actor, OnBehalf: e.OnBehalfOf, Action: e.Action, Feature: e.Feature, Outcome: e.Outcome, Remote: e.Remote, RequestID: e.RequestID, Detail: e.Detail}
 }
 
 // GET /admin/audit?actor=&action=&outcome=&q=&limit=&format=jsonl
@@ -83,7 +88,7 @@ func (k *Kernel) showAudit(w http.ResponseWriter, r *http.Request) {
 		if text != "" && !strings.Contains(strings.ToLower(e.Actor+" "+e.Action+" "+e.Feature+" "+e.Outcome), text) {
 			continue
 		}
-		out = append(out, auditJSON{e.Time, e.Actor, e.Action, e.Feature, e.Outcome, e.Remote, e.RequestID, e.Detail})
+		out = append(out, auditToJSON(e))
 		if len(out) == limit {
 			break
 		}

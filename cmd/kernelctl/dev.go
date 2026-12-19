@@ -74,7 +74,7 @@ func runDev(args []string, out io.Writer) error {
 	if addr != "" {
 		kargs = append(kargs, "-addr", addr)
 	}
-	if adminAddr != "" { // the admin API, the dashboard and /metrics leave the main address
+	if adminAddr != "" { // the admin API and /metrics leave the main address
 		kargs = append(kargs, "-admin-addr", adminAddr)
 	}
 	kernelCmd := exec.Command(kernelBin, kargs...)
