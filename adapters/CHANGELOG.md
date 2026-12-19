@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/gopcorn/kernel/compare/adapters/v1.2.0...adapters/v1.3.0) (2026-12-19)
+
+
+### Features
+
+* dashboard redesign, operation switch, alerts, call and failure views ([65209ff](https://github.com/gopcorn/kernel/commit/65209ffb4b2197a4eee5b06a8b34eb86190fd4ae))
+* **kernel:** history, error codes and quantiles for the dashboard ([085bedb](https://github.com/gopcorn/kernel/commit/085bedbe52dd3ee916e687ad61cdb70a9e28eecd))
+
 ## [1.2.0](https://github.com/gopcorn/kernel/compare/adapters/v1.1.2...adapters/v1.2.0) (2026-12-18)
 
 
