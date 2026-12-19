@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.6.0](https://github.com/gopcorn/kernel/compare/kernel/v1.5.0...kernel/v1.6.0) (2026-12-19)
+
+
+### Features
+
+* **kernel, cmd/kernel:** /readyz fails when a features process is gone or none has joined ([d7d1f8c](https://github.com/gopcorn/kernel/commit/d7d1f8c24842e3dadc8bdd68b848166df4b16ef5))
+* **kernel, cmd/kernel:** instance id (KERNEL_INSTANCE_ID, default the host name) ([8583585](https://github.com/gopcorn/kernel/commit/85835859a54934ee3819192b94cec7b105471c03))
+* **kernel, cmd/kernel:** trusted proxies, KERNEL_TRUSTED_PROXIES ([ab5d1af](https://github.com/gopcorn/kernel/commit/ab5d1af3d2154cd7c7c74a3e119165797688b64c))
+
 ## [1.5.0](https://github.com/gopcorn/kernel/compare/kernel/v1.4.0...kernel/v1.5.0) (2026-12-19)
 
 
