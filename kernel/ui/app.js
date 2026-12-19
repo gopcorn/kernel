@@ -31,7 +31,7 @@
     featureFilter: "all", featureQuery: "",
     opFilter: "all", opQuery: "",
     runners: null, runnersErr: "", workflows: null, workflowsErr: "", wfFilter: "all", wfSignal: "", wfConfirm: "", logLevel: null,
-    opOpen: "",
+    opOpen: "", range: "15m", ts: null, tsFeat: null, tsOk: null,
     paused: false, info: null, chartFeature: "", recent: [],
     security: null, events: null, storage: null, limits: null, processes: [],
     audit: null, auditFilter: "all", auditQuery: "", tokens: null, keys: null,
@@ -243,6 +243,7 @@
   }
   // series returns one number for each point of the history: "rate", "err" or "p95", for one feature or all.
   function series(key, feature) {
+    if (!feature && useServer()) return fromServer(state.ts).map(function (p) { return p[key]; }).filter(function (v) { return v !== null && v !== undefined; });
     var idx = { rate: 0, err: 1, p95: 2 }[key];
     return state.history.map(function (p) {
       if (!feature) return p[key];
@@ -271,10 +272,21 @@
 
   // historyFor returns {t, rate, err, p95} points for one feature, or the whole kernel.
   function historyFor(feature) {
+    if (useServer()) return fromServer(feature ? state.tsFeat : state.ts);
     if (!feature) return state.history;
     var out = [];
     state.history.forEach(function (p) { if (p.f && p.f[feature]) out.push({ t: p.t, rate: p.f[feature][0], err: p.f[feature][1], p95: p.f[feature][2] }); });
     return out;
+  }
+
+  // renderRange draws the time range buttons. A kernel without history offers only Live.
+  function renderRange() {
+    var opts = state.tsOk === false ? [["live", "Live"]] : [["live", "Live"], ["15m", "15 m"], ["1h", "1 h"], ["6h", "6 h"], ["24h", "24 h"]];
+    fill($("ov-range"), opts.map(function (o) {
+      return el("button", { type: "button", "aria-pressed": String(state.range === o[0] || (state.tsOk === false && o[0] === "live")), text: o[1],
+        onclick: function () { state.range = o[0]; if (o[0] !== "live") state.tsOk = null; load(); } });
+    }));
+    $("ov-range-note").hidden = state.tsOk !== false;
   }
 
   function renderTraffic() {
@@ -283,6 +295,11 @@
     card.hidden = !state.metricsAllowed;
     if (!state.metricsAllowed) return;
     clear(box);
+    renderRange();
+    if (h.length < 2 && useServer()) {
+      read.textContent = "The kernel has too few samples for this range yet. It takes one every " + (state.ts.step_seconds || 10) + " s.";
+      return;
+    }
     if (h.length < 2) {
       read.textContent = "Measuring. The graph starts after a few reads, one every " + Math.round(REFRESH_MS / 1000) + " s. It keeps the last hour, and only while this page is open.";
       return;
@@ -312,6 +329,16 @@
     svg.appendChild(svgEl("polygon", { class: "area-req", points: x(t0).toFixed(1) + "," + y(0) + " " + pts("rate") + " " + x(t1).toFixed(1) + "," + y(0) }));
     svg.appendChild(svgEl("polyline", { class: "line-req", points: pts("rate") }));
     svg.appendChild(svgEl("polyline", { class: "line-err", points: pts("err") }));
+    // Admin changes from the audit log, as markers on the time axis.
+    (state.recent || []).filter(function (e) { return e.outcome === "ok"; }).forEach(function (e) {
+      var tm = new Date(e.time).getTime();
+      if (!(tm >= t0 && tm <= t1)) return;
+      var mx = x(tm);
+      svg.appendChild(svgEl("line", { class: "mark-line", x1: mx, x2: mx, y1: T, y2: H - B }));
+      var c = svgEl("circle", { class: "mark-dot", cx: mx, cy: T + 4, r: 5 });
+      var tt = svgEl("title"); tt.textContent = fmtClock(tm) + " " + (e.actor || "unknown") + " " + e.action + (e.feature ? " " + e.feature : "");
+      c.appendChild(tt); svg.appendChild(c);
+    });
     var cursor = svgEl("line", { class: "cursor", y1: T, y2: H - B, visibility: "hidden" });
     var dReq = svgEl("circle", { class: "dot-req", r: 4, visibility: "hidden" });
     var dErr = svgEl("circle", { class: "dot-err", r: 4, visibility: "hidden" });
@@ -321,7 +348,8 @@
     };
     var summary = function (p) { return fmtClock(p.t) + ": " + values(p); };
     var last = h[h.length - 1];
-    read.textContent = "Last " + fmtSpan(span) + ". Now: " + values(last) + ". Point at the graph to read one moment.";
+    var source = useServer() ? "Kernel history" : "This page's history";
+    read.textContent = source + ", last " + fmtSpan(span) + ". Now: " + values(last) + ". Point at the graph to read one moment. Circles are admin changes.";
     var point = function (ev) {
       var r = svg.getBoundingClientRect();
       var px = (ev.clientX - r.left) / r.width * W;
@@ -337,7 +365,7 @@
     svg.addEventListener("pointerdown", point);
     svg.addEventListener("pointerleave", function () {
       [cursor, dReq, dErr].forEach(function (n) { n.setAttribute("visibility", "hidden"); });
-      read.textContent = "Last " + fmtSpan(span) + ". Now: " + values(last) + ". Point at the graph to read one moment.";
+      read.textContent = source + ", last " + fmtSpan(span) + ". Now: " + values(last) + ". Point at the graph to read one moment. Circles are admin changes.";
     });
     box.appendChild(svg);
   }
@@ -441,6 +469,30 @@
     if (s < 172800) return Math.round(s / 3600) + " h ago";
     return d.toLocaleDateString();
   }
+  // loadSeries asks the kernel for its own history. It resolves to {ok, data}:
+  // ok is false when this kernel has no /admin/timeseries (an older one) or the
+  // token lacks the metrics scope, and then the page keeps its own history.
+  function loadSeries(perFeature) {
+    if (state.range === "live" || state.tsOk === false || !state.metricsAllowed) return Promise.resolve(null);
+    if (perFeature && !state.chartFeature) return Promise.resolve(null);
+    var q = "/admin/timeseries?range=" + encodeURIComponent(state.range) + (perFeature ? "&feature=" + encodeURIComponent(state.chartFeature) : "");
+    return api("GET", q).then(function (d) { return { ok: true, data: d }; })
+      .catch(function (e) { return { ok: false, status: e.status }; });
+  }
+  function applySeries(all, one) {
+    if (all && all.ok) { state.ts = all.data; state.tsOk = true; }
+    else if (all && !all.ok && (all.status === 404 || all.status === 403)) { state.tsOk = false; state.ts = null; }
+    state.tsFeat = one && one.ok ? one.data : null;
+  }
+  // fromServer turns the kernel's points into the shape the graph draws.
+  function fromServer(ts) {
+    return (ts && ts.points || []).map(function (p) {
+      return { t: p.t, rate: p.rate, err: p.server_errors, c4: p.client_errors, p95: typeof p.p95_seconds === "number" ? p.p95_seconds : null, fl: p.in_flight };
+    });
+  }
+  function allHistory() { return useServer() ? fromServer(state.ts) : state.history; }
+  function useServer() { return state.range !== "live" && state.tsOk === true && state.ts; }
+
   function optional(path) { return api("GET", path).catch(function () { return null; }); }
 
   // loadExtra reads what only some views need.
@@ -471,9 +523,9 @@
       api("GET", "/admin/catalog").catch(function () { return []; }),
       api("GET", "/admin/policy").catch(function () { return null; }),
       readyReq, metricsReq,
-      optional("/admin/security"), optional("/admin/events"), optional("/admin/storage"), optional("/admin/limits"), optional("/admin/processes"), optional("/admin/info"), optional("/admin/audit?limit=20")
+      optional("/admin/security"), optional("/admin/events"), optional("/admin/storage"), optional("/admin/limits"), optional("/admin/processes"), optional("/admin/info"), optional("/admin/audit?limit=100"), loadSeries(false), loadSeries(true)
     ]).then(function (res) {
-      state.security = res[5]; state.events = res[6]; state.storage = res[7]; state.limits = res[8]; state.processes = res[9] || []; state.info = res[10]; state.recent = res[11] || [];
+      state.security = res[5]; state.events = res[6]; state.storage = res[7]; state.limits = res[8]; state.processes = res[9] || []; state.info = res[10]; state.recent = res[11] || []; applySeries(res[12], res[13]);
       state.features = res[0] || [];
       state.catalog = res[1] || [];
       state.policy = res[2];
@@ -634,14 +686,14 @@
     if (!state.metricsAllowed) {
       kpis = [kpi("Traffic", "–", "This token lacks the metrics scope.")];
     } else {
-      var ratio = state.history.map(function (p) { return p.rate > 0 ? 100 * p.err / p.rate : 0; });
+      var ratio = allHistory().map(function (p) { return p.rate > 0 ? 100 * p.err / p.rate : 0; });
       var p50 = w ? quantile(w.le, 0.5) : null, p99 = w ? quantile(w.le, 0.99) : null;
       var lim = state.limits && state.limits.max_in_flight;
       kpis = [
         signal("Traffic", w && w.rate !== null ? fmtRate(w.rate) : "–", "req/s", w && w.rate !== null ? windowLabel() : "measuring, back in a few seconds", series("rate"), "", change(series("rate"), "", false)),
         signal("Errors", w ? fmtPct(w.c5, w.total) : "–", "5xx", windowLabel() + (w && w.c4 ? ", " + fmtInt(w.c4) + " client errors" : ""), ratio, "bad", change(ratio, "%", true)),
         signal("Latency p95", w ? fmtLatency(w.p95) : "–", "", "p50 " + fmtLatency(p50) + " · p99 " + fmtLatency(p99), series("p95").map(function (x) { return x === Infinity ? 10 : x; }), "warn", { text: "", cls: "" }),
-        signal("Load", state.prom && state.prom.inflight !== null ? fmtInt(state.prom.inflight) : "–", lim ? "of " + fmtInt(lim) + " in flight" : "in flight", lim ? "limit on requests running at once" : "no limit on requests in flight", state.history.map(function (p) { return p.fl; }), "", { text: "", cls: "" })
+        signal("Load", state.prom && state.prom.inflight !== null ? fmtInt(state.prom.inflight) : "–", lim ? "of " + fmtInt(lim) + " in flight" : "in flight", lim ? "limit on requests running at once" : "no limit on requests in flight", allHistory().map(function (p) { return p.fl; }), "", { text: "", cls: "" })
       ];
     }
     fill($("ov-kpis"), kpis);

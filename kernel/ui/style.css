@@ -323,3 +323,6 @@ section.card.split-main, aside.card.split-side, section.card.split-side { gap: 0
 .prefs { display: flex; gap: 6px; flex-wrap: wrap; }
 .prefs .link-btn { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
 .chart .hist-ok { fill: var(--accent); } .chart .hist-warn { fill: var(--warn-bar); } .chart .hist-bad { fill: var(--bad); }
+.chart .mark-line { stroke: var(--faint); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .mark-dot { fill: var(--surface); stroke: var(--text-2); stroke-width: 1.6; }
+.card-head-flat { flex-wrap: wrap; }

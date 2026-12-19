@@ -90,8 +90,9 @@
     <section id="ov-traffic" class="card pad" aria-label="Traffic over time" hidden>
       <div class="card-head-flat">
         <h2>Traffic over time</h2>
-        <label class="small muted" for="ov-chart-feature">Feature <select id="ov-chart-feature" class="select"><option value="">All features</option></select></label><span class="legend small muted"><span class="key key-req"></span>Requests per second <span class="key key-err"></span>Server errors per second</span>
+        <div id="ov-range" class="chips" role="group" aria-label="Time range"></div><label class="small muted" for="ov-chart-feature">Feature <select id="ov-chart-feature" class="select"><option value="">All features</option></select></label><span class="legend small muted"><span class="key key-req"></span>Requests per second <span class="key key-err"></span>Server errors per second</span>
       </div>
+      <p id="ov-range-note" class="small muted" hidden>This kernel keeps no history of its own, so the graph starts when this page opens. A newer kernel gives 15 minutes to 24 hours.</p>
       <div id="ov-chart" class="chart"></div>
       <p id="ov-chart-read" class="small muted chart-read" aria-live="off"></p>
     </section>
