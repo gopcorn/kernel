@@ -19,7 +19,13 @@ func (k *Kernel) Dispatch(ctx context.Context, r sdk.Request) sdk.Response {
 	ctx, end := k.tracer.Start(ctx, feature, op)
 	res := k.dispatch(ctx, r)
 	end(res.Status)
-	k.metrics.record(key, feature, op, res.Status, time.Since(start))
+	code := ""
+	if res.Status >= 400 {
+		code = errorCode(res.Body)
+	}
+	k.metrics.record(key, feature, op, res.Status, time.Since(start), code)
+	k.noteCall(r, res.Status, time.Since(start))
+	k.noteFailure(ctx, r, feature, op, res, time.Since(start))
 	return res
 }
 
@@ -46,6 +52,11 @@ func (k *Kernel) dispatch(ctx context.Context, r sdk.Request) (res sdk.Response)
 	// 3. The feature is switched on.
 	if !k.enabledFor(r.Feature, r) {
 		return sdk.Fail(503, "feature_disabled", r.Feature)
+	}
+
+	// 3b. The operation itself is switched on.
+	if !k.opEnabled(r.Feature, r.Op) {
+		return sdk.Fail(503, "operation_off", r.Feature+"."+r.Op)
 	}
 
 	// 4. The caller is allowed. A policy rule can raise the access level.

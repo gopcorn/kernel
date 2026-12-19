@@ -56,6 +56,15 @@ func run(args []string, out io.Writer) error {
 		return c.runners(out)
 	case "dev":
 		return runDev(args[1:], out)
+	case "op":
+		if len(args) != 3 || (args[1] != "on" && args[1] != "off") {
+			return errors.New("usage: kernelctl op on|off <feature.operation>")
+		}
+		c, err := newAdminClient()
+		if err != nil {
+			return err
+		}
+		return c.setOp(out, args[2], args[1] == "on")
 	case "ops":
 		if len(args) > 2 {
 			return errors.New("usage: kernelctl ops [feature]")

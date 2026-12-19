@@ -92,6 +92,7 @@ func TestFeatureCommandsSendTheRightRequests(t *testing.T) {
 		{"features", "percent", "pay", "10"},
 		{"features", "tenant", "pay", "acme", "off"},
 		{"features", "tenant", "pay", "acme", "clear"},
+		{"op", "off", "pay.refund"},
 	} {
 		if err := run(args, io.Discard); err != nil {
 			t.Fatalf("%v: %v", args, err)
@@ -103,6 +104,7 @@ func TestFeatureCommandsSendTheRightRequests(t *testing.T) {
 		{"/admin/features/pay", `{"percent":10}`},
 		{"/admin/features/pay/tenants/acme", `{"enabled":false}`},
 		{"/admin/features/pay/tenants/acme", `{"enabled":null}`},
+		{"/admin/operations/pay/refund", `{"enabled":false}`},
 	}
 	for i, w := range want {
 		g := (*got)[i]
@@ -206,5 +208,18 @@ func TestWorkflowsCommands(t *testing.T) {
 	}
 	if err := run([]string{"workflows", "signal", "o1", "x", "not json"}, &out); err == nil {
 		t.Fatal("a signal body that is not JSON must be refused")
+	}
+}
+
+func TestOpCommandChecksItsArguments(t *testing.T) {
+	fakeKernel(t, func(*http.Request) (int, string) { return 200, `{"enabled":false}` })
+	for _, args := range [][]string{{"op"}, {"op", "off"}, {"op", "maybe", "pay.refund"}, {"op", "off", "refund"}} {
+		if err := run(args, io.Discard); err == nil {
+			t.Errorf("%v: want an error", args)
+		}
+	}
+	var buf bytes.Buffer
+	if err := run([]string{"op", "off", "pay.refund"}, &buf); err != nil || !strings.Contains(buf.String(), "pay.refund: off") {
+		t.Errorf("output %q, err %v", buf.String(), err)
 	}
 }

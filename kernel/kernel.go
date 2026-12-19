@@ -73,6 +73,9 @@ type Kernel struct {
 	adminUse            adminUse             // last use and revocation of admin tokens, failed sign-ins
 	rateBackend         RateBackend          // shared counters for the rate limits; nil means local counters
 	replay              ReplayStore          // makes signed callback URLs work once
+	alerts              alertSet             // rules from WithAlerts, for /admin/alerts
+	failed              failures             // the last failed calls, for /admin/failures
+	calls               callGraph            // feature-to-feature calls, for /admin/calls
 	scoped              scopedCalls          // calls between features to operations that require scopes
 	rateFailClosed      bool                 // a failed rate backend answers 503 instead of using local counters
 	rateBackendFailures atomic.Int64         // calls that could not reach the rate backend
@@ -86,15 +89,20 @@ type Kernel struct {
 	providers map[reflect.Type]provider  // typed services, by interface type
 	edges     map[string]map[string]bool // consumer feature -> features it requires
 
-	metrics       *metrics        // call counts, see metrics.go
-	metricSources []MetricsSource // extra lines for /metrics (WithMetrics)
-	metricsPath   string          // where /metrics is served; WithMetricsPath
-	metricsOff    bool            // WithoutMetrics
-	build         buildInfo       // WithBuildInfo
-	dupMu         sync.Mutex
-	dupWarned     map[string]bool // metric names already reported as repeated
-	inFlight      atomic.Int64    // requests running now
-	maxInFlight   atomic.Int64    // 0 means no limit; see WithMaxInFlight
+	metrics        *metrics // call counts, see metrics.go
+	samples        *sampler // the short history, see timeseries.go
+	samplerOnce    sync.Once
+	sampleStop     chan struct{}
+	sampleStopOnce sync.Once
+	startedAt      time.Time
+	metricSources  []MetricsSource // extra lines for /metrics (WithMetrics)
+	metricsPath    string          // where /metrics is served; WithMetricsPath
+	metricsOff     bool            // WithoutMetrics
+	build          buildInfo       // WithBuildInfo
+	dupMu          sync.Mutex
+	dupWarned      map[string]bool // metric names already reported as repeated
+	inFlight       atomic.Int64    // requests running now
+	maxInFlight    atomic.Int64    // 0 means no limit; see WithMaxInFlight
 
 	sealed bool // true once Start has loaded every feature
 
@@ -114,6 +122,7 @@ type Kernel struct {
 	cfg        *config.Config          // WithConfig; nil means every feature gets the zero value of its config
 
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
+	opsOff      map[string]bool            // "feature.op" -> switched off; guarded by flagMu
 	rollout     map[string]int             // feature -> percent of callers; guarded by flagMu
 
 	now        func() time.Time            // the clock; tests replace it
@@ -256,10 +265,12 @@ func New(opts ...Option) *Kernel {
 		bus:       memory.NewBus(),
 
 		now:         time.Now,
+		startedAt:   time.Now(),
 		getenv:      LookupSecret,
 		protected:   map[string]bool{"Authorization": true, "Cookie": true, "Proxy-Authorization": true},
 		tracer:      noopTracer{},
 		tenantFlags: map[string]map[string]bool{},
+		opsOff:      map[string]bool{},
 		rollout:     map[string]int{},
 		flags:       NewMemoryFlags(),
 		flagState:   map[string]bool{},
@@ -309,6 +320,10 @@ func (k *Kernel) routes() {
 	adm, pub := k.adminMux, k.publicMux
 	k.route(adm, "GET /admin/features", k.adminOnly("read", k.listFeatures))
 	k.route(adm, "PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
+	k.route(adm, "GET /admin/alerts", k.adminOnly("read", k.showAlerts))
+	k.route(adm, "GET /admin/failures", k.adminOnly("read", k.showFailures))
+	k.route(adm, "GET /admin/calls", k.adminOnly("read", k.showCalls))
+	k.route(adm, "PUT /admin/operations/{feature}/{op}", k.adminOnly("flags:write", k.setOperation))
 	k.route(adm, "PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
 	k.route(adm, "GET /admin/info", k.adminOnly("read", k.info))
 	k.route(adm, "GET /admin/catalog", k.adminOnly("read", k.catalog))
@@ -334,6 +349,7 @@ func (k *Kernel) routes() {
 	k.route(adm, "GET /admin/limits", k.adminOnly("read", k.showLimits))
 	k.route(adm, "PUT /admin/limits", k.adminOnly("limits:write", k.setLimits))
 	k.route(adm, "GET /admin/metrics", k.adminOnly("metrics", k.showMetrics))
+	k.route(adm, "GET /admin/timeseries", k.adminOnly("metrics", k.showTimeSeries))
 	k.route(adm, "GET /admin/workflows", k.adminOnly("workflows:read", k.listWorkflows))
 	k.route(adm, "GET /admin/workflows/{id}", k.adminOnly("workflows:read", k.describeWorkflow))
 	k.route(adm, "POST /admin/workflows/{id}/signal/{name}", k.adminOnly("workflows:write", k.signalWorkflow))
@@ -383,6 +399,7 @@ func (k *Kernel) Start() error {
 		return err
 	}
 	k.startRunners()
+	k.startSampler()
 	k.ready.Store(true)
 	return nil
 }

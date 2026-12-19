@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"github.com/gopcorn/kernel/adapters/broker"
@@ -95,6 +96,10 @@ func (k keySource) Keys() []kernel.KeyInfo {
 
 func (k keySource) Revoke(name string) bool { return k.chain.RevokeKey(name) }
 
+// consumerLag reports how far the consumers of the broker are behind, when the
+// broker can say (Kafka can). setupEvents sets it.
+var consumerLag atomic.Pointer[func() int64]
+
 // storageInfo reads the state of the databases and the cache for the admin page.
 type storageInfo struct {
 	pg        *postgres.Storage
@@ -113,8 +118,11 @@ func (s storageInfo) status(ctx context.Context) (kernel.StorageStatus, error) {
 		b := kernel.BackendStatus{Kind: kind, Healthy: true, Open: open, Max: max}
 		c, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
+		start := time.Now()
 		if err := ping(c); err != nil {
 			b.Healthy, b.Error = false, err.Error()
+		} else {
+			b.LatencyMs = float64(time.Since(start).Microseconds()) / 1000
 		}
 		out.Backends = append(out.Backends, b)
 	}
@@ -142,7 +150,12 @@ func (s storageInfo) status(ctx context.Context) (kernel.StorageStatus, error) {
 		check(s.cacheKind, s.cache, 0, 0)
 	}
 	if s.broker != "" {
-		out.Backends = append(out.Backends, kernel.BackendStatus{Kind: s.broker, Healthy: true, Detail: "events"})
+		b := kernel.BackendStatus{Kind: s.broker, Healthy: true, Detail: "events"}
+		if f := consumerLag.Load(); f != nil {
+			n := (*f)()
+			b.ConsumerLag = &n
+		}
+		out.Backends = append(out.Backends, b)
 	}
 	if s.pg == nil && s.maria == nil {
 		out.Note = "the data of the features is not in a SQL database"

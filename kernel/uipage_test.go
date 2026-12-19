@@ -4,6 +4,8 @@ package kernel
 
 import (
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -73,6 +75,77 @@ func TestWhoami(t *testing.T) {
 	for _, tok := range []string{"", "wrong"} {
 		if res, _ := do(t, "GET", srv.URL+"/admin/whoami", tok, ""); res.StatusCode != 401 {
 			t.Fatalf("token %q: %d", tok, res.StatusCode)
+		}
+	}
+}
+
+// Every element id that the script looks up must exist in the page, and every
+// section must have a nav link. A missing id breaks a whole view at run time,
+// and a Go test is the only place that catches it before a person does.
+func TestAdminUIIdsAndSectionsMatch(t *testing.T) {
+	read := func(name string) string {
+		b, err := uiFiles.ReadFile("ui/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	html, js := read("index.html"), read("app.js")
+
+	ids := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\bid="([^"]+)"`).FindAllStringSubmatch(html, -1) {
+		if ids[m[1]] {
+			t.Errorf("index.html: the id %q is used twice", m[1])
+		}
+		ids[m[1]] = true
+	}
+	for _, m := range regexp.MustCompile(`\$\("([^"]+)"\)`).FindAllStringSubmatch(js, -1) {
+		if !ids[m[1]] {
+			t.Errorf("app.js looks up #%s, which index.html does not have", m[1])
+		}
+	}
+
+	views := regexp.MustCompile(`var VIEWS = \[([^\]]*)\]`).FindStringSubmatch(js)
+	if views == nil {
+		t.Fatal("app.js has no VIEWS list")
+	}
+	for _, v := range regexp.MustCompile(`"([a-z]+)"`).FindAllStringSubmatch(views[1], -1) {
+		if !ids["view-"+v[1]] {
+			t.Errorf("view %q has no section id=view-%s", v[1], v[1])
+		}
+		if !strings.Contains(js, `state.view === "`+v[1]+`"`) {
+			t.Errorf("view %q is never rendered", v[1])
+		}
+	}
+	// A nav link needs a view, and the one view with no link is the operation page, which opens from the table.
+	for _, m := range regexp.MustCompile(`data-view="([a-z]+)"`).FindAllStringSubmatch(html, -1) {
+		if !ids["view-"+m[1]] {
+			t.Errorf("the nav links to %q, which has no section", m[1])
+		}
+	}
+}
+
+// The page must keep working for a token that may only look. Every control that changes something is
+// tied to a scope check in the script, and these are the scopes it may ask for.
+func TestAdminUIScopesAreRealScopes(t *testing.T) {
+	b, err := uiFiles.ReadFile("ui/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{"flags:write": true, "limits:write": true, "log:write": true, "policy:write": true, "events:write": true, "tokens:write": true, "keys:write": true, "workflows:write": true, "runners:read": true, "workflows:read": true, "tokens:read": true, "keys:read": true}
+	for _, m := range regexp.MustCompile(`holds\("([^"]+)"\)`).FindAllStringSubmatch(string(b), -1) {
+		if !known[m[1]] {
+			t.Errorf("app.js checks the scope %q, which the kernel does not define", m[1])
+		}
+	}
+	// Each scope the page checks must be one the kernel's routes ask for.
+	src, err := os.ReadFile("kernel.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`holds\("([^"]+)"\)`).FindAllStringSubmatch(string(b), -1) {
+		if !strings.Contains(string(src), `"`+m[1]+`"`) {
+			t.Errorf("app.js checks %q, but no kernel route asks for it", m[1])
 		}
 	}
 }

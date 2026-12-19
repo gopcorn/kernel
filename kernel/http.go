@@ -50,7 +50,7 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", "1")
 			res := sdk.Fail(503, "rate_limit_unavailable", "the rate limit service cannot be reached; try again")
 			key, f, o := k.metricKey(sdk.Request{Feature: feature, Op: op})
-			k.metrics.record(key, f, o, res.Status, 0)
+			k.metrics.record(key, f, o, res.Status, 0, "rate_limit_unavailable")
 			writeResponse(w, res)
 			return
 		}
@@ -58,7 +58,7 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			res := sdk.Fail(429, "rate_limited", "too many requests; slow down")
 			key, f, o := k.metricKey(sdk.Request{Feature: feature, Op: op})
-			k.metrics.record(key, f, o, res.Status, 0)
+			k.metrics.record(key, f, o, res.Status, 0, "rate_limited")
 			writeResponse(w, res)
 			return
 		}

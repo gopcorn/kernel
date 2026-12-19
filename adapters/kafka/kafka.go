@@ -28,6 +28,21 @@ type Broker struct {
 	w       *kafkago.Writer
 	log     *slog.Logger
 	known   sync.Map // topics we have already made sure exist
+
+	rmu     sync.Mutex
+	readers []*kafkago.Reader // one for each Subscribe, to report the lag
+}
+
+// Lag is how many messages the consumers of this broker are behind: the sum
+// over every subscription of the messages that are on the topic and not yet read.
+func (b *Broker) Lag() int64 {
+	b.rmu.Lock()
+	defer b.rmu.Unlock()
+	var n int64
+	for _, r := range b.readers {
+		n += r.Stats().Lag
+	}
+	return n
 }
 
 var _ broker.Broker = (*Broker)(nil)
@@ -217,6 +232,9 @@ func (b *Broker) Subscribe(ctx context.Context, topic, group string, h broker.Ha
 		MaxWait:     250 * time.Millisecond,
 		StartOffset: kafkago.FirstOffset, // a new group reads from the start: nothing published before it joined is lost
 	})
+	b.rmu.Lock()
+	b.readers = append(b.readers, r)
+	b.rmu.Unlock()
 	go func() {
 		defer r.Close()
 		for {

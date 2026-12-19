@@ -35,6 +35,7 @@ func (k *Kernel) startRunners() {
 // most its stop timeout. Call it after the servers have stopped. It returns an
 // error that names the runners that did not stop.
 func (k *Kernel) StopRunners(ctx context.Context) error {
+	k.stopSampler()
 	if k.runners == nil {
 		return nil
 	}

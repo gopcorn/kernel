@@ -167,6 +167,11 @@ func run(args []string) error {
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
 		opts = append(opts, kernel.WithPolicyFile(path))
 	}
+	if opt, err := alertOption(log); err != nil {
+		return err
+	} else if opt != nil {
+		opts = append(opts, opt)
+	}
 	opsOpts, closeOps, err := operations(ctx, log, adminToken, audit)
 	if err != nil {
 		return err

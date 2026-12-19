@@ -50,6 +50,10 @@ func setupEvents(ctx context.Context, log *slog.Logger, outbox eventOutbox, opts
 	if err != nil {
 		return nil, fmt.Errorf("broker: %w", err)
 	}
+	if l, ok := b.(interface{ Lag() int64 }); ok {
+		f := l.Lag
+		consumerLag.Store(&f)
+	}
 	if b == nil {
 		if outbox != nil {
 			go outbox.Run(ctx, time.Second) // stops when ctx is cancelled

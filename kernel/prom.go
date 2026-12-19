@@ -42,6 +42,19 @@ func (k *Kernel) prometheus(w http.ResponseWriter, _ *http.Request) {
 			fmt.Fprintf(&b, "kernel_requests_total{feature=%q,op=%q,status=\"%d\"} %d\n", escape(s.feature), escape(s.op), st, s.ByStatus[st])
 		}
 	}
+	b.WriteString("# HELP kernel_request_errors_total Failed calls (status 400 and up) by feature, operation, status and error code. A separate metric, so kernel_requests_total keeps its labels.\n# TYPE kernel_request_errors_total counter\n")
+	for _, key := range keys {
+		s := snap[key]
+		codes := make([]string, 0, len(s.ByCode))
+		for c := range s.ByCode {
+			codes = append(codes, c)
+		}
+		sort.Strings(codes)
+		for _, c := range codes {
+			status, code, _ := strings.Cut(c, " ")
+			fmt.Fprintf(&b, "kernel_request_errors_total{feature=%q,op=%q,status=%q,code=%q} %d\n", escape(s.feature), escape(s.op), status, escape(code), s.ByCode[c])
+		}
+	}
 	b.WriteString("# HELP kernel_request_duration_seconds Time spent in an operation call.\n# TYPE kernel_request_duration_seconds histogram\n")
 	for _, key := range keys {
 		s := snap[key]
@@ -90,6 +103,7 @@ func (k *Kernel) prometheus(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "kernel_build_info{version=%q,config_hash=%q,go_version=%q} 1\n", escape(k.build.version), escape(k.build.config), runtime.Version())
 	}
 	k.scoped.writePrometheus(&b)
+	k.calls.writePrometheus(&b)
 	k.writeSources(&b)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	_, _ = w.Write([]byte(b.String()))
