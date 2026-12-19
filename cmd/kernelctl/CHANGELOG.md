@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.3.0...cmd/kernelctl/v1.4.0) (2026-12-19)
+
+
+### Features
+
+* dashboard redesign, operation switch, alerts, call and failure views ([65209ff](https://github.com/gopcorn/kernel/commit/65209ffb4b2197a4eee5b06a8b34eb86190fd4ae))
+* **kernelctl:** op on|off &lt;feature.operation&gt;, and show off operations in ops ([7dfc21d](https://github.com/gopcorn/kernel/commit/7dfc21df06f34b512bfe671e0786b3346300e766))
+
 ## [1.3.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.2.0...cmd/kernelctl/v1.3.0) (2026-12-18)
 
 
