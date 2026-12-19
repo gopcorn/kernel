@@ -30,24 +30,48 @@
 </div>
 
 <!-- The dashboard. -->
-<div id="app" hidden>
-  <header class="topbar">
-    <div class="wrap topbar-in">
+<div id="app" class="shell" hidden>
+  <aside class="rail">
+    <div class="rail-top">
       <div class="brand"><span class="logo">K</span><span>Kernel</span></div>
-      <nav id="nav" class="nav" aria-label="Sections">
-        <a href="#overview" data-view="overview"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Overview</a>
-        <a href="#features" data-view="features"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="5"></rect><circle cx="16" cy="12" r="2"></circle></svg>Features</a>
-        <a href="#operations" data-view="operations"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>Operations</a>
-        <a href="#events" data-view="events"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h6"></path><circle cx="18" cy="16" r="3"></circle></svg>Events</a>
-        <a href="#storage" data-view="storage"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"></path><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg>Storage</a>
-        <a href="#access" data-view="access"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Access</a>
-        <a href="#audit" data-view="audit"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l5 5v13H4V3z"></path><path d="M14 3v6h6M8 13h8M8 17h6"></path></svg>Audit</a>
-      </nav>
-      <div class="who">
-        <span id="enc-chip" class="chip chip-bad" hidden title="This page is served over plain HTTP, so the admin token can be read on the way to the kernel.">Not encrypted</span>
-        <span class="chip">Token <b id="me-name"></b></span>
-        <button type="button" id="logout" class="link-btn">Disconnect</button>
+      <div class="env"><span id="env-dot" class="dot"></span><span class="stack-2"><span id="env-name" class="env-name">Kernel</span><span id="env-sub" class="env-sub"></span></span></div>
+    </div>
+    <nav id="nav" class="nav" aria-label="Sections">
+        <div class="nav-group" data-group="Monitor"><span class="nav-title">Monitor</span>
+        <a href="#overview" data-view="overview"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg><span class="nav-label">Overview</span><span class="nav-badge" id="badge-overview" hidden></span></a>
+        <a href="#features" data-view="features"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="5"></rect><circle cx="16" cy="12" r="2"></circle></svg><span class="nav-label">Features</span><span class="nav-badge" id="badge-features" hidden></span></a>
+        <a href="#operations" data-view="operations"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg><span class="nav-label">Operations</span><span class="nav-badge" id="badge-operations" hidden></span></a>
+        </div>
+        <div class="nav-group" data-group="Run"><span class="nav-title">Run</span>
+        <a href="#events" data-view="events"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h6"></path><circle cx="18" cy="16" r="3"></circle></svg><span class="nav-label">Events</span><span class="nav-badge" id="badge-events" hidden></span></a>
+        <a href="#storage" data-view="storage"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"></ellipse><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"></path><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"></path></svg><span class="nav-label">Storage</span><span class="nav-badge" id="badge-storage" hidden></span></a>
+        <a href="#system" data-view="system"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 18a8 8 0 1 1 14 0M12 14l4-5"></path></svg><span class="nav-label">System</span><span class="nav-badge" id="badge-system" hidden></span></a>
+        </div>
+        <div class="nav-group" data-group="Control"><span class="nav-title">Control</span>
+        <a href="#access" data-view="access"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg><span class="nav-label">Access</span><span class="nav-badge" id="badge-access" hidden></span></a>
+        </div>
+        <div class="nav-group" data-group="Record"><span class="nav-title">Record</span>
+        <a href="#audit" data-view="audit"><svg class="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l5 5v13H4V3z"></path><path d="M14 3v6h6M8 13h8M8 17h6"></path></svg><span class="nav-label">Audit</span><span class="nav-badge" id="badge-audit" hidden></span></a>
+        </div>
+    </nav>
+    <div class="rail-bottom">
+      <span id="enc-chip" class="chip chip-bad" hidden title="This page is served over plain HTTP, so the admin token can be read on the way to the kernel.">Not encrypted</span>
+      <span class="chip">Token <b id="me-name"></b></span>
+      <div class="prefs" role="group" aria-label="Display">
+        <button type="button" id="pref-theme" class="link-btn" aria-pressed="false">Dark mode</button>
+        <button type="button" id="pref-density" class="link-btn" aria-pressed="false">Compact rows</button>
       </div>
+      <button type="button" id="logout" class="link-btn">Disconnect</button>
+    </div>
+  </aside>
+  <div class="main">
+  <header class="topbar">
+    <div class="topbar-in">
+      <button type="button" id="open-palette" class="search-btn" aria-label="Search and run actions"><span>Search features, operations, actions</span><kbd>Ctrl K</kbd></button>
+      <span class="grow"></span>
+      <span id="live-state" class="live"><span class="dot"></span><span id="live-text">Live</span></span>
+      <button type="button" id="pause" class="btn btn-sm" aria-pressed="false">Pause</button>
+      <button type="button" id="refresh-top" class="btn btn-sm">Refresh</button>
     </div>
   </header>
 
@@ -58,18 +82,15 @@
     <div class="page-head">
       <div class="stack-6">
         <h1>Overview</h1>
-        <p id="ov-status" class="status-line"></p>
-      </div>
-      <div class="row-12">
-        <span id="ov-updated" class="small muted"></span>
-        <button type="button" id="refresh" class="btn">Refresh</button>
+        <p id="ov-updated" class="small muted"></p>
       </div>
     </div>
+    <section id="ov-verdict" class="verdict" aria-label="Health"></section>
     <section id="ov-kpis" class="kpis" aria-label="Key numbers"></section>
     <section id="ov-traffic" class="card pad" aria-label="Traffic over time" hidden>
       <div class="card-head-flat">
         <h2>Traffic over time</h2>
-        <span class="legend small muted"><span class="key key-req"></span>Requests per second <span class="key key-err"></span>Server errors per second</span>
+        <label class="small muted" for="ov-chart-feature">Feature <select id="ov-chart-feature" class="select"><option value="">All features</option></select></label><span class="legend small muted"><span class="key key-req"></span>Requests per second <span class="key key-err"></span>Server errors per second</span>
       </div>
       <div id="ov-chart" class="chart"></div>
       <p id="ov-chart-read" class="small muted chart-read" aria-live="off"></p>
@@ -81,13 +102,12 @@
           <ul id="ov-attention" class="list"></ul>
         </section>
         <section class="card">
-          <div class="card-head"><h2>Features</h2><a href="#features">Manage features</a></div>
-          <div class="scroll">
-            <table class="table">
-              <thead><tr><th>Feature</th><th>State</th><th>Runs in</th><th class="num">Req/s</th><th class="num">5xx</th><th class="num">p95</th></tr></thead>
-              <tbody id="ov-features"></tbody>
-            </table>
-          </div>
+          <div class="card-head"><h2>Features</h2><a href="#features">Manage rollouts and tenants</a></div>
+          <div id="ov-features" class="tiles"></div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2>Recent changes</h2><a href="#audit">Open audit</a></div>
+          <ul id="ov-recent" class="list"></ul>
         </section>
       </div>
       <div class="split-side">
@@ -165,6 +185,51 @@
     </section>
   </main>
 
+  <!-- One operation -->
+  <main id="view-operation" class="wrap view" hidden>
+    <div class="stack-6">
+      <p class="small"><a href="#operations">Operations</a> › <span id="opd-feature"></span></p>
+      <div class="row-12"><h1 id="opd-title" class="mono"></h1><span id="opd-pills" class="row-12"></span></div>
+    </div>
+    <section id="opd-kpis" class="kpis" aria-label="Key numbers"></section>
+    <div class="split">
+      <div class="split-main">
+        <section class="card pad"><div class="card-head-flat"><h2>Handler time</h2><span class="small muted">calls in each time slot since the kernel started</span></div><div id="opd-hist" class="chart"></div></section>
+        <section class="card"><div class="card-head"><h2>Responses by status</h2><span class="small muted">since the kernel started</span></div><div class="scroll"><table class="table"><thead><tr><th>Status</th><th class="num">Calls</th><th class="num">Share</th><th>Bar</th></tr></thead><tbody id="opd-status"></tbody></table></div></section>
+      </div>
+      <div class="split-side">
+        <section class="card"><div class="card-head"><h2>How it is protected</h2></div><ul id="opd-checks" class="list list-tight"></ul></section>
+        <section class="card"><div class="card-head"><h2>Recent refusals</h2><a href="#audit">Open audit</a></div><ul id="opd-refusals" class="list list-tight"></ul></section>
+      </div>
+    </div>
+  </main>
+
+  <!-- Run -->
+  <main id="view-run" class="wrap view" hidden>
+    <div class="stack-6">
+      <h1>Processes</h1>
+      <p class="muted lede">What runs now, and the controls for it: features processes, runners, workflows, the log level and the limits.</p>
+    </div>
+    <section class="card">
+      <div class="card-head"><h2>Features processes</h2></div>
+      <div class="scroll"><table class="table"><thead><tr><th>Process</th><th>Features</th><th>Joined</th></tr></thead><tbody id="run-procs"></tbody></table></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><div class="stack-2"><h2>Runners</h2><span class="small muted">Code that runs for the life of a process. An exclusive runner runs on one kernel at a time.</span></div></div>
+      <div class="scroll"><table class="table"><thead><tr><th>Runner</th><th>State</th><th>Ready</th><th>Mode</th><th class="num">Restarts</th><th>Last start</th><th>Process</th></tr></thead><tbody id="run-runners"></tbody></table></div>
+      <p id="run-runners-note" class="card-foot" hidden></p>
+    </section>
+    <section class="card">
+      <div class="card-head"><div class="stack-2"><h2>Workflows</h2><span class="small muted">Signal and terminate need the workflows:write scope, and both go to the audit log.</span></div><div id="run-wf-filters" class="chips" role="group" aria-label="Show"></div></div>
+      <div class="scroll"><table class="table table-wide"><thead><tr><th>ID</th><th>Workflow</th><th>Status</th><th>Started</th><th class="num">Duration</th><th>Error or result</th><th></th></tr></thead><tbody id="run-wf"></tbody></table></div>
+      <p id="run-wf-note" class="card-foot" hidden></p>
+    </section>
+    <div class="split">
+      <section class="card pad split-main" id="run-loglevel"></section>
+      <section class="card pad split-side" id="run-limits"></section>
+    </div>
+  </main>
+
   <!-- Events -->
   <main id="view-events" class="wrap view" hidden>
     <div class="stack-6">
@@ -183,6 +248,20 @@
     </div>
     <section class="card"><div class="card-head"><h2>Backends</h2></div><div class="scroll"><table class="table"><thead><tr><th>Backend</th><th>State</th><th class="num">Connections</th><th>Notes</th></tr></thead><tbody id="st-backends"></tbody></table></div><p id="st-note" class="card-foot"></p></section>
     <section class="card"><div class="card-head"><div class="stack-2"><h2>Migrations</h2><span class="small muted">Applied at startup, forward only. A file that changed after it was applied stops the kernel.</span></div></div><div class="scroll"><table class="table"><thead><tr><th>Feature</th><th>File</th><th>Applied</th><th>Checksum</th></tr></thead><tbody id="st-migrations"></tbody></table></div></section>
+  </main>
+
+  <!-- System -->
+  <main id="view-system" class="wrap view" hidden>
+    <div class="stack-6">
+      <h1>System</h1>
+      <p class="muted lede">The engine under the kernel: pools, outbox, rate limiter, sign-in and the Go runtime. These are the early signs of trouble.</p>
+    </div>
+    <p id="sys-nometrics" class="card pad" hidden>This token lacks the metrics scope, so the pools and the runtime are hidden.</p>
+    <div class="grid-cards" id="sys-cards"></div>
+    <section class="card"><div class="card-head"><div class="stack-2"><h2>Events by topic</h2><span id="sys-ev-window" class="small muted"></span></div></div><div class="scroll"><table class="table"><thead><tr><th>Topic</th><th class="num">Published</th><th class="num">Handled</th><th class="num">Retries</th><th class="num">Dead letters</th></tr></thead><tbody id="sys-events"></tbody></table></div></section>
+    <section class="card"><div class="card-head"><div class="stack-2"><h2>Sign-in by method</h2><span class="small muted">Since the kernel started.</span></div></div><div class="scroll"><table class="table"><thead><tr><th>Method</th><th class="num">Accepted</th><th class="num">Rejected</th><th class="num">No credential</th></tr></thead><tbody id="sys-auth"></tbody></table></div></section>
+    <section class="card"><div class="card-head"><div class="stack-2"><h2>Tenant overrides</h2><span class="small muted">Features where a tenant has its own switch, or a rollout is under 100%.</span></div><a href="#features">Edit on Features</a></div><div class="scroll"><table class="table"><thead><tr><th>Feature</th><th>Who gets it</th><th>Tenants</th></tr></thead><tbody id="sys-tenants"></tbody></table></div></section>
+    <p class="small muted">The kernel keeps no log or trace store, so this page cannot show them. Use your log tool, and search for the request id.</p>
   </main>
 
   <!-- Audit -->
@@ -226,6 +305,16 @@
     <section id="ac-keys" class="card"></section>
     <section id="ac-policy" class="card"></section>
   </main>
+  </div>
+</div>
+
+<div id="palette-back" class="palette-back" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Search and run actions">
+    <label for="palette-q" class="sr-only">Search features, operations, pages and actions</label>
+    <input id="palette-q" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="Search features, operations, pages and actions" role="combobox" aria-expanded="true" aria-controls="palette-list">
+    <ul id="palette-list" class="palette-list" role="listbox"></ul>
+    <div class="palette-foot"><span>Up and down to choose, Enter to run, Esc to close</span><span>Go to a page: press g, then o f x r e s y a u</span></div>
+  </div>
 </div>
 
 <script src="/admin/ui/app.js"></script>
