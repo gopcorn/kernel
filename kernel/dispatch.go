@@ -25,6 +25,7 @@ func (k *Kernel) Dispatch(ctx context.Context, r sdk.Request) sdk.Response {
 	}
 	k.metrics.record(key, feature, op, res.Status, time.Since(start), code)
 	k.noteCall(r, res.Status, time.Since(start))
+	k.noteFailure(ctx, r, feature, op, res, time.Since(start))
 	return res
 }
 
