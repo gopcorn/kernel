@@ -33,3 +33,23 @@ jobs:
           (cd sdk && go test -run xxx -fuzz FuzzHMACGuard -fuzztime 3m . && go test -run xxx -fuzz FuzzAllowIPs -fuzztime 3m .)
           (cd kernel && go test -run xxx -fuzz FuzzJWTBearer -fuzztime 3m ./auth && go test -run xxx -fuzz FuzzKeysFile -fuzztime 3m ./auth)
           (cd proto && go test -run xxx -fuzz FuzzAssign -fuzztime 3m ./sqlvalue)
+
+  released-cmd:
+    # cmd/kernel and cmd/kernelctl against the released versions they require. This is
+    # what `go install github.com/gopcorn/kernel/cmd/kernel@latest` builds. It fails when
+    # a release is not yet followed by a pin bump (see .github/workflows/bump-pins.yml).
+    runs-on: ubuntu-latest
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: sdk/go.mod
+          cache: false
+      - name: Are the pins current?
+        run: scripts/bump-pins.sh --check
+      - name: Test with the pins
+        run: for m in cmd/kernelctl cmd/kernel; do (cd $m && go test -race ./...); done

@@ -151,12 +151,12 @@ func (k *Kernel) blockedList() map[string]time.Time {
 // refuseBlocked answers 429 when the address of the request is blocked. It
 // reports whether it did. The first refusal of a block goes to the audit log.
 func (k *Kernel) refuseBlocked(w http.ResponseWriter, r *http.Request) bool {
-	until, blocked := k.blockedUntil(remoteHost(r))
+	until, blocked := k.blockedUntil(k.clientIP(r))
 	if !blocked {
 		return false
 	}
 	k.lock.mu.Lock()
-	e := k.lock.entries[remoteHost(r)]
+	e := k.lock.entries[k.clientIP(r)]
 	first := e != nil && !e.announced
 	if e != nil {
 		e.announced = true
@@ -188,7 +188,7 @@ func (k *Kernel) takeDelaySlot() bool {
 // the failure, writes a line to the audit log when a block starts, and waits a
 // little, so that guessing is slow.
 func (k *Kernel) afterFailedSignIn(r *http.Request) {
-	addr := remoteHost(r)
+	addr := k.clientIP(r)
 	if k.failedSignIn(addr) {
 		k.audit(r.Context(), r, AuditEvent{Action: "admin.block", Outcome: "blocked", Detail: map[string]string{"after": strconv.Itoa(k.lockCfg().Failures) + " failed sign-ins"}})
 	}

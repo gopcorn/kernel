@@ -105,6 +105,9 @@ func checkEnvironment(getenv func(string) string, f facts) (production bool, err
 	if getenv("KERNEL_ADMIN_TOKEN") != "" {
 		problems = append(problems, "KERNEL_ADMIN_TOKEN gives every scope and never expires: unset it and use KERNEL_ADMIN_TOKENS_FILE")
 	}
+	if !hasStorage(getenv) && getenv("KERNEL_STORAGE") != "memory" {
+		problems = append(problems, "no storage is set, so the kernel keeps data in memory: it is lost when the process stops, and a second instance would have its own empty copy. Set DATABASE_URL, MARIADB_DSN, SQLITE_DIR or MONGODB_URI, or set KERNEL_STORAGE=memory to say that this is on purpose")
+	}
 	if f.socket != "" && getenv("KERNEL_SOCKET_TOKEN_FILE") == "" {
 		problems = append(problems, "the socket has no secret, so any process of an allowed user may say hello: set KERNEL_SOCKET_TOKEN_FILE")
 	}
@@ -146,4 +149,27 @@ func applyProductionDefaults(getenv func(string) string, setenv func(k, v string
 		}
 	}
 	return set
+}
+
+// hasStorage reports whether one of the storage variables is set. Without one the
+// kernel uses memory storage.
+func hasStorage(getenv func(string) string) bool {
+	for _, name := range []string{"DATABASE_URL", "MARIADB_DSN", "SQLITE_DIR", "MONGODB_URI"} {
+		if getenv(name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// rateScopeWarning is the warning for a rate limit that each instance counts alone.
+// With N instances behind a balancer the caller may send N times the limit. It
+// returns "" when there is nothing to say. Production mode only: a developer
+// with one kernel needs no such line.
+func rateScopeWarning(getenv func(string) string, production bool) string {
+	limit := getenv("KERNEL_RATE_LIMIT")
+	if !production || limit == "" || limit == "off" || getenv("KERNEL_RATE_LIMIT_SCOPE") == "shared" {
+		return ""
+	}
+	return "the rate limit (KERNEL_RATE_LIMIT=" + limit + ") is counted in this process only: with more than one instance each one allows the whole limit. Set KERNEL_RATE_LIMIT_SCOPE=shared (needs REDIS_URL or VALKEY_URL) to count across instances"
 }

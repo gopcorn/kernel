@@ -52,7 +52,7 @@ func (k *Kernel) audit(ctx context.Context, r *http.Request, e AuditEvent) {
 	e.Time = k.now()
 	e.RequestID = RequestID(ctx)
 	if r != nil {
-		e.Remote = remoteHost(r)
+		e.Remote = k.clientIP(r)
 	}
 	if e.Actor == "" {
 		if who, ok := adminFrom(ctx); ok {

@@ -13,7 +13,7 @@ func envOf(m map[string]string) func(string) string { return func(k string) stri
 // A fully safe production setup: TLS, a separate admin address, tokens in a
 // file, and a socket with a secret.
 var safe = facts{tls: true, adminSeparate: true, socket: "/run/kernel/k.sock"}
-var safeEnv = map[string]string{"KERNEL_ENV": "production", "KERNEL_SOCKET_TOKEN_FILE": "/etc/kernel/socket.secret", "KERNEL_ADMIN_TOKENS_FILE": "/etc/kernel/tokens.json"}
+var safeEnv = map[string]string{"KERNEL_ENV": "production", "KERNEL_SOCKET_TOKEN_FILE": "/etc/kernel/socket.secret", "KERNEL_ADMIN_TOKENS_FILE": "/etc/kernel/tokens.json", "DATABASE_URL": "postgres://db/x"}
 
 func copyEnv(m map[string]string, extra map[string]string) map[string]string {
 	out := map[string]string{}
@@ -141,7 +141,7 @@ func TestProductionMariaDBEvents(t *testing.T) {
 	for name, extra := range map[string]map[string]string{
 		"outbox on":     {"KERNEL_MARIADB_OUTBOX": "on"},
 		"at-most-once":  {"KERNEL_EVENTS": "at-most-once"},
-		"another store": {"MARIADB_DSN": "", "KERNEL_MARIADB_SECRET": ""},
+		"another store": {"MARIADB_DSN": "", "KERNEL_MARIADB_SECRET": ""}, // DATABASE_URL of safeEnv stays
 	} {
 		if _, err := checkEnvironment(envOf(copyEnv(copyEnv(safeEnv, base), extra)), safe); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -181,5 +181,46 @@ func TestProductionChecksTheConfigSections(t *testing.T) {
 	_, err := checkEnvironment(envOf(safeEnv), facts{tls: true, adminSeparate: true, socket: safe.socket, config: []string{"metrics.address \":9100\" listens on every interface"}})
 	if err == nil || !strings.Contains(err.Error(), "metrics.address") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// Memory storage in production: the data is lost at a restart, and with a second
+// instance each one has its own copy.
+func TestProductionRefusesMemoryStorage(t *testing.T) {
+	noStore := copyEnv(safeEnv, map[string]string{"DATABASE_URL": ""})
+	if _, err := checkEnvironment(envOf(noStore), safe); err == nil || !strings.Contains(err.Error(), "keeps data in memory") {
+		t.Fatalf("no storage: err = %v", err)
+	}
+	for _, name := range []string{"DATABASE_URL", "MARIADB_DSN", "SQLITE_DIR", "MONGODB_URI"} {
+		env := copyEnv(noStore, map[string]string{name: "x", "KERNEL_MARIADB_SECRET": "x", "KERNEL_MARIADB_OUTBOX": "on"})
+		if _, err := checkEnvironment(envOf(env), safe); err != nil {
+			t.Errorf("%s set: %v", name, err)
+		}
+	}
+	if _, err := checkEnvironment(envOf(copyEnv(noStore, map[string]string{"KERNEL_STORAGE": "memory"})), safe); err != nil {
+		t.Errorf("KERNEL_STORAGE=memory: %v", err)
+	}
+	if _, err := checkEnvironment(envOf(map[string]string{}), facts{}); err != nil {
+		t.Errorf("development mode must not check: %v", err)
+	}
+}
+
+func TestRateScopeWarning(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return envOf(m) }
+	if w := rateScopeWarning(env(map[string]string{"KERNEL_RATE_LIMIT": "100:200"}), true); !strings.Contains(w, "KERNEL_RATE_LIMIT_SCOPE=shared") {
+		t.Errorf("production, local scope: %q", w)
+	}
+	for name, c := range map[string]struct {
+		m    map[string]string
+		prod bool
+	}{
+		"development":  {map[string]string{"KERNEL_RATE_LIMIT": "100:200"}, false},
+		"no limit":     {map[string]string{}, true},
+		"limit off":    {map[string]string{"KERNEL_RATE_LIMIT": "off"}, true},
+		"shared scope": {map[string]string{"KERNEL_RATE_LIMIT": "100:200", "KERNEL_RATE_LIMIT_SCOPE": "shared"}, true},
+	} {
+		if w := rateScopeWarning(env(c.m), c.prod); w != "" {
+			t.Errorf("%s: %q", name, w)
+		}
 	}
 }

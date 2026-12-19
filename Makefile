@@ -1,7 +1,7 @@
 MODPATH ?= github.com/gopcorn/kernel
 MODULES := $(shell go list -m -f '{{.Dir}}')
 
-.PHONY: init vet build test isolation dev-up dev-down dev-env
+.PHONY: init vet build test isolation dev-up dev-down dev-env verify-pins hooks
 
 init:
 	@rm -f go.work go.work.sum
@@ -11,6 +11,15 @@ init:
 
 vet:
 	@for m in $(MODULES); do (cd $$m && go vet ./...) || exit 1; done
+
+# Each library module must build with the released versions of the others (no go.work).
+verify-pins:
+	scripts/verify-pins.sh
+
+# Run verify-pins before every git push.
+hooks:
+	git config core.hooksPath scripts/hooks
+	@echo "pre-push hook installed (skip once with git push --no-verify)"
 
 build:
 	GOWORK=off go build ./...

@@ -1,0 +1,70 @@
+name: bump-pins
+
+# After a library module is released, cmd/kernel and cmd/kernelctl must require
+# the new version, so that `go install .../cmd/kernel@latest` gets it. This
+# workflow makes that change as a pull request. See scripts/bump-pins.sh.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bump-pins
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }} # a token that can open a pull request whose checks then run
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: sdk/go.mod
+          cache: false
+      - name: Skip a release that is not a library module
+        id: lib
+        run: |
+          case "${TAG:-}" in
+            sdk/v*|proto/v*|kernel/v*|adapters/v*|client/v*|conformance/v*|"") echo "run=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "run=false" >> "$GITHUB_OUTPUT"; echo "$TAG is not a library module: nothing to bump" ;;
+          esac
+      - name: Wait until the Go proxy serves the new version
+        if: steps.lib.outputs.run == 'true' && env.TAG != ''
+        run: |
+          mod="github.com/gopcorn/kernel/${TAG%/v*}"; ver="v${TAG##*/v}"
+          for i in $(seq 1 30); do
+            if (cd sdk && GOFLAGS=-mod=mod GOPROXY=https://proxy.golang.org go list -m "$mod@$ver" >/dev/null 2>&1); then echo "$mod@$ver is on the proxy"; exit 0; fi
+            echo "waiting for $mod@$ver ($i/30)"; sleep 30
+          done
+          echo "the proxy does not serve $mod@$ver after 15 minutes" >&2; exit 1
+      - name: Bump the pins
+        if: steps.lib.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          GOPROXY=https://proxy.golang.org scripts/bump-pins.sh
+          if git diff --quiet; then echo "nothing to change"; exit 0; fi
+          git checkout -B chore/bump-pins
+          git add cmd
+          git commit -m "chore(cmd): require the newest released versions
+
+          Made by scripts/bump-pins.sh after the release of ${TAG:-a module}."
+          git push --force origin chore/bump-pins
+          state=$(gh pr view chore/bump-pins --json state -q .state 2>/dev/null || true)
+          if [ "$state" = OPEN ]; then
+            echo "the pull request is open and now holds the new commit"
+          else
+            gh pr create --base main --head chore/bump-pins --title "chore(cmd): require the newest released versions" \
+              --body "Made by scripts/bump-pins.sh after the release of ${TAG:-a module}. The check named released tests cmd/kernel and cmd/kernelctl with these pins."
+          fi

@@ -5,11 +5,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/status"
 
 	kernelv1 "github.com/gopcorn/kernel/proto/kernelv1"
@@ -24,6 +26,7 @@ const lanesPerProcess = 4
 // process does not have InvokeStream (an older client), it uses unary Invoke.
 type invoker struct {
 	client kernelv1.FeaturesClient
+	conn   *grpc.ClientConn // for the readiness check
 
 	lanes    [lanesPerProcess]atomic.Pointer[lane]
 	next     atomic.Uint32
@@ -33,7 +36,7 @@ type invoker struct {
 }
 
 func newInvoker(conn *grpc.ClientConn) *invoker {
-	return &invoker{client: kernelv1.NewFeaturesClient(conn)}
+	return &invoker{client: kernelv1.NewFeaturesClient(conn), conn: conn}
 }
 
 // lane is one stream and the calls that wait on it.
@@ -160,5 +163,26 @@ func (iv *invoker) Invoke(ctx context.Context, in *kernelv1.InvokeRequest) (*ker
 		_ = l.stream.Send(&kernelv1.InvokeStreamRequest{Id: id, Cancel: true}) // the handler stops too
 		l.sendMu.Unlock()
 		return nil, ctx.Err()
+	}
+}
+
+// reachable reports whether the features process answers on its socket. It
+// starts a connection if there is none, and waits for it until ctx ends.
+func (iv *invoker) reachable(ctx context.Context) error {
+	if iv.conn == nil {
+		return nil
+	}
+	iv.conn.Connect()
+	for {
+		switch st := iv.conn.GetState(); st {
+		case connectivity.Ready:
+			return nil
+		case connectivity.TransientFailure, connectivity.Shutdown:
+			return fmt.Errorf("the features process is not reachable (%s)", st)
+		default: // Idle or Connecting: wait for the next change
+			if !iv.conn.WaitForStateChange(ctx, st) {
+				return fmt.Errorf("the features process did not answer in time (%s)", st)
+			}
+		}
 	}
 }

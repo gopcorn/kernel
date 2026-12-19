@@ -16,6 +16,12 @@ func WithReadinessCheck(name string, check func(ctx context.Context) error) Opti
 	return func(k *Kernel) { k.checks = append(k.checks, namedCheck{name, check}) }
 }
 
+// AddReadinessCheck adds a /readyz check after New, for a part that only exists
+// later (for example the socket to the features processes). Call it before Start.
+func (k *Kernel) AddReadinessCheck(name string, check func(ctx context.Context) error) {
+	k.checks = append(k.checks, namedCheck{name, check})
+}
+
 type namedCheck struct {
 	name string
 	fn   func(ctx context.Context) error

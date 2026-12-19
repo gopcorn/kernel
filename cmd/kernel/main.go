@@ -167,6 +167,20 @@ func run(args []string) error {
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
 		opts = append(opts, kernel.WithPolicyFile(path))
 	}
+	if id := os.Getenv("KERNEL_INSTANCE_ID"); id != "" {
+		if !kernel.ValidInstanceID(id) {
+			return fmt.Errorf("KERNEL_INSTANCE_ID %q must have 1 to 64 letters, digits, . _ : or -", id)
+		}
+		opts = append(opts, kernel.WithInstanceID(id))
+	}
+	if list := os.Getenv("KERNEL_TRUSTED_PROXIES"); list != "" {
+		nets, err := kernel.ParseTrustedProxies(list)
+		if err != nil {
+			return fmt.Errorf("KERNEL_TRUSTED_PROXIES: %w", err)
+		}
+		opts = append(opts, kernel.WithTrustedProxies(nets...))
+		log.Info("trusted proxies set: X-Forwarded-For is read from them", "networks", len(nets))
+	}
 	if opt, err := alertOption(log); err != nil {
 		return err
 	} else if opt != nil {
@@ -312,6 +326,9 @@ func run(args []string) error {
 	default:
 		return errors.New("KERNEL_CALLBACK_REPLAY must be process or shared")
 	}
+	if w := rateScopeWarning(os.Getenv, production); w != "" {
+		log.Warn(w)
+	}
 	if cacheURL != "" {
 		rdb, err := redis.Open(cacheURL)
 		if err != nil {
@@ -445,6 +462,7 @@ func run(args []string) error {
 			return fmt.Errorf("socket: %w", err)
 		}
 		defer gs.GracefulStop()
+		k.AddReadinessCheck("features", s.checkReachable)
 		log.Info("waiting for features", "socket", *socket, "expect", *expect)
 		if err := awaitFeatures(stop, k, s, *expect, *wait); err != nil {
 			return err
