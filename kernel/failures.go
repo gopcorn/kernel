@@ -83,11 +83,13 @@ func (k *Kernel) noteFailure(ctx context.Context, r sdk.Request, feature, op str
 	case r.Caller.Subject != "":
 		caller = "user"
 	}
-	k.failed.add(failure{
+	f := failure{
 		Time: k.now(), Feature: feature, Op: op, Status: res.Status, Code: errorCode(res.Body),
 		DurationMs: float64(d.Microseconds()) / 1000, Caller: caller, CallerFeature: r.Caller.Feature,
 		Tenant: r.Caller.Tenant, RequestID: RequestID(ctx),
-	})
+	}
+	k.failed.add(f)
+	k.stream.publish("failure", f)
 }
 
 // GET /admin/failures?feature=&op=&limit=   Scope: read.

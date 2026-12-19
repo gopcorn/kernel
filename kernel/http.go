@@ -102,7 +102,7 @@ func writeResponse(w http.ResponseWriter, res sdk.Response) {
 }
 
 // Server returns an http.Server for the whole kernel (operations, admin API,
-// dashboard and metrics on one address), with timeouts set. A server with no
+// and metrics on one address), with timeouts set. A server with no
 // timeouts lets one slow client hold a connection open for ever.
 func (k *Kernel) Server(addr string) *http.Server { return k.serverFor(addr, k.Handler()) }
 

@@ -42,7 +42,7 @@ func TestPublicAndAdminHandlersAreSeparate(t *testing.T) {
 		return w.Code
 	}
 	pub, adm, all := k.PublicHandler(), k.AdminHandler(), k.Handler()
-	for _, path := range []string{"/admin/features", "/admin/ui", "/admin/whoami", "/metrics", "/admin/metrics", "/admin/catalog"} {
+	for _, path := range []string{"/admin/features", "/admin/whoami", "/metrics", "/admin/metrics", "/admin/catalog"} {
 		if c := call(pub, "GET", path); c != 404 {
 			t.Errorf("public port: GET %s = %d, want 404", path, c)
 		}
@@ -51,6 +51,11 @@ func TestPublicAndAdminHandlersAreSeparate(t *testing.T) {
 		}
 		if c := call(all, "GET", path); c == 404 {
 			t.Errorf("combined handler: GET %s = 404", path)
+		}
+	}
+	for _, h := range []http.Handler{pub, adm, all} { // the dashboard moved to its own service in v2.0.0
+		if c := call(h, "GET", "/admin/ui"); c != 404 {
+			t.Errorf("GET /admin/ui = %d, want 404", c)
 		}
 	}
 	if c := call(pub, "POST", "/v1/split/run"); c != 200 {
