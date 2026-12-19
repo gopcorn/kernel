@@ -161,3 +161,15 @@ func hasStorage(getenv func(string) string) bool {
 	}
 	return false
 }
+
+// rateScopeWarning is the warning for a rate limit that each instance counts alone.
+// With N instances behind a balancer the caller may send N times the limit. It
+// returns "" when there is nothing to say. Production mode only: a developer
+// with one kernel needs no such line.
+func rateScopeWarning(getenv func(string) string, production bool) string {
+	limit := getenv("KERNEL_RATE_LIMIT")
+	if !production || limit == "" || limit == "off" || getenv("KERNEL_RATE_LIMIT_SCOPE") == "shared" {
+		return ""
+	}
+	return "the rate limit (KERNEL_RATE_LIMIT=" + limit + ") is counted in this process only: with more than one instance each one allows the whole limit. Set KERNEL_RATE_LIMIT_SCOPE=shared (needs REDIS_URL or VALKEY_URL) to count across instances"
+}

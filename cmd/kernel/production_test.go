@@ -204,3 +204,23 @@ func TestProductionRefusesMemoryStorage(t *testing.T) {
 		t.Errorf("development mode must not check: %v", err)
 	}
 }
+
+func TestRateScopeWarning(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return envOf(m) }
+	if w := rateScopeWarning(env(map[string]string{"KERNEL_RATE_LIMIT": "100:200"}), true); !strings.Contains(w, "KERNEL_RATE_LIMIT_SCOPE=shared") {
+		t.Errorf("production, local scope: %q", w)
+	}
+	for name, c := range map[string]struct {
+		m    map[string]string
+		prod bool
+	}{
+		"development":  {map[string]string{"KERNEL_RATE_LIMIT": "100:200"}, false},
+		"no limit":     {map[string]string{}, true},
+		"limit off":    {map[string]string{"KERNEL_RATE_LIMIT": "off"}, true},
+		"shared scope": {map[string]string{"KERNEL_RATE_LIMIT": "100:200", "KERNEL_RATE_LIMIT_SCOPE": "shared"}, true},
+	} {
+		if w := rateScopeWarning(env(c.m), c.prod); w != "" {
+			t.Errorf("%s: %q", name, w)
+		}
+	}
+}

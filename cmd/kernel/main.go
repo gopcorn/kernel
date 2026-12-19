@@ -326,6 +326,9 @@ func run(args []string) error {
 	default:
 		return errors.New("KERNEL_CALLBACK_REPLAY must be process or shared")
 	}
+	if w := rateScopeWarning(os.Getenv, production); w != "" {
+		log.Warn(w)
+	}
 	if cacheURL != "" {
 		rdb, err := redis.Open(cacheURL)
 		if err != nil {
