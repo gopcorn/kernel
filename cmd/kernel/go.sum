@@ -44,8 +44,8 @@ github.com/gopcorn/kernel/client v1.3.0 h1:shDGPO3yGUEacMrfoDGz1fRhYVX0REBZq6Owf
 github.com/gopcorn/kernel/client v1.3.0/go.mod h1:SiqroAQLB7g8cxjAwLesipySDLw/epGXjBT5DSQeVpo=
 github.com/gopcorn/kernel/conformance v1.2.0 h1:y/EPs1N9eYmG7Kb0fxkXFpa+43e3D5yRXAQAOrgREfs=
 github.com/gopcorn/kernel/conformance v1.2.0/go.mod h1:zNdiJvj3IRx4ysykxGIqNzjvWWCs4ed3tILDGqvnWyg=
-github.com/gopcorn/kernel/kernel v1.5.0 h1:oG8TtTeMQ2VVbyuMXtoID8mm+quzk5s5pbaU9nryncQ=
-github.com/gopcorn/kernel/kernel v1.5.0/go.mod h1:k64pGd8MsvxxHlB73aOpgAKqNuJDZYXPFbPYgNBs8tQ=
+github.com/gopcorn/kernel/kernel v1.6.0 h1:uGscYYy2hqIXOSxwn+vVoTsLrhwL5KH8d/xQAxlGRyI=
+github.com/gopcorn/kernel/kernel v1.6.0/go.mod h1:k64pGd8MsvxxHlB73aOpgAKqNuJDZYXPFbPYgNBs8tQ=
 github.com/gopcorn/kernel/proto v1.3.0 h1:gyQq0cRGeb/ArE4p6Oftl4r5eA2tTLZL3OoHMQ4Q8xk=
 github.com/gopcorn/kernel/proto v1.3.0/go.mod h1:lxflbkf8guzp5RoySfG2AnnnxsB9nJR50GU0iJe+kTU=
 github.com/gopcorn/kernel/sdk v1.4.0 h1:weuC89YDeaOmbImEMs8TVrXyI0Vix31TX5Kxe502HiY=
