@@ -43,7 +43,15 @@ func (m *memoryStorage) StoreFor(feature string) sdk.Store {
 	return m.stores[feature]
 }
 
-func (*memoryStorage) Prepare(context.Context, string, fs.FS) error { return nil }
+// Prepare refuses a feature with SQL migrations: the in-memory storage has no
+// SQL, so the feature would fail on its first query. Stopping at startup names
+// the feature and the fix.
+func (*memoryStorage) Prepare(_ context.Context, feature string, migrations fs.FS) error {
+	if migrations != nil {
+		return fmt.Errorf("feature %s declares SQL migrations, but the storage is in memory and has no SQL: use Postgres, MariaDB or SQLite", feature)
+	}
+	return nil
+}
 
 // WithStorage replaces the default in-memory storage.
 func WithStorage(s Storage) Option { return func(k *Kernel) { k.storage = s } }
