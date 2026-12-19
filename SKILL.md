@@ -125,6 +125,16 @@ Handler conventions:
 - `r.Caller` has `Kind` (`Anonymous`, `EndUser`, `Operator`, `FromFeature`), `Subject` and `Tenant`. In a multi-tenant feature, prefix every storage key with `r.Caller.Tenant` so tenants never see each other's data. `r.Key` is the idempotency key. Implement `Version() string` on the feature to report a version (`sdk.Versioned`).
 - Pick access by who may call: `Public` anyone, `User` signed-in user or operator, `Admin` operator only, `Internal` only other features via `h.Call`.
 
+### Split a feature into files
+
+Keep a feature with one or two small operations in one file. When it grows, or when two operations repeat code, split it (all files are in one package, so no import changes):
+
+- `<feature>.go`: `Feature`, `Name`, `Version`, `Init`. `Init` only calls `h.Handle(addOp(h))` and so on.
+- `model.go`: types, store keys and the helpers that more than one op uses, for example `loadBalance(ctx, tx sdk.Tx, user)`. Take an `sdk.Tx`: the store and a transaction both are one.
+- `<op>.go`: one op each: its request type, `Validate`, and `func addOp(h sdk.Host) sdk.Op`. An op that needs more than the host takes it as an argument (`getOp(h, h.Key("product"))`).
+- `contracts.go` (optional): the JSON types of other features that this feature calls.
+- `<feature>_test.go`: tests call through `Dispatch` or `sdktest`, so they do not change when code moves between files.
+
 ## Binary template (embedded kernel)
 
 ```go
