@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs scripts/verify-pins.sh before a push. Install with: make hooks
+# Skip it once with: git push --no-verify
+exec "$(git rev-parse --show-toplevel)/scripts/verify-pins.sh"

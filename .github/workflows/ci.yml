@@ -65,7 +65,16 @@ jobs:
           exit $out
       - name: Older kernel and older client
         run: |
-          tag="$(git tag --list 'kernel/v*' --sort=-v:refname | head -1)"
+          # The newest release that already has its binary. The binary is attached by
+          # the release workflow a few minutes after the tag exists, so the newest tag
+          # may not have it yet.
+          tag=""
+          for t in $(git tag --list 'kernel/v*' --sort=-v:refname | head -5); do
+            assets=$(gh release view "$t" --json assets -q '.assets[].name' 2>/dev/null || true)
+            if grep -qx 'kernel-linux-amd64' <<<"$assets"; then tag="$t"; break; fi
+          done
+          [ -n "$tag" ] || { echo "no kernel release with a binary in the newest five tags" >&2; exit 1; }
+          echo "older kernel: $tag"
           gh release download "$tag" -p 'kernel-linux-amd64' -D "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/kernel-linux-amd64"
           OLD_KERNEL="$RUNNER_TEMP/kernel-linux-amd64" scripts/compat.sh | tee -a "$GITHUB_STEP_SUMMARY"
@@ -121,29 +130,56 @@ jobs:
           for m in sdk kernel client adapters proto cmd/kernel cmd/kernelctl; do
             echo "== $m"; (cd $m && govulncheck ./...)
           done
-      - name: Review new dependencies
+      - name: Is the dependency graph on?
+        # The review below needs the repository setting "Dependency graph". Without it the action fails
+        # for a reason that is not the pull request, so it is skipped, and this line says why.
+        id: depgraph
         if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/dependency-graph/sbom" --silent 2>/dev/null; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Dependency graph is off (repository settings, Security). Dependency review was skipped."
+          fi
+      - name: Review new dependencies
+        if: github.event_name == 'pull_request' && steps.depgraph.outputs.on == 'true'
         uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
         with:
           fail-on-severity: high
 
   released:
+    # What a user gets: each library module must build and pass its tests with the RELEASED
+    # versions of the other modules (no go.work). A wrong pin shows here, and on your machine
+    # with scripts/verify-pins.sh.
+    #
+    # cmd/kernel and cmd/kernelctl are tested in the workspace by the "workspace" job. Their
+    # pins can only name released versions, so they cannot build a change that is not
+    # released yet. They are tested against their pins when a pull request changes their
+    # go.mod (the bump pull request of .github/workflows/bump-pins.yml), and every night.
     runs-on: ubuntu-latest
     env:
       GOWORK: "off"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: sdk/go.mod
           cache: false
-      - name: Test each module against released versions
+      - name: Library modules with released versions
+        run: scripts/verify-pins.sh --test
+      - name: cmd programs with released versions
+        if: github.event_name == 'pull_request'
         run: |
-          # every module here requires only released versions, so `go install` and `go get` work on each
-          # of them. cmd/kernel is here too, so that `go install .../cmd/kernel@latest` keeps working.
-          for m in sdk kernel conformance cmd/kernelctl cmd/kernel client adapters; do
-            (cd $m && go test -race ./...)
-          done
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -Eq '^cmd/[^/]+/go\.(mod|sum)$'; then
+            for m in cmd/kernelctl cmd/kernel; do (cd $m && go test -race ./...); done
+          else
+            echo "go.mod of cmd/* is unchanged: tested in the workspace job only"
+          fi
 
   integration:
     # Runs the adapter contract tests against real servers.
