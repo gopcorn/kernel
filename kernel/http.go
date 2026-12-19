@@ -42,7 +42,7 @@ func (k *Kernel) serveOp(w http.ResponseWriter, r *http.Request) {
 	caller := k.authn(r)
 	if lim := k.limiter.Load(); lim != nil {
 		feature, op := r.PathValue("feature"), r.PathValue("op")
-		ok, wait, down := lim.allow(feature+"."+op, callerKey(caller, remoteHost(r)))
+		ok, wait, down := lim.allow(feature+"."+op, callerKey(caller, k.clientIP(r)))
 		if ok && caller.Tenant != "" {
 			ok, wait, down = lim.allowTenant(caller.Tenant)
 		}

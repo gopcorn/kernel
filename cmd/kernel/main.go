@@ -167,6 +167,14 @@ func run(args []string) error {
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {
 		opts = append(opts, kernel.WithPolicyFile(path))
 	}
+	if list := os.Getenv("KERNEL_TRUSTED_PROXIES"); list != "" {
+		nets, err := kernel.ParseTrustedProxies(list)
+		if err != nil {
+			return fmt.Errorf("KERNEL_TRUSTED_PROXIES: %w", err)
+		}
+		opts = append(opts, kernel.WithTrustedProxies(nets...))
+		log.Info("trusted proxies set: X-Forwarded-For is read from them", "networks", len(nets))
+	}
 	if opt, err := alertOption(log); err != nil {
 		return err
 	} else if opt != nil {

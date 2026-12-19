@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -42,12 +43,13 @@ type guardedOp struct {
 
 // Kernel holds the loaded features and the limits Dispatch applies.
 type Kernel struct {
-	features  map[string]*entry
-	featMu    sync.RWMutex // features changes only in load and Replace; every read takes the read lock
-	timeoutNs atomic.Int64 // the handler timeout; the admin API can change it (see limits.go)
-	maxBody   int
-	enabled   func(feature string) bool // New points this at the flag store; tests may replace it
-	log       *slog.Logger
+	trustedProxies []netip.Prefix // see WithTrustedProxies
+	features       map[string]*entry
+	featMu         sync.RWMutex // features changes only in load and Replace; every read takes the read lock
+	timeoutNs      atomic.Int64 // the handler timeout; the admin API can change it (see limits.go)
+	maxBody        int
+	enabled        func(feature string) bool // New points this at the flag store; tests may replace it
+	log            *slog.Logger
 
 	flags       FlagStore       // where flags are saved
 	flagMu      sync.RWMutex    // guards flagState

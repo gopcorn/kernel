@@ -50,7 +50,7 @@ func (k *Kernel) pickHeaders(r *http.Request, feature, op string) (visible sdk.H
 	if !found {
 		return nil, guardInput{}, false
 	}
-	in = guardInput{all: subset(r.Header.Get, g.read), forward: subset(r.Header.Get, g.forward), remote: r.RemoteAddr,
+	in = guardInput{all: subset(r.Header.Get, g.read), forward: subset(r.Header.Get, g.forward), remote: k.clientAddr(r),
 		path: r.URL.Path, query: r.URL.RawQuery}
 	visible = subset(r.Header.Get, e.ops[op].Headers)
 	return visible, in, true

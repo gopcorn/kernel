@@ -99,7 +99,7 @@ func (k *Kernel) identify(r *http.Request) (AdminToken, bool) {
 		return AdminToken{}, false // a token that was revoked or has ended is as good as unknown
 	}
 	if ok {
-		k.noteTokenUse(who.Name, remoteHost(r))
+		k.noteTokenUse(who.Name, k.clientIP(r))
 	}
 	return who, ok
 }
