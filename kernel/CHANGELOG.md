@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.5.0](https://github.com/gopcorn/kernel/compare/kernel/v1.4.0...kernel/v1.5.0) (2026-12-19)
+
+
+### Features
+
+* dashboard redesign, operation switch, alerts, call and failure views ([65209ff](https://github.com/gopcorn/kernel/commit/65209ffb4b2197a4eee5b06a8b34eb86190fd4ae))
+* **kernel, cmd/kernel:** alert rules, GET /admin/alerts, KERNEL_ALERTS_FILE and KERNEL_ALERT_WEBHOOK ([e4c06e4](https://github.com/gopcorn/kernel/commit/e4c06e41a212d6e5a95211b84d3dd20245dc0e0d))
+* **kernel/ui:** charts read /admin/timeseries with a range selector, admin-change markers, and a fallback for older kernels ([ce147bf](https://github.com/gopcorn/kernel/commit/ce147bfdb1e760fa4b22f524bb152647719e55d2))
+* **kernel/ui:** new dashboard shell, run and system pages, operation page, palette, dark mode ([2c01544](https://github.com/gopcorn/kernel/commit/2c0154494bfeed27fc0099152387e529d508d5ad))
+* **kernel/ui:** operation switch, call chain, failed calls and firing alerts ([d946c65](https://github.com/gopcorn/kernel/commit/d946c65b84227614a99e087d395b797e1ed7666b))
+* **kernel:** count calls between features, GET /admin/calls and kernel_feature_calls_total ([33e5a22](https://github.com/gopcorn/kernel/commit/33e5a22a8cff9978ffd0ff36aacf6b697f1b020e))
+* **kernel:** history, error codes and quantiles for the dashboard ([085bedb](https://github.com/gopcorn/kernel/commit/085bedbe52dd3ee916e687ad61cdb70a9e28eecd))
+* **kernel:** keep the last 200 failed calls, GET /admin/failures (no bodies, no error text) ([e26a621](https://github.com/gopcorn/kernel/commit/e26a621e4060fe7dde04bd2bb2acc470ed85c635))
+* **kernel:** switch one operation off with PUT /admin/operations/{feature}/{op} ([819a6fa](https://github.com/gopcorn/kernel/commit/819a6fae7c85e951abeaf85a0fdb24d72b1dee9d))
+
+
+### Bug Fixes
+
+* **kernel:** require sdk 1.4.0, which has StatusCode ([148efb8](https://github.com/gopcorn/kernel/commit/148efb89ce5435caba20593f3a297db0241690e4))
+
 ## [1.4.0](https://github.com/gopcorn/kernel/compare/kernel/v1.3.0...kernel/v1.4.0) (2026-12-19)
 
 
