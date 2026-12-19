@@ -233,6 +233,7 @@ func (k *Kernel) sampler() *sampler {
 // sampleNow records one sample.
 func (k *Kernel) sampleNow() {
 	k.sampler().take(k.now(), k.metrics.snapshot(), k.inFlight.Load())
+	k.checkAlerts()
 }
 
 // startSampler takes a sample at once, then one every ten seconds, until stopSampler.
