@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/gopcorn/kernel/compare/kernel/v1.3.0...kernel/v1.4.0) (2026-12-19)
+
+
+### Features
+
+* **kernel:** stop at startup when a feature has SQL migrations and the storage has no SQL ([79324f9](https://github.com/gopcorn/kernel/commit/79324f9c23206f787892aba8aa394df2f6ba4daf))
+* sdk.InSQL and a startup check for SQL migrations without SQL ([9aa9cf6](https://github.com/gopcorn/kernel/commit/9aa9cf6c0338aee52dd835082e4bf21c1ab760b5))
+
 ## [1.3.0](https://github.com/gopcorn/kernel/compare/kernel/v1.2.0...kernel/v1.3.0) (2026-12-18)
 
 
