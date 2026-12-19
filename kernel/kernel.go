@@ -73,6 +73,7 @@ type Kernel struct {
 	adminUse            adminUse             // last use and revocation of admin tokens, failed sign-ins
 	rateBackend         RateBackend          // shared counters for the rate limits; nil means local counters
 	replay              ReplayStore          // makes signed callback URLs work once
+	calls               callGraph            // feature-to-feature calls, for /admin/calls
 	scoped              scopedCalls          // calls between features to operations that require scopes
 	rateFailClosed      bool                 // a failed rate backend answers 503 instead of using local counters
 	rateBackendFailures atomic.Int64         // calls that could not reach the rate backend
@@ -317,6 +318,7 @@ func (k *Kernel) routes() {
 	adm, pub := k.adminMux, k.publicMux
 	k.route(adm, "GET /admin/features", k.adminOnly("read", k.listFeatures))
 	k.route(adm, "PUT /admin/features/{name}", k.adminOnly("flags:write", k.setFeature))
+	k.route(adm, "GET /admin/calls", k.adminOnly("read", k.showCalls))
 	k.route(adm, "PUT /admin/operations/{feature}/{op}", k.adminOnly("flags:write", k.setOperation))
 	k.route(adm, "PUT /admin/features/{name}/tenants/{tenant}", k.adminOnly("flags:write", k.setTenantFlag))
 	k.route(adm, "GET /admin/info", k.adminOnly("read", k.info))

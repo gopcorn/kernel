@@ -24,6 +24,7 @@ func (k *Kernel) Dispatch(ctx context.Context, r sdk.Request) sdk.Response {
 		code = errorCode(res.Body)
 	}
 	k.metrics.record(key, feature, op, res.Status, time.Since(start), code)
+	k.noteCall(r, res.Status, time.Since(start))
 	return res
 }
 

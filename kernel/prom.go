@@ -103,6 +103,7 @@ func (k *Kernel) prometheus(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(&b, "kernel_build_info{version=%q,config_hash=%q,go_version=%q} 1\n", escape(k.build.version), escape(k.build.config), runtime.Version())
 	}
 	k.scoped.writePrometheus(&b)
+	k.calls.writePrometheus(&b)
 	k.writeSources(&b)
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	_, _ = w.Write([]byte(b.String()))
