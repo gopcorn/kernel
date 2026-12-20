@@ -12,7 +12,8 @@
       "component": "sdk"
     },
     "kernel": {
-      "component": "kernel"
+      "component": "kernel",
+      "release-as": "1.7.0"
     },
     "client": {
       "component": "client"
@@ -27,7 +28,8 @@
       "component": "proto"
     },
     "cmd/kernelctl": {
-      "component": "cmd/kernelctl"
+      "component": "cmd/kernelctl",
+      "release-as": "1.5.0"
     }
   }
 }
