@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.5.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.4.0...cmd/kernelctl/v1.5.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* dashboard is now different
+
+### Features
+
+* dashboard is now different ([86ec422](https://github.com/gopcorn/kernel/commit/86ec4229956e69f2de871a57d50604063c8eac90))
+
 ## [1.4.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.3.0...cmd/kernelctl/v1.4.0) (2026-12-19)
 
 
