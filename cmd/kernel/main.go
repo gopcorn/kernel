@@ -32,6 +32,9 @@ import (
 )
 
 // version is set at build time: go build -ldflags "-X main.version=v1.2.3".
+// It must stay a constant string for -X to work. When it is not set, init (in
+// buildversion.go) takes the version of the kernel module that the program was
+// built with, which "go install" records.
 var version = "dev"
 
 func main() {
