@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -50,7 +51,7 @@ func newProjectWith(t *testing.T, flags ...string) string {
 // The generated project must build, pass its own tests and vet clean.
 func TestNewProjectBuildsAndPassesItsTests(t *testing.T) {
 	dir := newProject(t)
-	for _, f := range []string{"go.mod", "README.md", ".gitignore", "cmd/features/main.go", "features/hello/hello.go", "features/hello/hello_test.go", "auth.example.yaml", "kernel.env.example"} {
+	for _, f := range []string{"go.mod", "README.md", ".gitignore", "cmd/features/main.go", "features/hello/hello.go", "features/hello/hello_test.go", "auth.example.yaml", "kernel.env.example", "admin-tokens.example.json"} {
 		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
 			t.Fatalf("missing %s", f)
 		}
@@ -292,5 +293,28 @@ func TestAdminHTTPClientReadsTLSSettings(t *testing.T) {
 		if _, err := adminHTTPClient(env(m)); err == nil {
 			t.Errorf("%s must be refused", name)
 		}
+	}
+}
+
+func TestProjectFilesHaveAnAdminTokensExampleAndNoSingleToken(t *testing.T) {
+	var list []struct {
+		Name, Token string
+		Scopes      []string
+	}
+	if err := json.Unmarshal([]byte(adminTokensExample), &list); err != nil || len(list) == 0 {
+		t.Fatalf("admin-tokens.example.json is not a list of tokens: %v", err)
+	}
+	for _, f := range list {
+		if f.Name == "" || len(f.Token) < 16 || len(f.Scopes) == 0 {
+			t.Errorf("bad entry %+v", f)
+		}
+	}
+	for name, body := range projectFiles {
+		if strings.Contains(body, "KERNEL_ADMIN_TOKEN=") || strings.Contains(body, "KERNEL_ADMIN_TOKEN ") {
+			t.Errorf("%s mentions KERNEL_ADMIN_TOKEN", name)
+		}
+	}
+	if !strings.Contains(kernelEnvExample, "KERNEL_ADMIN_TOKENS_FILE") {
+		t.Error("kernel.env.example has no KERNEL_ADMIN_TOKENS_FILE entry")
 	}
 }

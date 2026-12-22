@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.8.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.7.0...cmd/kernelctl/v1.8.0) (2026-12-22)
+
+
+### Features
+
+* **cmd/kernelctl:** add admin-tokens.example.json to a new project ([#174](https://github.com/gopcorn/kernel/issues/174)) ([50902ec](https://github.com/gopcorn/kernel/commit/50902ec51b6641864820bb4a7adbc821f5798ce7))
+* **cmd/kernelctl:** read the admin token from KERNELCTL_TOKEN ([#170](https://github.com/gopcorn/kernel/issues/170)) ([41a30a9](https://github.com/gopcorn/kernel/commit/41a30a950e29a9b141de022a8e1d86623fa91d9e))
+
 ## [1.7.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.6.0...cmd/kernelctl/v1.7.0) (2026-12-22)
 
 
