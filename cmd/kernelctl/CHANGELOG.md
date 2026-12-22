@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.5.0...cmd/kernelctl/v1.6.0) (2026-12-22)
+
+
+### Features
+
+* serve kernel log lines on GET /admin/logs ([ee5a850](https://github.com/gopcorn/kernel/commit/ee5a8509bf6345d0488583c5925ea05241e6c30e))
+
 ## [1.5.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.4.0...cmd/kernelctl/v1.5.0) (2026-12-20)
 
 
