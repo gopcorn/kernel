@@ -2,7 +2,7 @@ module github.com/gopcorn/kernel/cmd/kernelctl
 
 go 1.27.1
 
-require github.com/gopcorn/kernel/kernel v1.7.0
+require github.com/gopcorn/kernel/kernel v1.8.0
 
 require (
 	github.com/gopcorn/kernel/sdk v1.4.0 // indirect
