@@ -115,20 +115,25 @@ type Kernel struct {
 
 	sealed bool // true once Start has loaded every feature
 
-	locker     sdk.Locker    // WithLocker
-	localLock  bool          // no WithLocker: the lock is in this process
-	runnerCfg  runner.Config // WithRunners
-	runnerFeat []sdk.Runner  // features that are Runners, collected by load
-	runnerName []string
-	runners    *runner.Supervisor         // set by Start
-	workflows  sdk.WorkflowEngine         // WithWorkflows
-	remoteWF   map[string]WorkflowControl // engines of features processes, by process
-	wfMu       sync.Mutex
-	wfDecls    []sdk.WorkflowDecl // declared by features in Init
-	remoteMu   sync.Mutex
-	remote     map[string]remoteReport // runner reports of features processes, by process
-	logLevel   *slog.LevelVar          // WithLogLevel; nil means the level cannot be changed while running
-	cfg        *config.Config          // WithConfig; nil means every feature gets the zero value of its config
+	locker       sdk.Locker    // WithLocker
+	localLock    bool          // no WithLocker: the lock is in this process
+	runnerCfg    runner.Config // WithRunners
+	runnerFeat   []sdk.Runner  // features that are Runners, collected by load
+	runnerName   []string
+	runners      *runner.Supervisor         // set by Start
+	workflows    sdk.WorkflowEngine         // WithWorkflows
+	remoteWF     map[string]WorkflowControl // engines of features processes, by process
+	wfMu         sync.Mutex
+	wfDecls      []sdk.WorkflowDecl // declared by features in Init
+	remoteMu     sync.Mutex
+	remote       map[string]remoteReport             // runner reports of features processes, by process
+	logBufSize   int                                 // WithLogBuffer; 0 means no buffer
+	logBufShared bool                                // WithLogBuffers: the logger is already wrapped
+	logBuf       *logRing                            // the buffer, when it is on
+	logMask      func([]string, slog.Attr) slog.Attr // WithLogMask
+	logFile      *logFileReader                      // WithLogFile; nil means no file backend
+	logLevel     *slog.LevelVar                      // WithLogLevel; nil means the level cannot be changed while running
+	cfg          *config.Config                      // WithConfig; nil means every feature gets the zero value of its config
 
 	tenantFlags map[string]map[string]bool // feature -> tenant -> on; guarded by flagMu
 	opsOff      map[string]bool            // "feature.op" -> switched off; guarded by flagMu
@@ -314,6 +319,11 @@ func New(opts ...Option) *Kernel {
 		k.instanceID = "kernel-" + hex.EncodeToString(b[:])
 	}
 	k.log = slog.New(requestIDHandler{k.log.Handler(), k.traceID}) // every log line carries the request ID, and the trace ID when there is one
+	if k.logBufSize > 0 && !k.logBufShared {
+		k.logBuf = newLogRing(k.logBufSize)
+		k.log = slog.New(&logBufHandler{inner: k.log.Handler(), ring: k.logBuf, mask: k.logMask, trace: k.traceID})
+		k.log.Info("log buffer on", "size", k.logBufSize)
+	}
 	if k.replay == nil {
 		k.replay = newMemoryReplay(k.now)
 	}
@@ -383,6 +393,7 @@ func (k *Kernel) routes() {
 	k.route(adm, "POST /admin/workflows/{id}/terminate", k.adminOnly("workflows:write", k.terminateWorkflow))
 	k.route(adm, "GET /admin/runners", k.adminOnly("runners:read", k.listRunners))
 	k.route(adm, "GET /admin/log-level", k.adminOnly("read", k.showLogLevel))
+	k.route(adm, "GET /admin/logs", k.adminOnly("log:read", k.showLogs))
 	k.route(adm, "PUT /admin/log-level", k.adminOnly("log:write", k.setLogLevel))
 	k.route(pub, "POST /v1/{feature}/{op}", k.serveOp)
 	// Health checks are on both: a load balancer uses the public port, and an

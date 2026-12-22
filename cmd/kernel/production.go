@@ -13,6 +13,7 @@ import (
 	"github.com/gopcorn/kernel/adapters/logging"
 	"github.com/gopcorn/kernel/adapters/prometheus"
 	"github.com/gopcorn/kernel/adapters/temporalcfg"
+	"github.com/gopcorn/kernel/kernel"
 	"github.com/gopcorn/kernel/kernel/config"
 	"github.com/gopcorn/kernel/sdk/runner"
 )
@@ -160,4 +161,35 @@ func hasStorage(getenv func(string) string) bool {
 		}
 	}
 	return false
+}
+
+// defaultLogBuffer is the size of the in-memory log buffer in development.
+const defaultLogBuffer = 2000
+
+// logBufferSize reads KERNEL_LOG_BUFFER, the number of log lines that the
+// kernel keeps for GET /admin/logs. It is 0 (off) in production, whatever the
+// variable says. Elsewhere the default is 2000 and 0 turns it off.
+func logBufferSize(getenv func(string) string, production bool) (int, error) {
+	n := defaultLogBuffer
+	if v := getenv("KERNEL_LOG_BUFFER"); v != "" {
+		var err error
+		if n, err = strconv.Atoi(v); err != nil || n < 0 {
+			return 0, fmt.Errorf("KERNEL_LOG_BUFFER %q must be a whole number of 0 or more", v)
+		}
+	}
+	if production {
+		return 0, nil
+	}
+	return n, nil
+}
+
+// logFileSource tells a production kernel where GET /admin/logs finds the log
+// file. The path comes from the config only. With output stderr or stdout the
+// path is empty: the kernel then answers that it writes no log file.
+func logFileSource(c logging.Config) kernel.LogFile {
+	lf := kernel.LogFile{Format: c.Format, Keys: c.Keys, TimeFormat: c.TimeFormat}
+	if c.Output == "file" || c.Output == "both" {
+		lf.Path = c.File.Path
+	}
+	return lf
 }

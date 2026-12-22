@@ -13,6 +13,9 @@
 # `kernel -print-config` shows every value and the layer it came from.
 
 # settings:                       # any variable the kernel reads from the environment
+#   KERNEL_ENV: development       # development (default, empty) | production; production refuses an unsafe setup
+#                                 # and GET /admin/logs reads the log file, not the in-memory buffer (v1.8.0)
+#   KERNEL_LOG_BUFFER: "2000"     # log lines kept in memory for GET /admin/logs; 0 = off; never in production (v1.8.0)
 #   KERNEL_ADDR: ":8080"
 #   KERNEL_ADMIN_ADDR: "127.0.0.1:9090"
 #   KERNEL_RATE_LIMIT: "100:200"
@@ -21,7 +24,7 @@
 # log:                            # see https://gopcorn.github.io/operate/logging/
 #   level: info                   # debug | info | warn | error
 #   format: json                  # json | text
-#   output: stderr                # stderr | stdout | file | both
+#   output: stderr                # stderr | stdout | file | both (production: file or both lets GET /admin/logs read the file)
 #   file:
 #     path: /var/log/kernel/kernel.log
 #     max_size_mb: 100

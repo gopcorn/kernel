@@ -178,6 +178,9 @@ type Logger struct {
 	*slog.Logger
 	// Level can be changed while the program runs (the admin API does).
 	Level *slog.LevelVar
+	// Mask hides the value of an attribute that the logger redacts. Give it to
+	// kernel.WithLogMask so that a copy of the lines is masked the same way.
+	Mask func(groups []string, a slog.Attr) slog.Attr
 
 	files []*Rotator
 	// Audit is the writer of the audit log, or nil when AuditFile is not set.
@@ -195,7 +198,7 @@ func New(c Config, stdout, stderr io.Writer) (*Logger, error) {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	l := &Logger{Level: new(slog.LevelVar)}
+	l := &Logger{Level: new(slog.LevelVar), Mask: masker(c.Redact)}
 	lv, _ := ParseLevel(c.Level)
 	l.Level.Set(lv)
 

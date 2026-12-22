@@ -227,6 +227,37 @@ func TestDevEnvReadsTheFileAndKeepsTheEnvironment(t *testing.T) {
 	}
 }
 
+func TestDevEnvSetsKernelEnvDevelopmentWhenUnset(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "kernel.env")
+	count := func(env []string) (n int, last string) {
+		for _, kv := range env {
+			if v, ok := strings.CutPrefix(kv, "KERNEL_ENV="); ok {
+				n, last = n+1, v
+			}
+		}
+		return n, last
+	}
+	for _, c := range []struct {
+		name, file string
+		base       []string
+		want       string
+	}{
+		{"unset", "", nil, "development"},
+		{"file sets it", "KERNEL_ENV=staging\n", nil, "staging"},
+		{"environment wins over the file", "KERNEL_ENV=staging\n", []string{"KERNEL_ENV=production"}, "production"},
+		{"empty in the environment is kept", "", []string{"KERNEL_ENV="}, ""},
+	} {
+		os.WriteFile(file, []byte(c.file), 0o644)
+		env, err := devEnv(c.base, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, got := count(env); n != 1 || got != c.want {
+			t.Errorf("%s: %d values, last %q, want %q", c.name, n, got, c.want)
+		}
+	}
+}
+
 func TestAdminHTTPClientReadsTLSSettings(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 	if hc, err := adminHTTPClient(env(nil)); err != nil || hc.Transport != nil {

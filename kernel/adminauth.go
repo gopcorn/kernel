@@ -23,6 +23,8 @@ import (
 //	"metrics"              read /admin/metrics and /metrics
 //	"flags:write"          switch any feature on or off
 //	"flags:write:<name>"   switch only the feature <name>
+//	"log:write"            change the log level
+//	"log:read"             read the newest log lines (/admin/logs, dev only)
 //	"actor:assert"         name the person on whose behalf a dashboard calls (X-Admin-Actor)
 type AdminToken struct {
 	Name   string // shown in the audit log; never the token itself

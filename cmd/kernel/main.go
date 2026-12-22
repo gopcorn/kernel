@@ -116,7 +116,17 @@ func run(args []string) error {
 		return err
 	}
 	defer lg.Close()
+	logBuf, err := logBufferSize(os.Getenv, production)
+	if err != nil {
+		return err
+	}
+	// The buffer wraps the base logger here, so it also keeps the lines logged before the kernel exists.
+	buf := kernel.NewLogBuffer(logBuf)
 	log := lg.Logger
+	if buf != nil {
+		log = slog.New(buf.Handler(lg.Handler(), lg.Mask))
+		log.Info("log buffer on", "size", logBuf)
+	}
 	slog.SetDefault(log) // so that the adapters, which log with slog.Default(), follow the same settings
 	var audit io.Writer
 	if lg.Audit != nil {
@@ -159,12 +169,16 @@ func run(args []string) error {
 	}
 	opts := []kernel.Option{
 		kernel.WithLogger(log),
+		kernel.WithLogBuffers(buf), // dev only; nil in production
 		kernel.WithConfig(cfg),
 		kernel.WithLogLevel(lg.Level),
 		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: adminToken, Scopes: []string{"*"}}),
 		kernel.WithAuthenticate(chain.Authenticate),
 		kernel.WithMetrics(chain),
 		kernel.WithProtectedHeaders(chain.CredentialHeaders()...), // no op may read an API key or gateway identity
+	}
+	if production { // no log buffer: GET /admin/logs reads the end of the log file, when there is one
+		opts = append(opts, kernel.WithLogFile(logFileSource(logCfg)))
 	}
 	// Operators can make operations stricter without a release; see https://gopcorn.github.io/security/.
 	if path := os.Getenv("KERNEL_POLICY_FILE"); path != "" {

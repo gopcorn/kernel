@@ -3,9 +3,15 @@
 package main
 
 import (
+	"io"
+	"log/slog"
 	"maps"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/gopcorn/kernel/adapters/logging"
+	"github.com/gopcorn/kernel/kernel"
 )
 
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -202,5 +208,68 @@ func TestProductionRefusesMemoryStorage(t *testing.T) {
 	}
 	if _, err := checkEnvironment(envOf(map[string]string{}), facts{}); err != nil {
 		t.Errorf("development mode must not check: %v", err)
+	}
+}
+
+func TestLogBufferSize(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		prod bool
+		want int
+		bad  bool
+	}{
+		{"", false, 2000, false},
+		{"", true, 0, false},
+		{"50", false, 50, false},
+		{"50", true, 0, false},
+		{"0", false, 0, false},
+		{"-1", false, 0, true},
+		{"lots", false, 0, true},
+		{"lots", true, 0, true},
+	} {
+		got, err := logBufferSize(envOf(map[string]string{"KERNEL_LOG_BUFFER": c.env}), c.prod)
+		if (err != nil) != c.bad || got != c.want {
+			t.Errorf("%+v: got %d, %v", c, got, err)
+		}
+	}
+}
+
+func TestLogBufferWiredToTheRealLoggerMask(t *testing.T) {
+	lg, err := logging.New(logging.Config{Redact: []string{"card"}}, io.Discard, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"card", "api_key", "Authorization"} {
+		if got := lg.Mask(nil, slog.String(key, "secret-value")).Value.String(); got != "***" {
+			t.Errorf("%s: %q", key, got)
+		}
+	}
+	if got := lg.Mask(nil, slog.String("user", "bob")).Value.String(); got != "bob" {
+		t.Errorf("user: %q", got)
+	}
+	// A line logged before the kernel exists is in the buffer, and masked.
+	buf := kernel.NewLogBuffer(10)
+	base := slog.New(buf.Handler(lg.Handler(), lg.Mask))
+	base.Warn("before the kernel", "card", "4111")
+	k := kernel.New(kernel.WithLogger(base), kernel.WithLogBuffers(buf),
+		kernel.WithAdminTokens(kernel.AdminToken{Name: "a", Token: "s3cret", Scopes: []string{"*"}}))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/admin/logs", nil)
+	req.Header.Set("Authorization", "Bearer s3cret")
+	k.Handler().ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"msg":"before the kernel"`) || strings.Contains(rec.Body.String(), "4111") {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestLogFileSource(t *testing.T) {
+	keys := map[string]string{"msg": "message"}
+	for _, c := range []struct {
+		out, want string
+	}{{"", ""}, {"stderr", ""}, {"stdout", ""}, {"file", "/var/log/k.log"}, {"both", "/var/log/k.log"}} {
+		lf := logFileSource(logging.Config{Output: c.out, Format: "text", TimeFormat: "unix", Keys: keys, File: logging.File{Path: "/var/log/k.log"}})
+		if lf.Path != c.want || lf.Format != "text" || lf.TimeFormat != "unix" || lf.Keys["msg"] != "message" {
+			t.Errorf("%s: %+v", c.out, lf)
+		}
 	}
 }

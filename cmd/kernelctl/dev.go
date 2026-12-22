@@ -242,7 +242,9 @@ func sourceStamp(root string) string {
 
 // devEnv adds the lines of an env file to the environment. A variable that is
 // already set wins. A missing file is not an error. In development the admin
-// token has a default, so the admin page works at once.
+// token has a default, so the admin page works at once, and KERNEL_ENV is
+// development when neither the environment nor the file sets it, so the
+// kernel keeps its in-memory log buffer for GET /admin/logs.
 func devEnv(base []string, file string) ([]string, error) {
 	have := map[string]bool{}
 	for _, kv := range base {
@@ -282,6 +284,9 @@ func devEnv(base []string, file string) ([]string, error) {
 	}
 	if !have["KERNEL_ADMIN_TOKEN"] {
 		env = append(env, "KERNEL_ADMIN_TOKEN=change-me-please-0123")
+	}
+	if !have["KERNEL_ENV"] { // added with kernelctl v1.6.0
+		env = append(env, "KERNEL_ENV=development")
 	}
 	return env, nil
 }
