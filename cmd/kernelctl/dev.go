@@ -50,6 +50,9 @@ func runDev(args []string, out io.Writer) error {
 	}
 	defer os.RemoveAll(dir)
 	kSock, fSock := filepath.Join(dir, "k.sock"), filepath.Join(dir, "f.sock")
+	if env, err = devTokens(env, dir); err != nil {
+		return err
+	}
 
 	gen := 0
 	buildFeatures := func() (string, error) {
@@ -241,8 +244,7 @@ func sourceStamp(root string) string {
 }
 
 // devEnv adds the lines of an env file to the environment. A variable that is
-// already set wins. A missing file is not an error. In development the admin
-// token has a default, so the admin page works at once, and KERNEL_ENV is
+// already set wins. A missing file is not an error. KERNEL_ENV is
 // development when neither the environment nor the file sets it, so the
 // kernel keeps its in-memory log buffer for GET /admin/logs.
 func devEnv(base []string, file string) ([]string, error) {
@@ -282,11 +284,29 @@ func devEnv(base []string, file string) ([]string, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	if !have["KERNEL_ADMIN_TOKEN"] {
-		env = append(env, "KERNEL_ADMIN_TOKEN=change-me-please-0123")
-	}
 	if !have["KERNEL_ENV"] { // added with kernelctl v1.6.0
 		env = append(env, "KERNEL_ENV=development")
 	}
 	return env, nil
+}
+
+// devAdminToken is the admin token that kernelctl dev gives you when you set no
+// KERNEL_ADMIN_TOKENS_FILE. It is for development only.
+const devAdminToken = "change-me-please-0123"
+
+// devTokens makes sure the kernel has admin tokens. When KERNEL_ADMIN_TOKENS_FILE
+// is not set, it writes a tokens file with one token that holds every scope into
+// dir (which kernelctl dev removes on exit), so the admin API works at once.
+func devTokens(env []string, dir string) ([]string, error) {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "KERNEL_ADMIN_TOKENS_FILE="); ok && v != "" {
+			return env, nil
+		}
+	}
+	path := filepath.Join(dir, "admin-tokens.json")
+	data := fmt.Sprintf(`[{"name":"dev","token":%q,"scopes":["*"]}]`, devAdminToken)
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		return nil, err
+	}
+	return append(env, "KERNEL_ADMIN_TOKENS_FILE="+path), nil
 }

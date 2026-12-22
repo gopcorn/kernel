@@ -141,14 +141,11 @@ func run(args []string) error {
 			}
 		}
 	}()
-	adminToken := os.Getenv("KERNEL_ADMIN_TOKEN")
-	if err := checkAdminToken(adminToken); err != nil {
-		return err
+	if os.Getenv("KERNEL_ADMIN_TOKEN") != "" {
+		return errors.New("KERNEL_ADMIN_TOKEN is not read any more: it held every scope and never expired. Use KERNEL_ADMIN_TOKENS_FILE with scoped tokens that expire")
 	}
-	if adminToken == "" {
-		log.Warn("KERNEL_ADMIN_TOKEN is not set; the admin API will refuse everyone except the tokens in KERNEL_ADMIN_TOKENS_FILE")
-	} else {
-		log.Warn("KERNEL_ADMIN_TOKEN is deprecated: it holds every scope and never expires. Use KERNEL_ADMIN_TOKENS_FILE with scoped tokens that expire")
+	if os.Getenv("KERNEL_ADMIN_TOKENS_FILE") == "" {
+		log.Warn("KERNEL_ADMIN_TOKENS_FILE is not set; the admin API will refuse everyone")
 	}
 
 	if production { // limits that an operator did not set get generous defaults; "off" turns one off
@@ -172,7 +169,6 @@ func run(args []string) error {
 		kernel.WithLogBuffers(buf), // dev only; nil in production
 		kernel.WithConfig(cfg),
 		kernel.WithLogLevel(lg.Level),
-		kernel.WithAdminTokens(kernel.AdminToken{Name: "admin", Token: adminToken, Scopes: []string{"*"}}),
 		kernel.WithAuthenticate(chain.Authenticate),
 		kernel.WithMetrics(chain),
 		kernel.WithProtectedHeaders(chain.CredentialHeaders()...), // no op may read an API key or gateway identity
@@ -203,7 +199,7 @@ func run(args []string) error {
 	} else if opt != nil {
 		opts = append(opts, opt)
 	}
-	opsOpts, closeOps, err := operations(ctx, log, adminToken, audit)
+	opsOpts, closeOps, err := operations(ctx, log, audit)
 	if err != nil {
 		return err
 	}

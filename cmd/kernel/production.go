@@ -18,20 +18,6 @@ import (
 	"github.com/gopcorn/kernel/sdk/runner"
 )
 
-// minAdminTokenLen is the shortest admin token the kernel accepts, in the
-// environment or in a tokens file.
-const minAdminTokenLen = 16
-
-// checkAdminToken refuses a KERNEL_ADMIN_TOKEN that is set and too short. An
-// empty token is not an error: the admin API then refuses everyone, or only
-// answers to the tokens in KERNEL_ADMIN_TOKENS_FILE.
-func checkAdminToken(token string) error {
-	if token != "" && len(token) < minAdminTokenLen {
-		return fmt.Errorf("KERNEL_ADMIN_TOKEN must have %d characters or more (it has %d); better, use KERNEL_ADMIN_TOKENS_FILE", minAdminTokenLen, len(token))
-	}
-	return nil
-}
-
 // facts are the settings that production mode looks at.
 type facts struct {
 	tls           bool   // KERNEL_TLS_CERT and KERNEL_TLS_KEY are set
@@ -102,9 +88,6 @@ func checkEnvironment(getenv func(string) string, f facts) (production bool, err
 	}
 	if !f.adminSeparate {
 		problems = append(problems, "the admin API would share the public listener: set KERNEL_ADMIN_ADDR to a private address")
-	}
-	if getenv("KERNEL_ADMIN_TOKEN") != "" {
-		problems = append(problems, "KERNEL_ADMIN_TOKEN gives every scope and never expires: unset it and use KERNEL_ADMIN_TOKENS_FILE")
 	}
 	if !hasStorage(getenv) && getenv("KERNEL_STORAGE") != "memory" {
 		problems = append(problems, "no storage is set, so the kernel keeps data in memory: it is lost when the process stops, and a second instance would have its own empty copy. Set DATABASE_URL, MARIADB_DSN, SQLITE_DIR or MONGODB_URI, or set KERNEL_STORAGE=memory to say that this is on purpose")

@@ -213,7 +213,7 @@ func TestDevEnvReadsTheFileAndKeepsTheEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(env, "\n")
-	for _, want := range []string{"DATABASE_URL=from-env", "REDIS_URL=redis://x", "KAFKA_BROKERS=a:9092", "KERNEL_ADMIN_TOKEN=change-me-please-0123"} {
+	for _, want := range []string{"DATABASE_URL=from-env", "REDIS_URL=redis://x", "KAFKA_BROKERS=a:9092"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}
@@ -224,6 +224,26 @@ func TestDevEnvReadsTheFileAndKeepsTheEnvironment(t *testing.T) {
 	os.WriteFile(file, []byte("bad line\n"), 0o644)
 	if _, err := devEnv(nil, file); err == nil {
 		t.Error("a line without = must be refused")
+	}
+}
+
+func TestDevTokensWritesAFileOnlyWhenNoneIsSet(t *testing.T) {
+	dir := t.TempDir()
+	env, err := devTokens([]string{"A=b"}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "KERNEL_ADMIN_TOKENS_FILE=" + filepath.Join(dir, "admin-tokens.json")
+	if env[len(env)-1] != want {
+		t.Fatalf("got %v, want last %q", env, want)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "admin-tokens.json"))
+	if err != nil || !strings.Contains(string(data), devAdminToken) {
+		t.Fatalf("tokens file: %q, %v", data, err)
+	}
+	own := []string{"KERNEL_ADMIN_TOKENS_FILE=/etc/k/t.json"}
+	if got, _ := devTokens(own, t.TempDir()); len(got) != 1 {
+		t.Errorf("a file that is set must stay: %v", got)
 	}
 }
 
