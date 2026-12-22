@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.7.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.6.0...cmd/kernelctl/v1.7.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cmd/kernel:** remove KERNEL_ADMIN_TOKEN, read admin tokens from a file only ([#165](https://github.com/gopcorn/kernel/issues/165))
+
+### Features
+
+* **cmd/kernel:** remove KERNEL_ADMIN_TOKEN, read admin tokens from a file only ([#165](https://github.com/gopcorn/kernel/issues/165)) ([acb3903](https://github.com/gopcorn/kernel/commit/acb3903ee1db7a6b0c085f6f105da0167b33fa83))
+
+
+### Documentation
+
+* **cmd/kernelctl:** say which token kernelctl sends ([df68ccc](https://github.com/gopcorn/kernel/commit/df68ccce68a7841c1dd0e04d86c7c1db3c3c3e82))
+
 ## [1.6.0](https://github.com/gopcorn/kernel/compare/cmd/kernelctl/v1.5.0...cmd/kernelctl/v1.6.0) (2026-12-22)
 
 
