@@ -143,7 +143,7 @@ func run(args []string) error {
 	}()
 	// Admin tokens come from KERNEL_ADMIN_TOKENS_FILE only (see operations).
 	if os.Getenv("KERNEL_ADMIN_TOKEN") != "" {
-		return errors.New("KERNEL_ADMIN_TOKEN is not read any more: it held every scope and never expired. Use KERNEL_ADMIN_TOKENS_FILE with scoped tokens that expire")
+		log.Warn("KERNEL_ADMIN_TOKEN is not read any more and is ignored: it held every scope and never expired. Use KERNEL_ADMIN_TOKENS_FILE with scoped tokens that expire")
 	}
 	if os.Getenv("KERNEL_ADMIN_TOKENS_FILE") == "" {
 		log.Warn("KERNEL_ADMIN_TOKENS_FILE is not set; the admin API will refuse everyone")

@@ -98,7 +98,7 @@ You can deploy a new version of the features process while the kernel runs.
 
 ## Control it while it runs
 
-    export KERNEL_ADMIN_TOKEN=change-me-please-0123
+    export KERNELCTL_TOKEN=change-me-please-0123
     kernelctl features
     kernelctl features off hello
     kernelctl features percent hello 10
@@ -131,7 +131,7 @@ A project on the [gopcorn kernel](https://github.com/gopcorn/kernel).
 
 ## Run it
 
-    KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server
+    APP_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server
 
     curl -XPOST localhost:8080/v1/hello/say -d '{"name":"world"}'
     curl localhost:8080/readyz
@@ -148,7 +148,7 @@ github.com/gopcorn/kernel/sdk. Only cmd/server imports the kernel.
 
 ## Control it while it runs
 
-    export KERNEL_ADMIN_TOKEN=change-me-please-0123
+    export KERNELCTL_TOKEN=change-me-please-0123
     kernelctl features
     kernelctl features off hello
     kernelctl features percent hello 10
@@ -173,7 +173,9 @@ const kernelEnvExample = `# Settings of the ready-made kernel. Copy this file to
 # "kernelctl dev" reads kernel.env. Values already in the environment win.
 # Never commit kernel.env.
 
-# KERNEL_ADMIN_TOKEN=change-me-please-0123
+# Admin tokens: a JSON file of scoped tokens that expire (see deploy/admin-tokens.example.json in the kernel repository).
+# "kernelctl dev" makes a development file when you set none.
+# KERNEL_ADMIN_TOKENS_FILE=admin-tokens.json
 
 # One storage (leave all out for in-memory storage):
 # DATABASE_URL=postgres://user:pass@localhost:5432/app?sslmode=disable
@@ -346,9 +348,9 @@ func loadConfig() *config.Config {
 }
 
 func main() {
-	token := os.Getenv("KERNEL_ADMIN_TOKEN")
+	token := os.Getenv("APP_ADMIN_TOKEN")
 	if len(token) < 16 {
-		log.Fatal("set KERNEL_ADMIN_TOKEN to a secret of at least 16 characters")
+		log.Fatal("set APP_ADMIN_TOKEN to a secret of at least 16 characters")
 	}
 	opts := []kernel.Option{
 		kernel.WithConfig(loadConfig()),

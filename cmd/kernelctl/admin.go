@@ -26,9 +26,9 @@ type adminClient struct {
 }
 
 func newAdminClient() (*adminClient, error) {
-	token := os.Getenv("KERNEL_ADMIN_TOKEN")
+	token := os.Getenv("KERNELCTL_TOKEN")
 	if token == "" {
-		return nil, errors.New("set KERNEL_ADMIN_TOKEN to an admin token")
+		return nil, errors.New("set KERNELCTL_TOKEN to an admin token")
 	}
 	base := strings.TrimRight(os.Getenv("KERNEL_URL"), "/")
 	if base == "" {
