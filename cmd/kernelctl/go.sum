@@ -1,5 +1,5 @@
-github.com/gopcorn/kernel/kernel v1.9.0 h1:M+t0KA2q40GUGnZYMieY7vlyNgmgMOLVNcv2zkGBBwE=
-github.com/gopcorn/kernel/kernel v1.9.0/go.mod h1:k64pGd8MsvxxHlB73aOpgAKqNuJDZYXPFbPYgNBs8tQ=
+github.com/gopcorn/kernel/kernel v1.9.1 h1:UeQnjLqemVRx7jDeKFq03a6h4trGd61u6AFjsY59yk4=
+github.com/gopcorn/kernel/kernel v1.9.1/go.mod h1:k64pGd8MsvxxHlB73aOpgAKqNuJDZYXPFbPYgNBs8tQ=
 github.com/gopcorn/kernel/sdk v1.4.0 h1:weuC89YDeaOmbImEMs8TVrXyI0Vix31TX5Kxe502HiY=
 github.com/gopcorn/kernel/sdk v1.4.0/go.mod h1:aFtdZ3XXEtkTpbNSal5UorCy6KhtwtJmCZvi4XUWpas=
 go.yaml.in/yaml/v3 v3.0.6 h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=

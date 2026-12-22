@@ -6,7 +6,7 @@ require (
 	github.com/gopcorn/kernel/adapters v1.4.0
 	github.com/gopcorn/kernel/client v1.3.0
 	github.com/gopcorn/kernel/conformance v1.2.0
-	github.com/gopcorn/kernel/kernel v1.9.0
+	github.com/gopcorn/kernel/kernel v1.9.1
 	github.com/gopcorn/kernel/proto v1.3.0
 	github.com/gopcorn/kernel/sdk v1.4.0
 	github.com/prometheus/client_golang v1.25.0
