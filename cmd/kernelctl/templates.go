@@ -9,7 +9,7 @@ package main
 // older layout, where the kernel is part of your program (cmd/server).
 var projectFiles = map[string]string{
 	"go.mod":                       goModTmpl,
-	".gitignore":                   "go.work\ngo.work.sum\nkernel.env\nflags.json\nflags.json.settings.json\n*.db\n*.db-shm\n*.db-wal\n/features-bin\n",
+	".gitignore":                   "go.work\ngo.work.sum\nkernel.env\nadmin-tokens.json\nflags.json\nflags.json.settings.json\n*.db\n*.db-shm\n*.db-wal\n/features-bin\n",
 	"README.md":                    readmeTmpl,
 	"cmd/features/main.go":         featuresMainTmpl,
 	"cmd/features/features.yaml":   featuresYAMLTmpl,
@@ -17,6 +17,7 @@ var projectFiles = map[string]string{
 	"features/hello/hello_test.go": featureTestGo,
 	"auth.example.yaml":            authExampleYAML,
 	"kernel.env.example":           kernelEnvExample,
+	"admin-tokens.example.json":    adminTokensExample,
 }
 
 var embeddedProjectFiles = map[string]string{
@@ -73,8 +74,9 @@ Start the kernel and your features together:
     curl localhost:8080/readyz
 
 The admin API is at http://localhost:8080/admin. In development the admin
-token is change-me-please-0123. The dashboard is a separate service:
-github.com/gopcorn/dashboard.
+token is change-me-please-0123 (send it in KERNELCTL_TOKEN). For your own
+admin tokens, copy admin-tokens.example.json. The dashboard is a separate
+service: github.com/gopcorn/dashboard.
 
 Settings of the kernel (database, cache, events, sign-in, limits) are
 environment variables. Copy kernel.env.example to kernel.env and set what you
@@ -169,12 +171,29 @@ the server at it:
 Read the documentation at https://gopcorn.github.io for sign-in, storage, events and the stock binary.
 `
 
+const adminTokensExample = `[
+  {
+    "name": "ops",
+    "token": "REPLACE-WITH-A-RANDOM-VALUE-OF-32-OR-MORE-CHARACTERS",
+    "scopes": ["read", "metrics", "flags:write"],
+    "expires": "2027-12-31"
+  },
+  {
+    "name": "viewer",
+    "token": "REPLACE-WITH-ANOTHER-RANDOM-VALUE-OF-32-OR-MORE-CHARACTERS",
+    "scopes": ["read"]
+  }
+]
+`
+
 const kernelEnvExample = `# Settings of the ready-made kernel. Copy this file to kernel.env.
 # "kernelctl dev" reads kernel.env. Values already in the environment win.
 # Never commit kernel.env.
 
-# Admin tokens: a JSON file of scoped tokens that expire (see deploy/admin-tokens.example.json in the kernel repository).
-# "kernelctl dev" makes a development file when you set none.
+# Admin tokens: a JSON file of scoped tokens that can expire. Copy admin-tokens.example.json
+# to admin-tokens.json, replace each token, then set the next line. Never commit admin-tokens.json.
+# "kernelctl dev" makes a temporary development file when you set none.
+# kernelctl sends the token that you set in KERNELCTL_TOKEN.
 # KERNEL_ADMIN_TOKENS_FILE=admin-tokens.json
 
 # One storage (leave all out for in-memory storage):
