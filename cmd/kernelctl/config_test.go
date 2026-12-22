@@ -116,7 +116,7 @@ func TestBuildWithoutLeavesBatteriesOut(t *testing.T) {
 		t.Fatalf("-version must name what was left out:\n%s", out.String())
 	}
 	cmd := exec.Command(bin)
-	cmd.Env = append(os.Environ(), "MONGODB_URI=mongodb://127.0.0.1:1", "KERNEL_ADMIN_TOKEN=")
+	cmd.Env = append(os.Environ(), "MONGODB_URI=mongodb://127.0.0.1:1", "KERNELCTL_TOKEN=")
 	got, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(got), "built without mongodb") {
 		t.Fatalf("a setting of a battery that is not in the binary must say so: %v\n%s", err, got)

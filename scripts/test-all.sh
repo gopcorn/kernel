@@ -362,10 +362,19 @@ EOF
 	expect_refuse "1: production refuses MariaDB with no outbox" "KERNEL_MARIADB_OUTBOX" \
 		KERNEL_ENV=production KERNEL_ADMIN_ADDR=127.0.0.1:$ADM KERNEL_TLS_CERT="$TRIAL/srv.crt" KERNEL_TLS_KEY="$TRIAL/srv.key" MARIADB_DSN='root:x@tcp(127.0.0.1:1)/' KERNEL_MARIADB_SECRET=0123456789012345678901234567890123
 	expect_refuse "1: a typo in KERNEL_ENV is refused" "must be production or development" KERNEL_ENV=prod
-	expect_refuse "1: KERNEL_ADMIN_TOKEN is refused in every mode" "KERNEL_ADMIN_TOKENS_FILE" KERNEL_ADMIN_TOKEN=a-long-admin-token-0123456789
 	expect_refuse "1: a bad KERNEL_RATE_LIMIT_ON_FAILURE is refused" "local or closed" \
 		KERNEL_RATE_LIMIT_SCOPE=shared REDIS_URL=redis://127.0.0.1:1 KERNEL_RATE_LIMIT_ON_FAILURE=x
 	expect_refuse "1: shared callback replay needs Redis" "KERNEL_CALLBACK_REPLAY=shared needs" KERNEL_CALLBACK_REPLAY=shared
+
+	# KERNEL_ADMIN_TOKEN is ignored with a warning, in any mode
+	if env -i PATH="$PATH" KERNEL_ADDR=127.0.0.1:$PUB KERNEL_DRAIN_DELAY=0s KERNEL_ADMIN_TOKEN=a-long-admin-token-0123456789 "$KERNEL" >"$WORK/logs/kernel-depr.log" 2>&1 &
+	then
+		local dpid=$!
+		sleep 1.5
+		kill "$dpid" 2>/dev/null
+		wait "$dpid" 2>/dev/null
+		contains "1: KERNEL_ADMIN_TOKEN is ignored, with a warning" 'is not read any more' "$(cat "$WORK/logs/kernel-depr.log")"
+	fi
 
 	# ---- phase 2: off, burst, flood
 	echo "  -- phase 2: limits on a live kernel"

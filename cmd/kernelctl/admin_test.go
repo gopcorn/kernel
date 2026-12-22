@@ -26,7 +26,7 @@ func fakeKernel(t *testing.T, reply func(r *http.Request) (int, string)) (*httpt
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("KERNEL_URL", srv.URL)
-	t.Setenv("KERNEL_ADMIN_TOKEN", "tok")
+	t.Setenv("KERNELCTL_TOKEN", "tok")
 	return srv, &got
 }
 
@@ -135,14 +135,14 @@ func TestAdminErrorsAreReadable(t *testing.T) {
 }
 
 func TestAdminNeedsAToken(t *testing.T) {
-	t.Setenv("KERNEL_ADMIN_TOKEN", "")
-	if err := run([]string{"features"}, io.Discard); err == nil || !strings.Contains(err.Error(), "KERNEL_ADMIN_TOKEN") {
+	t.Setenv("KERNELCTL_TOKEN", "")
+	if err := run([]string{"features"}, io.Discard); err == nil || !strings.Contains(err.Error(), "KERNELCTL_TOKEN") {
 		t.Fatalf("%v", err)
 	}
 }
 
 func TestBadArguments(t *testing.T) {
-	t.Setenv("KERNEL_ADMIN_TOKEN", "tok")
+	t.Setenv("KERNELCTL_TOKEN", "tok")
 	for _, args := range [][]string{
 		{}, {"nope"}, {"features", "percent", "x", "101"}, {"features", "percent", "x", "abc"},
 		{"features", "tenant", "x", "t", "maybe"}, {"features", "on"}, {"new"}, {"new", "thing"},

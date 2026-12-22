@@ -146,7 +146,7 @@ func scaffoldProject(opt scaffoldOptions, out io.Writer) error {
 		if opt.NoGet && opt.KernelPath == "" {
 			fmt.Fprintln(out, "  go get github.com/gopcorn/kernel/sdk@latest github.com/gopcorn/kernel/kernel@latest && go mod tidy")
 		}
-		fmt.Fprintln(out, "  KERNEL_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server")
+		fmt.Fprintln(out, "  APP_ADMIN_TOKEN=change-me-please-0123 go run ./cmd/server")
 	} else {
 		if opt.NoGet && opt.KernelPath == "" {
 			fmt.Fprintln(out, "  go get github.com/gopcorn/kernel/sdk@latest github.com/gopcorn/kernel/kernel@latest github.com/gopcorn/kernel/client@latest && go mod tidy")
