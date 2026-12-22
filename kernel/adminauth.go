@@ -59,7 +59,8 @@ func (a AdminToken) can(scope string) bool {
 // WithAdminTokens sets the admin credentials. Each has a name, a token and the
 // scopes it holds ("*" means all). Tokens with an empty value are ignored, so an
 // unset environment variable never opens the API. Without a token the admin API
-// refuses everybody.
+// refuses everybody. The ready-made kernel reads its tokens from the file in
+// KERNEL_ADMIN_TOKENS_FILE and passes them here.
 func WithAdminTokens(tokens ...AdminToken) Option {
 	return func(k *Kernel) {
 		for _, t := range tokens {
