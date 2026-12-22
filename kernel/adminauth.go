@@ -60,7 +60,8 @@ func (a AdminToken) can(scope string) bool {
 // scopes it holds ("*" means all). Tokens with an empty value are ignored, so an
 // unset environment variable never opens the API. Without a token the admin API
 // refuses everybody. The ready-made kernel reads its tokens from the file in
-// KERNEL_ADMIN_TOKENS_FILE and passes them here.
+// KERNEL_ADMIN_TOKENS_FILE and passes them here. It ignores any other source,
+// such as a single token in the environment.
 func WithAdminTokens(tokens ...AdminToken) Option {
 	return func(k *Kernel) {
 		for _, t := range tokens {
