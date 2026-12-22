@@ -56,7 +56,7 @@ Sign-in config
   kernelctl auth check [--no-env] <file>      check a KERNEL_AUTH_CONFIG file as the kernel would at startup
         --no-env              do not require the secrets it names to be set here
 
-A running kernel (set KERNEL_URL, default http://127.0.0.1:8080, and KERNEL_ADMIN_TOKEN;
+A running kernel (set KERNEL_URL, default http://127.0.0.1:8080, and KERNEL_ADMIN_TOKEN, the token to send, one from the kernel's KERNEL_ADMIN_TOKENS_FILE;
   with a private CA set KERNEL_CACERT, and KERNEL_CLIENT_CERT and KERNEL_CLIENT_KEY when the admin listener asks for a client certificate)
   kernelctl features                          list features, state, rollout and tenant switches
   kernelctl features on|off <name>            switch a feature on or off for everyone
