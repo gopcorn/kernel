@@ -88,7 +88,7 @@ services:
 
   prometheus:
     profiles: ["prometheus"]
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     # Put the admin token (scope metrics) in deploy/prometheus/kernel-metrics-token, one line, no newline at the end.
     volumes:
       - ./deploy/prometheus:/etc/prometheus:ro
