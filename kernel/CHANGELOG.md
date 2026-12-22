@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.9.0](https://github.com/gopcorn/kernel/compare/kernel/v1.8.0...kernel/v1.9.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cmd/kernel:** remove KERNEL_ADMIN_TOKEN, read admin tokens from a file only ([#165](https://github.com/gopcorn/kernel/issues/165))
+
+### Features
+
+* **cmd/kernel:** remove KERNEL_ADMIN_TOKEN, read admin tokens from a file only ([#165](https://github.com/gopcorn/kernel/issues/165)) ([acb3903](https://github.com/gopcorn/kernel/commit/acb3903ee1db7a6b0c085f6f105da0167b33fa83))
+
+
+### Documentation
+
+* **kernel:** say where the ready-made kernel reads admin tokens ([f3da3e1](https://github.com/gopcorn/kernel/commit/f3da3e19c05b1b9fdc0784ea09f3c8b51ad2d349))
+
 ## [1.8.0](https://github.com/gopcorn/kernel/compare/kernel/v1.7.0...kernel/v1.8.0) (2026-12-22)
 
 
