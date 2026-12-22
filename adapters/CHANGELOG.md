@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.0](https://github.com/gopcorn/kernel/compare/adapters/v1.3.0...adapters/v1.4.0) (2026-12-22)
+
+
+### Features
+
+* serve kernel log lines on GET /admin/logs ([ee5a850](https://github.com/gopcorn/kernel/commit/ee5a8509bf6345d0488583c5925ea05241e6c30e))
+
 ## [1.3.0](https://github.com/gopcorn/kernel/compare/adapters/v1.2.0...adapters/v1.3.0) (2026-12-19)
 
 
