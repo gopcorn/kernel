@@ -51,7 +51,6 @@ func TestProductionRefusesEachUnsafeSetting(t *testing.T) {
 	}{
 		{"plain HTTP", nil, facts{tls: false, adminSeparate: true, socket: safe.socket}, "KERNEL_TLS_CERT"},
 		{"admin on the public listener", nil, facts{tls: true, adminSeparate: false, socket: safe.socket}, "KERNEL_ADMIN_ADDR"},
-		{"the single admin token", map[string]string{"KERNEL_ADMIN_TOKEN": "a-long-admin-token-0123456789"}, safe, "KERNEL_ADMIN_TOKENS_FILE"},
 		{"a socket with no secret", map[string]string{"KERNEL_SOCKET_TOKEN_FILE": ""}, safe, "KERNEL_SOCKET_TOKEN_FILE"},
 		{"shared MariaDB SQL", map[string]string{"KERNEL_MARIADB_SQL": "shared"}, safe, "KERNEL_MARIADB_SQL"},
 		{"MariaDB with no outbox", map[string]string{"MARIADB_DSN": "root:pw@tcp(db)/", "KERNEL_MARIADB_SECRET": "x"}, safe, "KERNEL_MARIADB_OUTBOX"},
@@ -69,12 +68,12 @@ func TestProductionRefusesEachUnsafeSetting(t *testing.T) {
 
 // Every problem is listed at once.
 func TestProductionListsAllProblems(t *testing.T) {
-	env := map[string]string{"KERNEL_ENV": "production", "KERNEL_ADMIN_TOKEN": "a-long-admin-token-0123456789", "KERNEL_MARIADB_SQL": "shared"}
+	env := map[string]string{"KERNEL_ENV": "production", "KERNEL_MARIADB_SQL": "shared"}
 	_, err := checkEnvironment(envOf(env), facts{socket: "/run/k.sock"})
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	for _, want := range []string{"KERNEL_TLS_CERT", "KERNEL_ADMIN_ADDR", "KERNEL_ADMIN_TOKENS_FILE", "KERNEL_SOCKET_TOKEN_FILE", "KERNEL_MARIADB_SQL"} {
+	for _, want := range []string{"KERNEL_TLS_CERT", "KERNEL_ADMIN_ADDR", "KERNEL_SOCKET_TOKEN_FILE", "KERNEL_MARIADB_SQL"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not mention %s:\n%v", want, err)
 		}
@@ -84,7 +83,7 @@ func TestProductionListsAllProblems(t *testing.T) {
 // Outside production nothing is checked, so nothing changes for existing users.
 func TestOutsideProductionNothingIsChecked(t *testing.T) {
 	for _, v := range []string{"", "development"} {
-		env := map[string]string{"KERNEL_ENV": v, "KERNEL_ADMIN_TOKEN": "a-long-admin-token-0123456789", "KERNEL_MARIADB_SQL": "shared"}
+		env := map[string]string{"KERNEL_ENV": v, "KERNEL_MARIADB_SQL": "shared"}
 		prod, err := checkEnvironment(envOf(env), facts{socket: "/run/k.sock"})
 		if prod || err != nil {
 			t.Errorf("KERNEL_ENV=%q: production=%v err=%v", v, prod, err)
@@ -98,19 +97,6 @@ func TestUnknownEnvironmentIsRefused(t *testing.T) {
 		if _, err := checkEnvironment(envOf(map[string]string{"KERNEL_ENV": v}), safe); err == nil {
 			t.Errorf("KERNEL_ENV=%q was accepted", v)
 		}
-	}
-}
-
-func TestAdminTokenLength(t *testing.T) {
-	if err := checkAdminToken(""); err != nil {
-		t.Fatalf("an unset token is allowed: %v", err)
-	}
-	if err := checkAdminToken("short-token-15ch"); err != nil { // 16 characters
-		t.Fatalf("16 characters: %v", err)
-	}
-	err := checkAdminToken("short-token-15c") // 15 characters
-	if err == nil || !strings.Contains(err.Error(), "16 characters") || !strings.Contains(err.Error(), "KERNEL_ADMIN_TOKENS_FILE") {
-		t.Fatalf("15 characters: %v", err)
 	}
 }
 

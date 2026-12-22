@@ -57,7 +57,8 @@ dev-down:
 dev-env:
 	@echo "export DATABASE_URL='postgres://postgres:dev@127.0.0.1:5432/postgres?sslmode=disable'"
 	@echo "export VALKEY_URL='valkey://127.0.0.1:6379'"
-	@echo "export KERNEL_ADMIN_TOKEN='dev-admin-token-0123456789'"
+	@echo "# Admin tokens: copy deploy/admin-tokens.example.json, put in your own tokens, then"
+	@echo "export KERNEL_ADMIN_TOKENS_FILE='/path/to/admin-tokens.json'"
 	@for p in $(PROFILES); do case $$p in \
 	  kafka)    echo "export KAFKA_BROKERS='127.0.0.1:9092'" ;; \
 	  rabbitmq) echo "export RABBITMQ_URL='amqp://guest:guest@127.0.0.1:5672/'" ;; \

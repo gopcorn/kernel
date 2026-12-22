@@ -138,7 +138,7 @@ func (a *fileAudit) Record(ctx context.Context, e kernel.AuditEvent) {
 }
 
 // operations reads every operational setting from the environment.
-func operations(ctx context.Context, log *slog.Logger, adminToken string, audit io.Writer) (opts []kernel.Option, shutdown func(), err error) {
+func operations(ctx context.Context, log *slog.Logger, audit io.Writer) (opts []kernel.Option, shutdown func(), err error) {
 	var closers []func()
 	shutdown = func() {
 		for _, c := range closers {
@@ -180,7 +180,7 @@ func operations(ctx context.Context, log *slog.Logger, adminToken string, audit 
 	}
 	opts = append(opts, kernel.WithAdminLockout(lock))
 
-	// Admin credentials: the single token keeps working; a file adds scoped ones.
+	// Admin credentials: scoped tokens that expire, from a file.
 	if path := os.Getenv("KERNEL_ADMIN_TOKENS_FILE"); path != "" {
 		tokens, err := loadAdminTokens(path)
 		if err != nil {

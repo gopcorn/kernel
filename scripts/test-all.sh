@@ -355,8 +355,6 @@ EOF
 	echo "  -- phase 1: production mode refusals"
 	expect_refuse "1: production with nothing set lists TLS" "KERNEL_TLS_CERT" KERNEL_ENV=production
 	expect_refuse "1: production with nothing set lists the admin address" "KERNEL_ADMIN_ADDR" KERNEL_ENV=production
-	expect_refuse "1: production refuses the single admin token" "KERNEL_ADMIN_TOKENS_FILE" \
-		KERNEL_ENV=production KERNEL_ADMIN_ADDR=127.0.0.1:$ADM KERNEL_TLS_CERT="$TRIAL/srv.crt" KERNEL_TLS_KEY="$TRIAL/srv.key" KERNEL_ADMIN_TOKEN=a-long-admin-token-0123456789
 	expect_refuse "1: production refuses a socket with no secret" "KERNEL_SOCKET_TOKEN_FILE" \
 		KERNEL_ENV=production KERNEL_ADMIN_ADDR=127.0.0.1:$ADM KERNEL_TLS_CERT="$TRIAL/srv.crt" KERNEL_TLS_KEY="$TRIAL/srv.key" KERNEL_SOCKET="$WORK/k.sock"
 	expect_refuse "1: production refuses shared MariaDB SQL" "KERNEL_MARIADB_SQL" \
@@ -364,20 +362,10 @@ EOF
 	expect_refuse "1: production refuses MariaDB with no outbox" "KERNEL_MARIADB_OUTBOX" \
 		KERNEL_ENV=production KERNEL_ADMIN_ADDR=127.0.0.1:$ADM KERNEL_TLS_CERT="$TRIAL/srv.crt" KERNEL_TLS_KEY="$TRIAL/srv.key" MARIADB_DSN='root:x@tcp(127.0.0.1:1)/' KERNEL_MARIADB_SECRET=0123456789012345678901234567890123
 	expect_refuse "1: a typo in KERNEL_ENV is refused" "must be production or development" KERNEL_ENV=prod
-	expect_refuse "1: a short KERNEL_ADMIN_TOKEN is refused" "16 characters or more" KERNEL_ADMIN_TOKEN=short
+	expect_refuse "1: KERNEL_ADMIN_TOKEN is refused in every mode" "KERNEL_ADMIN_TOKENS_FILE" KERNEL_ADMIN_TOKEN=a-long-admin-token-0123456789
 	expect_refuse "1: a bad KERNEL_RATE_LIMIT_ON_FAILURE is refused" "local or closed" \
 		KERNEL_RATE_LIMIT_SCOPE=shared REDIS_URL=redis://127.0.0.1:1 KERNEL_RATE_LIMIT_ON_FAILURE=x
 	expect_refuse "1: shared callback replay needs Redis" "KERNEL_CALLBACK_REPLAY=shared needs" KERNEL_CALLBACK_REPLAY=shared
-
-	# the deprecated token still works outside production mode
-	if env -i PATH="$PATH" KERNEL_ADDR=127.0.0.1:$PUB KERNEL_DRAIN_DELAY=0s KERNEL_ADMIN_TOKEN=a-long-admin-token-0123456789 "$KERNEL" >"$WORK/logs/kernel-depr.log" 2>&1 &
-	then
-		local dpid=$!
-		sleep 1.5
-		kill "$dpid" 2>/dev/null
-		wait "$dpid" 2>/dev/null
-		contains "1: outside production mode a long admin token starts, with a deprecation warning" 'is deprecated' "$(cat "$WORK/logs/kernel-depr.log")"
-	fi
 
 	# ---- phase 2: off, burst, flood
 	echo "  -- phase 2: limits on a live kernel"
