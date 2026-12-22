@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.0](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.0.0...cmd/kernel/v1.1.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cmd/kernel:** remove KERNEL_ADMIN_TOKEN, read admin tokens from a file only ([#165](https://github.com/gopcorn/kernel/issues/165))
+
+### Features
+
+* **cmd/kernel:** remove KERNEL_ADMIN_TOKEN, read admin tokens from a file only ([#165](https://github.com/gopcorn/kernel/issues/165)) ([acb3903](https://github.com/gopcorn/kernel/commit/acb3903ee1db7a6b0c085f6f105da0167b33fa83))
+
+
+### Documentation
+
+* **cmd/kernel:** note where admin tokens come from ([ee5bc49](https://github.com/gopcorn/kernel/commit/ee5bc499182f5489c3c24f4bf16bf4b2b754aeb3))
+
 ## 1.0.0 (2026-12-22)
 
 
