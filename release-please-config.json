@@ -28,6 +28,9 @@
     },
     "cmd/kernelctl": {
       "component": "cmd/kernelctl"
+    },
+    "cmd/kernel": {
+      "component": "cmd/kernel"
     }
   }
 }
