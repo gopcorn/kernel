@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.1](https://github.com/gopcorn/kernel/compare/kernel/v1.9.0...kernel/v1.9.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **kernel:** say that the ready-made kernel reads admin tokens from the file only ([b497a69](https://github.com/gopcorn/kernel/commit/b497a6941ec06c2513e1c0f635d27fa896d67e6e))
+
 ## [1.9.0](https://github.com/gopcorn/kernel/compare/kernel/v1.8.0...kernel/v1.9.0) (2026-12-22)
 
 
