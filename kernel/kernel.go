@@ -16,6 +16,7 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -245,6 +246,8 @@ func ValidInstanceID(id string) bool { return instanceIDRE.MatchString(id) }
 // WithBuildInfo adds kernel_build_info, so that a dashboard shows which version
 // and which config hash each kernel runs.
 func WithBuildInfo(version, configHash string) Option {
+	// A release tag is "kernel/v1.2.3"; the version is "v1.2.3".
+	version = strings.TrimPrefix(version, "kernel/")
 	return func(k *Kernel) { k.build = buildInfo{version, configHash} }
 }
 

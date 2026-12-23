@@ -25,3 +25,14 @@ func TestVersionFromBuildInfo(t *testing.T) {
 		}
 	}
 }
+
+// The release workflow may pass the whole tag; the program shows the version only.
+func TestVersionHasNoTagPrefix(t *testing.T) {
+	old := version
+	defer func() { version = old }()
+	version = "kernel/v1.9.2"
+	setVersion()
+	if version != "v1.9.2" {
+		t.Fatalf("version = %q, want v1.9.2", version)
+	}
+}

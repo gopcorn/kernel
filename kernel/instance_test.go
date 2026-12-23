@@ -46,3 +46,11 @@ func TestAnInvalidInstanceIDIsReplaced(t *testing.T) {
 		}
 	}
 }
+
+// A release tag passed as the version is shown without its "kernel/" prefix.
+func TestBuildInfoDropsTheTagPrefix(t *testing.T) {
+	k := New(WithLogger(quiet), WithBuildInfo("kernel/v1.9.2", "abc"))
+	if k.build.version != "v1.9.2" {
+		t.Fatalf("version = %q, want v1.9.2", k.build.version)
+	}
+}
