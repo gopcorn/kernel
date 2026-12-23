@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.1.0...cmd/kernel/v1.2.0) (2026-12-22)
+
+
+### Features
+
+* **cmd/kernelctl:** read the admin token from KERNELCTL_TOKEN ([#170](https://github.com/gopcorn/kernel/issues/170)) ([41a30a9](https://github.com/gopcorn/kernel/commit/41a30a950e29a9b141de022a8e1d86623fa91d9e))
+
 ## [1.1.0](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.0.0...cmd/kernel/v1.1.0) (2026-12-22)
 
 
