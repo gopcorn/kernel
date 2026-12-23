@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.2.0...cmd/kernel/v1.2.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **kernel:** show the version without the kernel/ tag prefix ([#176](https://github.com/gopcorn/kernel/issues/176)) ([f0e5e7d](https://github.com/gopcorn/kernel/commit/f0e5e7d63bb42324c6199598c3a61b317017de65))
+
 ## [1.2.0](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.1.0...cmd/kernel/v1.2.0) (2026-12-22)
 
 
