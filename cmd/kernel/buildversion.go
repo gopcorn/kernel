@@ -1,11 +1,18 @@
 package main
 
-import "runtime/debug"
+import (
+	"runtime/debug"
+	"strings"
+)
 
 // kernelModule is the module whose version the kernel program reports.
 const kernelModule = "github.com/gopcorn/kernel/kernel"
 
-func init() {
+func init() { setVersion() }
+
+// setVersion normalises the version at start.
+func setVersion() {
+	version = strings.TrimPrefix(version, "kernel/") // a release tag is kernel/v1.2.3; the version is v1.2.3
 	if version == "dev" {
 		version = moduleVersion()
 	}
