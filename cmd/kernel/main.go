@@ -296,7 +296,11 @@ func run(args []string) error {
 		opts = append(opts, kernel.WithMetrics(mariadb.NewMetrics(db, maOutbox)))
 	}
 	if url := os.Getenv("DATABASE_URL"); url != "" {
-		pool, err := postgres.Open(ctx, url, 10)
+		maxConns, err := dbMaxConns(os.Getenv)
+		if err != nil {
+			return err
+		}
+		pool, err := postgres.Open(ctx, url, maxConns)
 		if err != nil {
 			return fmt.Errorf("postgres: %w", err)
 		}
