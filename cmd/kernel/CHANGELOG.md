@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.2.1...cmd/kernel/v1.3.0) (2026-12-27)
+
+
+### Features
+
+* **cmd/kernel:** set the size of the Postgres pool with KERNEL_DB_MAX_CONNS ([#180](https://github.com/gopcorn/kernel/issues/180)) ([3c5580e](https://github.com/gopcorn/kernel/commit/3c5580e84719a84c2e50422035f03da4e9969452))
+
 ## [1.2.1](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.2.0...cmd/kernel/v1.2.1) (2026-12-23)
 
 
