@@ -3,10 +3,10 @@ module github.com/gopcorn/kernel/cmd/kernel
 go 1.27.1
 
 require (
-	github.com/gopcorn/kernel/adapters v1.4.0
+	github.com/gopcorn/kernel/adapters v1.4.1
 	github.com/gopcorn/kernel/client v1.3.0
 	github.com/gopcorn/kernel/conformance v1.2.0
-	github.com/gopcorn/kernel/kernel v1.9.2
+	github.com/gopcorn/kernel/kernel v1.9.3
 	github.com/gopcorn/kernel/proto v1.3.0
 	github.com/gopcorn/kernel/sdk v1.4.0
 	github.com/prometheus/client_golang v1.25.0
