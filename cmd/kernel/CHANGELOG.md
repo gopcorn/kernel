@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.3.0...cmd/kernel/v1.3.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** update OpenTelemetry to v1.48.0 ([#185](https://github.com/gopcorn/kernel/issues/185)) ([5ac9f08](https://github.com/gopcorn/kernel/commit/5ac9f08699711f98c410bcd6ec2ac8f1c67c2180))
+
 ## [1.3.0](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.2.1...cmd/kernel/v1.3.0) (2026-12-27)
 
 
