@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.3](https://github.com/gopcorn/kernel/compare/kernel/v1.9.2...kernel/v1.9.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* **kernel:** release the Linux files with OpenTelemetry v1.48.0 ([#188](https://github.com/gopcorn/kernel/issues/188)) ([3258164](https://github.com/gopcorn/kernel/commit/3258164715c2c71a70de944485e567ef7fe43df9))
+
 ## [1.9.2](https://github.com/gopcorn/kernel/compare/kernel/v1.9.1...kernel/v1.9.2) (2026-12-23)
 
 
