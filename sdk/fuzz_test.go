@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"net"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,7 @@ func FuzzHMACGuard(f *testing.F) {
 	f.Add("sha256=", "0")
 	f.Add("sha256=zz", "99999999999999999999")
 	f.Add(good, "-1")
+	f.Add("sha256="+strings.ToUpper(strings.TrimPrefix(good, "sha256=")), ts) // correct: hex can be in capitals
 	g := HMACSHA256("X-Sig", "HOOK_SECRET", HMACOptions{TimestampHeader: "X-Ts", Prefix: "sha256="})
 	fn, err := g.Prepare(getenv)
 	if err != nil {
@@ -28,8 +30,9 @@ func FuzzHMACGuard(f *testing.F) {
 		err := fn(context.Background(), GuardRequest{Headers: Headers{"X-Sig": sig, "X-Ts": stamp}, Body: body, Time: t0})
 		if err == nil && (sig != good || stamp != ts) {
 			// A different pair can pass only if it is also correct. Check it.
-			want := "sha256=" + hex.EncodeToString(mac("current-secret-0123456789", stamp+"."+string(body)))
-			if sig != want {
+			// The prefix must be exact. The hex digits can be in upper or lower case.
+			want := hex.EncodeToString(mac("current-secret-0123456789", stamp+"."+string(body)))
+			if got, ok := strings.CutPrefix(sig, "sha256="); !ok || !strings.EqualFold(got, want) {
 				t.Fatalf("passed with a wrong signature: sig=%q ts=%q", sig, stamp)
 			}
 		}
