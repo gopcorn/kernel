@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.3.1...cmd/kernel/v1.3.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **cmd/kernel:** refuse a secret file whose value cannot be set ([8149cec](https://github.com/gopcorn/kernel/commit/8149ceceadcb03941a34d5c85bd08330c0178b48))
+
 ## [1.3.1](https://github.com/gopcorn/kernel/compare/cmd/kernel/v1.3.0...cmd/kernel/v1.3.1) (2027-01-01)
 
 
