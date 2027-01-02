@@ -171,6 +171,7 @@ the server at it:
 Read the documentation at https://gopcorn.github.io for sign-in, storage, events and the stock binary.
 `
 
+// #nosec G101 -- placeholders to replace
 const adminTokensExample = `[
   {
     "name": "ops",
@@ -186,6 +187,7 @@ const adminTokensExample = `[
 ]
 `
 
+// #nosec G101 -- sample values
 const kernelEnvExample = `# Settings of the ready-made kernel. Copy this file to kernel.env.
 # "kernelctl dev" reads kernel.env. Values already in the environment win.
 # Never commit kernel.env.

@@ -89,10 +89,10 @@ func writeFiles(root string, files map[string]string, data any) error {
 			}
 		}
 		path := filepath.Join(root, rel)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- source files of a project are not private
 			return err
 		}
-		if err := os.WriteFile(path, b, 0o644); err != nil {
+		if err := os.WriteFile(path, b, 0o644); err != nil { // #nosec G306 -- source files of a project are not private
 			return err
 		}
 	}
@@ -134,7 +134,7 @@ func scaffoldProject(opt scaffoldOptions, out io.Writer) error {
 			get = []string{"get", "github.com/gopcorn/kernel/sdk@latest", "github.com/gopcorn/kernel/kernel@latest"}
 		}
 		for _, args := range [][]string{get, {"mod", "tidy"}} {
-			cmd := exec.Command("go", args...)
+			cmd := exec.Command("go", args...) // #nosec G204 -- the developer who runs kernelctl chooses what is built and run
 			cmd.Dir = opt.Dir
 			if outb, err := cmd.CombinedOutput(); err != nil {
 				return fmt.Errorf("go %s failed in %s (the files are in place; fix the cause and run it yourself):\n%s", strings.Join(args, " "), opt.Dir, outb)
@@ -169,7 +169,7 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	if err := checkFeatureName(name); err != nil {
 		return err
 	}
-	gomod, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	gomod, err := os.ReadFile(filepath.Join(root, "go.mod")) // #nosec G304 -- the developer who runs kernelctl names this file
 	if err != nil {
 		return errors.New("run this in the project's root directory (no go.mod here)")
 	}
@@ -186,11 +186,11 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	// A project has its features in cmd/features (default) or in cmd/server (embedded).
 	rel, call := "cmd/features/main.go", "\t\t%s.Feature{},\n\t\t%s"
 	mainPath := filepath.Join(root, filepath.FromSlash(rel))
-	mainSrc, err := os.ReadFile(mainPath)
+	mainSrc, err := os.ReadFile(mainPath) // #nosec G304 -- the developer who runs kernelctl names this file
 	if err != nil {
 		rel, call = "cmd/server/main.go", "\tmust(k.Use(%s.Feature{}))\n\t%s"
 		mainPath = filepath.Join(root, filepath.FromSlash(rel))
-		if mainSrc, err = os.ReadFile(mainPath); err != nil {
+		if mainSrc, err = os.ReadFile(mainPath); err != nil { // #nosec G304 -- the developer who runs kernelctl names this file
 			return errors.New("cmd/features/main.go not found; create the project with `kernelctl new project`")
 		}
 	}
@@ -215,12 +215,12 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	if rel == "cmd/server/main.go" {
 		cfgFile = "cmd/server/kernel.yaml"
 	}
-	if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(cfgFile))); err == nil && !strings.Contains(string(b), "\n  "+name+":") {
+	if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(cfgFile))); err == nil && !strings.Contains(string(b), "\n  "+name+":") { // #nosec G304 -- the developer who runs kernelctl names this file
 		add := "  " + name + ":\n    # greeting: " + data.Title + "\n"
 		if len(b) > 0 && b[len(b)-1] != '\n' {
 			add = "\n" + add
 		}
-		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(cfgFile)), append(b, add...), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(cfgFile)), append(b, add...), 0o644); err != nil { // #nosec G306 -- source files of a project are not private
 			return err
 		}
 	}
@@ -235,7 +235,7 @@ func scaffoldFeature(root, name string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("format %s: %w", rel, err)
 	}
-	if err := os.WriteFile(mainPath, formatted, 0o644); err != nil {
+	if err := os.WriteFile(mainPath, formatted, 0o644); err != nil { // #nosec G306 -- source files of a project are not private
 		return err
 	}
 	fmt.Fprintf(out, "created features/%s and wired it into %s\n", name, rel)
