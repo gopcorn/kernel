@@ -1,0 +1,22 @@
+# golangci-lint, run in each module directory. See also the "#nosec" comments for gosec.
+version: "2"
+linters:
+  settings:
+    errcheck:
+      exclude-functions:
+        # Output to a terminal, a buffer or a metrics page: nothing useful can be done on an error.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+  exclusions:
+    generated: strict
+    rules:
+      # A test that ignores an error fails on what it checks next.
+      - path: _test\.go
+        linters: [errcheck]
+      # Cleanup on the way out. The error that matters is already returned.
+      - linters: [errcheck]
+        text: "Error return value of `[^`]*(Close|Rollback|Disconnect|Unlock|os\\.Remove|os\\.RemoveAll)` is not checked"
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

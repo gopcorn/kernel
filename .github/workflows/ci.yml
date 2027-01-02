@@ -28,6 +28,7 @@ jobs:
       - run: make vet
       - run: make test
       - run: make isolation
+      - run: make lean # code that only builds without a battery uses is not compiled by the steps above
 
   compat:
     # A pull request must not break an exported API, a proto field, or the way an
