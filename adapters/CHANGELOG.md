@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/gopcorn/kernel/compare/adapters/v1.4.1...adapters/v1.4.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **adapters:** keep the mode of a log file when it is compressed ([abad4a9](https://github.com/gopcorn/kernel/commit/abad4a9f0260c0088135dd81baf5d69302e24a45))
+
 ## [1.4.1](https://github.com/gopcorn/kernel/compare/adapters/v1.4.0...adapters/v1.4.1) (2027-01-01)
 
 
