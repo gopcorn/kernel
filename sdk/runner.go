@@ -148,7 +148,7 @@ func (e everyRunner) Run(ctx context.Context) error {
 		if err := e.fn(ctx); err != nil && e.onError != nil && ctx.Err() == nil {
 			e.onError(err)
 		}
-		wait := e.interval + time.Duration(rand.Int64N(int64(e.interval)/10+1))
+		wait := e.interval + time.Duration(rand.Int64N(int64(e.interval)/10+1)) // #nosec G404 -- spreads the waits, not a secret
 		select {
 		case <-ctx.Done():
 			return nil

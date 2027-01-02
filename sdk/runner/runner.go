@@ -535,7 +535,7 @@ func (s *Supervisor) acquire(parent context.Context, e *entry, log *slog.Logger)
 
 // jitter returns d plus or minus 20%.
 func jitter(d time.Duration) time.Duration {
-	f := 0.8 + rand.Float64()*0.4
+	f := 0.8 + rand.Float64()*0.4 // #nosec G404 -- spreads retries, not a secret
 	return time.Duration(float64(d) * f)
 }
 
