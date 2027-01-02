@@ -17,8 +17,8 @@ import (
 // small on purpose so the tests run fast.
 const (
 	Timeout    = 100 * time.Millisecond
-	MaxBody    = 1024 // bytes
-	AdminToken = "conformance-admin-token"
+	MaxBody    = 1024                      // bytes
+	AdminToken = "conformance-admin-token" // #nosec G101 -- a token for tests only
 )
 
 // Factory builds a kernel that has loaded exactly the given features, is

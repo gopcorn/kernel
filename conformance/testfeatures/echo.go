@@ -43,7 +43,7 @@ func Echo() sdk.Feature {
 	return base{"echo", func(h sdk.Host) error {
 		h.Handle(sdk.Op{Name: "say", Access: sdk.Public, Request: sayRequest{}, Response: sayResponse{},
 			Handle: sdk.JSON(func(_ context.Context, _ sdk.Request, in sayRequest) (sayResponse, error) {
-				return sayResponse{Text: in.Text}, nil
+				return sayResponse(in), nil
 			})})
 		h.Handle(sdk.Op{Name: "whoami", Access: sdk.User, Response: whoamiResponse{},
 			Handle: sdk.JSON(func(_ context.Context, r sdk.Request, _ struct{}) (whoamiResponse, error) {
