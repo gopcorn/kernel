@@ -16,7 +16,7 @@ import (
 type moveRequest struct {
 	User   string `json:"user"`
 	Amount int64  `json:"amount"`
-	secret string // not exported: must not appear in the catalog
+	secret string //nolint:unused // not exported: must not appear in the catalog
 }
 
 func adminKernel(t *testing.T) (*Kernel, *httptest.Server) {

@@ -21,7 +21,7 @@ func LookupSecret(name string) (string, bool) {
 		return v, true
 	}
 	if path, ok := os.LookupEnv(name + "_FILE"); ok && path != "" {
-		b, err := os.ReadFile(path)
+		b, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 		if err != nil {
 			return "", false // the guard reports a missing secret at startup
 		}

@@ -147,7 +147,7 @@ func errorCode(body []byte) string {
 	}
 	// Only plain characters: the code becomes a metric label.
 	for _, r := range b.Error.Code {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.' || r == ':') {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-' && r != '.' && r != ':' {
 			return "invalid_code"
 		}
 	}

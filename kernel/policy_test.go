@@ -63,7 +63,6 @@ func payCall(k *Kernel, op string, c sdk.Caller) int {
 var (
 	anon     = sdk.Caller{}
 	user     = sdk.Caller{Kind: sdk.EndUser, Subject: "u"}
-	refunder = sdk.Caller{Kind: sdk.EndUser, Subject: "s", Scopes: sdk.Scopes("payments:refund")}
 	auditor  = sdk.Caller{Kind: sdk.EndUser, Subject: "a", Scopes: sdk.Scopes("payments:refund", "audit:read")}
 	operator = sdk.Caller{Kind: sdk.Operator, Subject: "o", Scopes: sdk.Scopes("payments:refund", "audit:read")}
 	feature  = sdk.Caller{Kind: sdk.FromFeature, Feature: "orders"}

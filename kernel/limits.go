@@ -51,7 +51,7 @@ func (k *Kernel) currentLimits() LimitsInfo {
 		if len(l.limits.Ops) > 0 {
 			ri.Ops = map[string]RateRuleInfo{}
 			for n, r := range l.limits.Ops {
-				ri.Ops[n] = RateRuleInfo{PerSecond: r.PerSecond, Burst: r.Burst}
+				ri.Ops[n] = RateRuleInfo(r)
 			}
 		}
 		out.RateLimit = ri
@@ -102,7 +102,7 @@ func (k *Kernel) setLimits(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rate limit of " + n + ": per_second and burst must be positive"})
 				return
 			}
-			rules.Ops[n] = RateRule{PerSecond: o.PerSecond, Burst: o.Burst}
+			rules.Ops[n] = RateRule(o)
 		}
 		if rl.PerSecond == 0 && len(rl.Ops) == 0 {
 			clearLimiter = true

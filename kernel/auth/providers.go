@@ -116,7 +116,7 @@ func (p *apiKeyProvider) reload() error {
 }
 
 func readKeysFile(path string) (map[[32]byte]*keyRec, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 	if err != nil {
 		return nil, fmt.Errorf("api_key: %w", err)
 	}

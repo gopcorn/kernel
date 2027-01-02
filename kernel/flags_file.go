@@ -106,7 +106,7 @@ func (f *FileFlags) SaveSetting(_ context.Context, key, value string) error {
 }
 
 func readJSONMap[V any](path string) (map[string]V, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]V{}, nil
 	}

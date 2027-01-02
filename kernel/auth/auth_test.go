@@ -323,9 +323,11 @@ func rsaJWK(kid string, k *rsa.PublicKey) map[string]any {
 }
 
 func ecJWK(kid string, k *ecdsa.PublicKey) map[string]any {
-	x, y := make([]byte, 32), make([]byte, 32)
-	k.X.FillBytes(x)
-	k.Y.FillBytes(y)
+	b, err := k.Bytes() // 0x04, then X and Y of 32 bytes each
+	if err != nil {
+		panic(err)
+	}
+	x, y := b[1:33], b[33:65]
 	return map[string]any{"kty": "EC", "kid": kid, "crv": "P-256",
 		"x": base64.RawURLEncoding.EncodeToString(x), "y": base64.RawURLEncoding.EncodeToString(y)}
 }
@@ -352,7 +354,7 @@ func TestRS256AndES256(t *testing.T) {
 	for name, tok := range map[string]string{
 		"no kid":                              signRS(rsaPriv, map[string]string{"alg": "RS256"}, claims(nil)),
 		"alg ES256 claimed":                   signES(ecPriv, map[string]string{"alg": "ES256", "kid": "k1"}, claims(nil)),
-		"HS256 with the public key as secret": signHS(rsaPriv.PublicKey.N.Bytes(), map[string]string{"alg": "HS256", "kid": "k1"}, claims(nil)),
+		"HS256 with the public key as secret": signHS(rsaPriv.N.Bytes(), map[string]string{"alg": "HS256", "kid": "k1"}, claims(nil)),
 		"jku to the attacker's key":           signRS(mustRSA(t), map[string]string{"alg": "RS256", "kid": "evil", "jku": "https://evil.example/jwks"}, claims(nil)),
 	} {
 		if got := c.Authenticate(bearerReq(tok)); got != (sdk.Caller{}) {

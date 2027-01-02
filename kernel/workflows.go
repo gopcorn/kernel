@@ -84,7 +84,7 @@ func (k *Kernel) adminDescribe(ctx context.Context, id string) (sdk.WorkflowInfo
 	if len(cs) == 0 {
 		return sdk.WorkflowInfo{}, sdk.ErrNoWorkflowEngine
 	}
-	var last error = sdk.ErrWorkflowNotFound
+	last := sdk.ErrWorkflowNotFound
 	for _, c := range cs {
 		info, err := c.Describe(ctx, id)
 		if err == nil {
@@ -103,7 +103,7 @@ func (k *Kernel) adminDo(fn func(WorkflowControl) error) error {
 	if len(cs) == 0 {
 		return sdk.ErrNoWorkflowEngine
 	}
-	var last error = sdk.ErrWorkflowNotFound
+	last := sdk.ErrWorkflowNotFound
 	for _, c := range cs {
 		err := fn(c)
 		if err == nil {
