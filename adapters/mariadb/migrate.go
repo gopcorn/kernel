@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"strings"
 )
 
@@ -31,7 +32,11 @@ func (s *Storage) migrate(ctx context.Context, feature string, fsys fs.FS) error
 	if got.Int64 != 1 {
 		return errors.New("could not get the migration lock within 60s")
 	}
-	defer conn.ExecContext(context.Background(), `DO RELEASE_LOCK(?)`, migrationLockName)
+	defer func() {
+		if _, err := conn.ExecContext(context.Background(), `DO RELEASE_LOCK(?)`, migrationLockName); err != nil {
+			slog.Warn("mariadb: the migration lock was not released; other kernels may wait for it", "feature", feature, "err", err)
+		}
+	}()
 
 	db := dbOf(feature)
 	if _, err := conn.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS "+db+".kernel_migrations ("+

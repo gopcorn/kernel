@@ -129,7 +129,7 @@ func (r *Rotator) rotate() error {
 	go func() {
 		defer r.wg.Done()
 		if r.cfg.Compress {
-			_ = compressFile(backup)
+			_ = compressFile(backup, r.cfg.Mode)
 		}
 		r.prune()
 	}()
@@ -211,14 +211,16 @@ func (r *Rotator) prune() {
 	}
 }
 
-func compressFile(path string) error {
-	in, err := os.Open(path)
+// compressFile replaces path with path.gz. mode is the mode of the log file, so a
+// private log stays private when it is compressed.
+func compressFile(path string, mode os.FileMode) error {
+	in, err := os.Open(path) // #nosec G304 -- the operator names this file
 	if err != nil {
 		return err
 	}
 	defer in.Close()
 	tmp := path + ".gz.tmp"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode) // #nosec G302 G304 -- the operator sets the path and the mode
 	if err != nil {
 		return err
 	}

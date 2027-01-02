@@ -82,7 +82,7 @@ func OutboxSurvivesBrokerOutage(t *testing.T, pg *postgres.Storage, real broker.
 		if down {
 			verb = "stop"
 		}
-		if out, err := exec.Command("docker", verb, container).CombinedOutput(); err != nil {
+		if out, err := exec.Command("docker", verb, container).CombinedOutput(); err != nil { // #nosec G204 -- a test helper; the test names the container
 			t.Fatalf("docker %s %s: %v\n%s", verb, container, err, out)
 		}
 	}

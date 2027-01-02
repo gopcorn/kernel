@@ -229,7 +229,7 @@ func New(c Config, stdout, stderr io.Writer) (*Logger, error) {
 		}
 		rot, err := af.rotator(c.AuditFile)
 		if err != nil {
-			l.Close()
+			l.Close() // #nosec G104 -- the error below is the one to report
 			return nil, fmt.Errorf("audit log: %w", err)
 		}
 		l.files = append(l.files, rot)

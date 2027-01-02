@@ -11,7 +11,7 @@ package nats
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- shortens a name, see durable
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -75,7 +75,7 @@ func subject(topic string) (string, error) {
 // durable makes a consumer name from group and topic. Names may not contain
 // dots, so the topic is shortened to a hash: different topics never collide.
 func durable(group, topic string) string {
-	sum := sha1.Sum([]byte(topic))
+	sum := sha1.Sum([]byte(topic)) // #nosec G401 -- not security; another hash renames the consumers, and they read the stream again
 	clean := strings.Map(func(r rune) rune {
 		if r == '.' || r == '*' || r == '>' || r == ' ' || r == '/' || r == '\\' {
 			return '_'
@@ -133,6 +133,8 @@ func (b *Broker) Subscribe(ctx context.Context, topic, group string, h broker.Ha
 }
 
 func (b *Broker) Close() error {
-	b.nc.Drain()
+	if err := b.nc.Drain(); err != nil {
+		b.log.Warn("nats: drain on close", "err", err)
+	}
 	return nil
 }
