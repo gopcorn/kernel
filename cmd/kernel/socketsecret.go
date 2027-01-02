@@ -17,11 +17,11 @@ import (
 )
 
 // socketSecretKey is the metadata key that carries the socket secret in a hello.
-const socketSecretKey = "x-kernel-socket-secret"
+const socketSecretKey = "x-kernel-socket-secret" // #nosec G101 -- the name of a metadata key
 
 // loadSocketSecret reads the secret from a file. A short secret is refused.
 func loadSocketSecret(path string) ([]byte, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 	if err != nil {
 		return nil, fmt.Errorf("KERNEL_SOCKET_TOKEN_FILE: %w", err)
 	}

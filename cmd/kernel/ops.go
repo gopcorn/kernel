@@ -78,7 +78,7 @@ func parseRateLimits(def, ops string) (*kernel.RateLimits, error) {
 //
 // Keeping tokens in a file lets a secrets mount supply them.
 func loadAdminTokens(path string) ([]kernel.AdminToken, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 	if err != nil {
 		return nil, err
 	}

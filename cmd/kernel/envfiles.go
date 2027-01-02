@@ -26,7 +26,7 @@ func applyFileSettings() error {
 		if _, set := os.LookupEnv(name); set {
 			return fmt.Errorf("set only one of %s and %s_FILE", name, name)
 		}
-		b, err := os.ReadFile(path)
+		b, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 		if err != nil {
 			return fmt.Errorf("%s_FILE: %w", name, err)
 		}
@@ -34,7 +34,9 @@ func applyFileSettings() error {
 		if v == "" {
 			return fmt.Errorf("%s_FILE: %s is empty", name, path)
 		}
-		os.Setenv(name, v)
+		if err := os.Setenv(name, v); err != nil { // for example a NUL byte in the file
+			return fmt.Errorf("%s_FILE: %s: %w", name, path, err)
+		}
 	}
 	return nil
 }

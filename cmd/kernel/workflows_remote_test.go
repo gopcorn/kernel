@@ -137,7 +137,7 @@ func TestWorkflowWithoutAnEngineInTheFeaturesProcessIsRefused(t *testing.T) {
 }
 
 // A features process without an engine starts and signals the kernel's workflows over the socket.
-type starter struct{ result chan string }
+type starter struct{}
 
 func (starter) Name() string { return "starter" }
 func (s starter) Init(h sdk.Host) error {

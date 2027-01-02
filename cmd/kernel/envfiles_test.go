@@ -35,4 +35,10 @@ func TestFileSettings(t *testing.T) {
 	if err := applyFileSettings(); err == nil {
 		t.Fatal("an empty file must stop the kernel")
 	}
+	nul := filepath.Join(dir, "nul")
+	os.WriteFile(nul, []byte("a\x00b"), 0o600)
+	t.Setenv("DATABASE_URL_FILE", nul)
+	if err := applyFileSettings(); err == nil {
+		t.Fatal("a value that cannot be set must stop the kernel")
+	}
 }

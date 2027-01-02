@@ -131,7 +131,7 @@ func validSettingName(s string) bool {
 		return false
 	}
 	for i, r := range s {
-		if !(r == '_' || r >= 'A' && r <= 'Z' || i > 0 && r >= '0' && r <= '9') {
+		if r != '_' && (r < 'A' || r > 'Z') && (i <= 0 || r < '0' || r > '9') {
 			return false
 		}
 	}
