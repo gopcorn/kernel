@@ -58,7 +58,7 @@ func runDev(args []string, out io.Writer) error {
 	buildFeatures := func() (string, error) {
 		gen++
 		bin := filepath.Join(dir, fmt.Sprintf("features-%d", gen))
-		build := exec.Command("go", "build", "-o", bin, "./cmd/features")
+		build := exec.Command("go", "build", "-o", bin, "./cmd/features") // #nosec G204 -- the developer who runs kernelctl chooses what is built and run
 		build.Stdout, build.Stderr = os.Stdout, os.Stderr
 		if err := build.Run(); err != nil {
 			return "", fmt.Errorf("build ./cmd/features: %w", err)
@@ -80,7 +80,7 @@ func runDev(args []string, out io.Writer) error {
 	if adminAddr != "" { // the admin API and /metrics leave the main address
 		kargs = append(kargs, "-admin-addr", adminAddr)
 	}
-	kernelCmd := exec.Command(kernelBin, kargs...)
+	kernelCmd := exec.Command(kernelBin, kargs...) // #nosec G204 -- the developer who runs kernelctl chooses what is built and run
 	kernelCmd.Env = env
 	kernelCmd.Stdout, kernelCmd.Stderr = os.Stdout, os.Stderr
 	featEnv := append(append([]string{}, env...), "KERNEL_SOCKET="+kSock, "FEATURES_SOCKET="+fSock)
@@ -255,7 +255,7 @@ func devEnv(base []string, file string) ([]string, error) {
 		}
 	}
 	env := append([]string{}, base...)
-	if f, err := os.Open(file); err == nil {
+	if f, err := os.Open(file); err == nil { // #nosec G304 -- the developer who runs kernelctl names this file
 		defer f.Close()
 		sc := bufio.NewScanner(f)
 		for n := 1; sc.Scan(); n++ {

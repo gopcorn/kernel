@@ -71,7 +71,7 @@ func runBuild(args []string, out io.Writer) error {
 			}
 		}
 	}
-	data, err := os.ReadFile(cfgPath)
+	data, err := os.ReadFile(cfgPath) // #nosec G304 -- the developer who runs kernelctl names this file
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func runBuild(args []string, out io.Writer) error {
 	if len(tags) > 0 {
 		buildArgs = append(buildArgs, "-tags", strings.Join(tags, ","))
 	}
-	cmd := exec.Command("go", append(buildArgs, pkg)...)
+	cmd := exec.Command("go", append(buildArgs, pkg)...) // #nosec G204 -- the developer who runs kernelctl chooses what is built and run
 	cmd.Dir = buildDir
 	cmd.Stdout, cmd.Stderr = out, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -123,13 +123,13 @@ func runBuild(args []string, out io.Writer) error {
 	}
 
 	// The strictest check is the kernel's own, so run it on what was built.
-	chk := exec.Command(outAbs, "-check-config")
+	chk := exec.Command(outAbs, "-check-config") // #nosec G204 -- the developer who runs kernelctl chooses what is built and run
 	chk.Env = append(os.Environ(), "KERNEL_CONFIG=")
 	if b, err := chk.CombinedOutput(); err != nil {
 		os.Remove(outAbs)
 		return fmt.Errorf("the config is not valid for this kernel; the binary was removed:\n%s", strings.TrimSpace(string(b)))
 	}
-	ver, _ := exec.Command(outAbs, "-version").Output()
+	ver, _ := exec.Command(outAbs, "-version").Output() // #nosec G204 -- the developer who runs kernelctl chooses what is built and run
 	fmt.Fprintf(out, "built %s: %s", outPath, ver)
 	if seal {
 		fmt.Fprintln(out, "sealed: settings written in the file win over environment variables, and no external config file is read. Secrets and addresses still come from the environment. A setting the file does not mention can still come from the environment.")

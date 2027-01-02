@@ -53,7 +53,7 @@ func adminHTTPClient(getenv func(string) string) (*http.Client, error) {
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if ca != "" {
-		pem, err := os.ReadFile(ca)
+		pem, err := os.ReadFile(ca) // #nosec G304 -- the developer who runs kernelctl names this file
 		if err != nil {
 			return nil, fmt.Errorf("KERNEL_CACERT: %w", err)
 		}
