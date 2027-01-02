@@ -200,7 +200,7 @@ func TestExclusiveRunnerRunsOnOneKernel(t *testing.T) {
 		}
 		states = append(states, string(infos[0].State))
 	}
-	if !(states[0] == "running" && states[1] == "standby" || states[0] == "standby" && states[1] == "running") {
+	if (states[0] != "running" || states[1] != "standby") && (states[0] != "standby" || states[1] != "running") {
 		t.Fatalf("states %v", states)
 	}
 	for _, k := range ks {

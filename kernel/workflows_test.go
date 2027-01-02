@@ -20,7 +20,6 @@ type fakeEngine struct {
 	step    sdk.StepFunc
 	runs    map[string]*fakeRun
 	healthy bool
-	started chan struct{}
 }
 
 type fakeRun struct {
@@ -147,7 +146,7 @@ func (c *fakeWC) WaitSignal(string, time.Duration) ([]byte, bool) {
 }
 
 // orders declares a workflow that calls the "ledger" feature as a step.
-type orders struct{ keys chan string }
+type orders struct{}
 
 func (orders) Name() string { return "orders" }
 func (o orders) Init(h sdk.Host) error {

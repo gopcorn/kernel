@@ -127,7 +127,7 @@ func rolloutBucket(feature string, r sdk.Request) int {
 		id = r.Key
 	}
 	if id == "" {
-		return rand.IntN(100)
+		return rand.IntN(100) // #nosec G404 -- picks a share of traffic, not a secret
 	}
 	h := fnv.New32a()
 	h.Write([]byte(feature))

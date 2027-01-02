@@ -112,7 +112,7 @@ type BearerTokenConfig struct {
 // LoadFile reads and checks a config file. Relative paths inside it, such as
 // keys_file, are taken from the file's directory.
 func LoadFile(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 	if err != nil {
 		return Config{}, fmt.Errorf("auth config: %w", err)
 	}

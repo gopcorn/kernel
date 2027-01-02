@@ -39,7 +39,7 @@ func Embedded(name string, data []byte) Source { return Source{Name: "embedded "
 
 // File reads a Source from a file.
 func File(path string) (Source, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 	if err != nil {
 		return Source{}, err
 	}
