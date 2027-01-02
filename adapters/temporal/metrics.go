@@ -13,12 +13,10 @@ import (
 	tclient "go.temporal.io/sdk/client"
 )
 
-// metrics is a client.MetricsHandler that keeps what the Temporal SDK reports
-// and writes it in the Prometheus text format, with names starting with
+// registry keeps what the Temporal SDK reports through handler, which is a
+// client.MetricsHandler, and writes it in the Prometheus text format, with names starting with
 // "temporal_". Counters stay counters, gauges stay gauges, and timers become
 // a _seconds_sum and a _seconds_count (average latency is sum/count).
-type metrics struct{ r *registry }
-
 type registry struct {
 	mu       sync.Mutex
 	counters map[string]map[string]*float64 // name -> labels -> value

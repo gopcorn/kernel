@@ -366,7 +366,7 @@ func (e *Engine) Describe(ctx context.Context, id string) (sdk.WorkflowInfo, err
 	if err != nil {
 		return sdk.WorkflowInfo{}, err
 	}
-	resp, err := c.DescribeWorkflowExecution(ctx, id, "")
+	resp, err := c.DescribeWorkflow(ctx, id, "")
 	var nf *serviceerror.NotFound
 	if errors.As(err, &nf) {
 		return sdk.WorkflowInfo{}, sdk.ErrWorkflowNotFound
@@ -374,7 +374,7 @@ func (e *Engine) Describe(ctx context.Context, id string) (sdk.WorkflowInfo, err
 	if err != nil {
 		return sdk.WorkflowInfo{}, err
 	}
-	info := infoOf(resp.GetWorkflowExecutionInfo())
+	info := infoOf(resp.RawResponse.GetWorkflowExecutionInfo())
 	if info.Status != sdk.WorkflowRunning {
 		var out []byte
 		if err := c.GetWorkflow(ctx, id, "").Get(ctx, &out); err != nil {

@@ -221,6 +221,34 @@ func TestCompress(t *testing.T) {
 	}
 }
 
+// A compressed backup keeps the mode of the log: the audit log is 0600.
+func TestCompressKeepsTheMode(t *testing.T) {
+	r, err := File{Mode: "0600", Compress: true}.rotator(filepath.Join(t.TempDir(), "audit.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Write([]byte("private\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Rotate(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil { // waits for the compression
+		t.Fatal(err)
+	}
+	found, err := filepath.Glob(filepath.Join(filepath.Dir(r.cfg.Path), "*.gz"))
+	if err != nil || len(found) != 1 {
+		t.Fatalf("gz files: %v, %v", found, err)
+	}
+	st, err := os.Stat(found[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, want 0600", st.Mode())
+	}
+}
+
 func TestReopenAfterExternalMove(t *testing.T) {
 	r, _ := rotator(t, RotatorConfig{})
 	r.Write([]byte("before\n"))

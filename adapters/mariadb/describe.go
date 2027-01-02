@@ -41,6 +41,9 @@ func (s *Storage) Describe(ctx context.Context, features []string) (Description,
 			d.Migrations = append(d.Migrations, m)
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil { // the list would be incomplete
+			return d, err
+		}
 	}
 	return d, nil
 }
