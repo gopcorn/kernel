@@ -15,7 +15,7 @@ import (
 const sessionKey = "x-kernel-session"
 
 // secretKey carries the socket secret.
-const secretKey = "x-kernel-socket-secret"
+const secretKey = "x-kernel-socket-secret" // #nosec G101 -- the name of a metadata key
 
 // session holds the session of this process. It is empty until the first hello
 // is answered.
