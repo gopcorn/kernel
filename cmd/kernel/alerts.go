@@ -28,7 +28,7 @@ func alertOption(log *slog.Logger) (kernel.Option, error) {
 		}
 		return nil, nil
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- the operator names this file
 	if err != nil {
 		return nil, fmt.Errorf("KERNEL_ALERTS_FILE: %w", err)
 	}

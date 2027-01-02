@@ -207,10 +207,11 @@ func TestFeaturesProcessSurvivesTenKernelRestarts(t *testing.T) {
 		}
 		return k, gs.Stop
 	}
-	k, stopKernel := start()
+	_, stopKernel := start()
 	for i := 1; i <= 10; i++ {
 		stopKernel()
 		t0 := time.Now()
+		var k *kernel.Kernel
 		k, stopKernel = start()
 		deadline := time.Now().Add(5 * time.Second)
 		for who(k, "svc").Status != 200 || who(k, "other").Status != 200 {

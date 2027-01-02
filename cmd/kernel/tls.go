@@ -75,7 +75,7 @@ func tlsSettings(getenv func(string) string, adminAddr string) (cert *certReload
 func serverTLS(r *certReloader, clientCA string) (*tls.Config, error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: r.get}
 	if clientCA != "" {
-		pem, err := os.ReadFile(clientCA)
+		pem, err := os.ReadFile(clientCA) // #nosec G304 -- the operator names this file
 		if err != nil {
 			return nil, fmt.Errorf("tls client CA: %w", err)
 		}

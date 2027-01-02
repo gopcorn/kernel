@@ -46,7 +46,7 @@ func (s *socketServer) joinSession(ctx context.Context, feature, featuresSocket 
 		return "", status.Error(codes.Unauthenticated, "unknown session")
 	}
 	if o, taken := s.owner[feature]; taken && o != id {
-		if !started || !(s.socketOf[feature] == featuresSocket || !reachable(s.socketOf[feature])) {
+		if !started || (s.socketOf[feature] != featuresSocket && reachable(s.socketOf[feature])) {
 			return "", status.Errorf(codes.AlreadyExists, "feature %s is already registered by another process that is running", feature)
 		}
 		delete(s.sessions[o], feature) // the new process takes the feature over
