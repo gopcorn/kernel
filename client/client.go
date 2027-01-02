@@ -6,6 +6,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -131,7 +132,11 @@ func Run(ctx context.Context, cfg Config, features ...sdk.Feature) error {
 	gs := grpc.NewServer(grpc.Creds(peercred.New()), grpc.MaxRecvMsgSize(limits.MaxMessageBytes), grpc.MaxSendMsgSize(limits.MaxMessageBytes))
 	inv := &invoker{hosts: hosts, engine: cfg.Workflows}
 	kernelv1.RegisterFeaturesServer(gs, inv)
-	go gs.Serve(lis)
+	go func() {
+		if err := gs.Serve(lis); err != nil && !errors.Is(err, grpc.ErrServerStopped) {
+			cfg.Log.Error("the features socket stopped; the kernel cannot call this process", "socket", cfg.OwnSocket, "err", err)
+		}
+	}()
 	defer func() {
 		// Let the calls that run finish, then stop. The kernel keeps long-lived
 		// streams open, so GracefulStop would wait for them for ever.
