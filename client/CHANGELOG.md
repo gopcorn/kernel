@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/gopcorn/kernel/compare/client/v1.3.0...client/v1.3.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **client:** log when the features socket stops serving ([310a1d3](https://github.com/gopcorn/kernel/commit/310a1d3d6657100ebae447182e06aa52775f9bbc))
+
 ## [1.3.0](https://github.com/gopcorn/kernel/compare/client/v1.2.0...client/v1.3.0) (2026-12-18)
 
 
